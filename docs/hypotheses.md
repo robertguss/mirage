@@ -41,10 +41,22 @@
   - `W1`: Edit logic + author/run unit tests *(control)*.
   - `W2`: Fork live Merkle World, swap one Pure Brick hash, replay recorded real events + fault-injected seeds, inspect semantic + capability + invariant diff before atomic commit.
 
-### H5 — Proof-Carrying Optimization & Speed Plans (Option 2 Bridge)
-- **Question:** Can an untrained agent replace a simple reference Pure Brick with a faster implementation—or propose an e-graph rewrite rule (Cornell *Cedar* style)—while Z3 automatically proves behavioral equivalence (`∀ x, fast(x) == slow(x)`) without changing contracts or callers?
+### H5 — Proof-Carrying Optimization & E-Class Superposition Bricks (Option 2 Bridge)
+- **Question:** Can an untrained agent replace a simple reference Pure Brick with a faster implementation—or propose an e-graph rewrite rule (Cornell *Cedar* style)—while Z3 automatically proves behavioral equivalence (`∀ x, fast(x) == slow(x)`) so the runtime can auto-dispatch across an E-Class without touching contracts or callers?
 - **Variants:**
-  - `O1`: Reference Pure Brick vs. agent-proposed fast Pure Brick verified equivalent by Z3 + benchmarked natively.
+  - `O1`: Reference Pure Brick vs. agent-proposed fast Pure Brick verified equivalent by Z3 + runtime auto-dispatch micro-benchmark.
+
+### H6 — Live Crystallizing Holes (Probabilistic → Deterministic Solidification)
+- **Question:** Can a running World safely ship with sealed-contract open typed holes (`?edge`) and automatically crystallize deterministic, Z3-proved Pure Bricks on demand when novel inputs arrive—converting expensive `Probabilistic/LLM` paths into `$0` deterministic execution without ever risking capability escalation?
+
+### H7 — Multiplayer Swarm Holes & Multi-Model Proof Auctions
+- **Question:** Does decomposing a multi-brick specification into sealed independent typed holes allow `N` concurrent heterogeneous models to build and verify a system in parallel with zero merge conflicts—and does racing 2–3 models on hard holes (letting Z3 + fuel meter select the winner) strictly beat single-model iteration?
+
+### H8 — 5-Axis Semantic Type Burden vs. Safety Yield
+- **Question:** When an untrained model authors code inside a 5-axis semantic type lattice (Shape/Refinement + Privacy Taint + Epistemic `Deterministic`/`Probabilistic` Grade + Fuel Bound + Capability Blast Radius), how much can the compiler infer/propagate automatically versus require explicitly—and does the epistemic boundary catch real LLM-to-deterministic firewall bugs?
+
+### H9 — Deterministic Mirage Lenses vs. Raw Code Review for Human Auditing
+- **Question:** Can humans audit unfamiliar software *faster and more accurately* (catching planted privacy leaks, capability escalations, and logic bugs) using generated deterministic Mirage lenses (security slices, what-if traces, contract projections) than by reading traditional human-formatted source code?
 
 ---
 
