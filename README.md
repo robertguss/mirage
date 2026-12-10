@@ -29,14 +29,19 @@ Mirage tests whether four Ring-0 pillars combine into one minimal substrate that
 
 | Path | Purpose |
 | --- | --- |
+| [`docs/organism-thesis.md`](docs/organism-thesis.md) | **Software as an Antifragile Living Organism** — inverting Lehman's Laws, standing on Mo's BEAM shoulders, strict independent red-teamer law, and Spikes 09–12 lab plan |
+| [`docs/research/2026-organism-and-redteam-landscape.md`](docs/research/2026-organism-and-redteam-landscape.md) | 2026 academic landscape (`arXiv:2606.04025`, `2611.04383`, `2604.19827`) & external autonomous AI red-teaming arsenal (`Strix`, `Shannon`, `ARTEX`, `PentAGI`, `PyRIT`, `Garak`, `Promptfoo`) |
+| [`docs/critical-audit.md`](docs/critical-audit.md) | Independent adversarial forensic audit of Phase-0 spikes & Phase-1 `crates/` |
+| [`docs/phase1-remediation-plan.md`](docs/phase1-remediation-plan.md) | Stage-by-stage soundness hardening blueprint for `crates/mirage-*` |
 | [`docs/spec/ring0-spec.md`](docs/spec/ring0-spec.md) | Locked Phase-1 Ring-0 Language, Alpha-Equivalent Merkle IR, 3-Layer Verification, World Runtime, and MCP Protocol Specification |
 | [`crates/`](crates/) | Zero-dependency Rust workspace (`mirage-core`, `mirage-ir`, `mirage-lang`, `mirage-z3`, `mirage-world`, `mirage-cli`) building the standalone `mirage` binary |
 | [`docs/nucleus.md`](docs/nucleus.md) | Calibrated Ring 0 / Ring 1 / Ring 2 distillation and archived 8-spike Phase-0 Empirical Spike Lab table |
 | [`docs/style.md`](docs/style.md) | Mirage TigerStyle engineering laws (Safety → Performance → Experience, 70-line cap, paired assertions, explicit bounds, zero comments) |
-| [`docs/hypotheses.md`](docs/hypotheses.md) | Falsifiable scientific hypotheses (`H1`–`H30`) with empirical verdicts from Spikes 01–08 |
+| [`docs/hypotheses.md`](docs/hypotheses.md) | Falsifiable scientific hypotheses (`H1`–`H34`) with empirical verdicts from Spikes 01–08 and planned organism Spikes 09–12 |
 | [`docs/vision.md`](docs/vision.md) | Original divergent vision and alignment notes from Phase-0 evidence |
-| [`docs/sacred-cows.md`](docs/sacred-cows.md) | Archived divergent ideation log (26 sacred cows; Ring 1–2 deferred until Ring-0 stabilizes) |
+| [`docs/sacred-cows.md`](docs/sacred-cows.md) | Archived divergent ideation log (26 sacred cows) |
 | [`docs/research/2026-landscape.md`](docs/research/2026-landscape.md) | Grounded synthesis of 2025–2026 PL/AI primary literature and publishability bar |
+
 ---
 
 ## Sibling Languages & Distinct Roles

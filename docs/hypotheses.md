@@ -133,3 +133,15 @@ To prevent self-deception and ensure publishable rigor:
 ### H30 — Real AI Loose-Spec Translation for Automated Z3 Ambiguity Probing — **CONFIRMED**
 - **Question:** Given unseen messy English product briefs, can untrained frontier and compact models author valid Loose-Spec JSONs that preserve subtle corner-case ambiguities for Z3 `o1 != o2` discovery rather than silently guessing?
 - **Verdict ([Spike 08](../spikes/08-scale-and-redteam-immune/REPORT.md), `N = 4` × 2 unseen briefs):** **`8/8` (`100%`)** outputs compiled cleanly and were Z3-realizable (`24–33 ms` Z3 probe). **`21/24` (`87.5%`)** ambiguities were preserved (`gpt-6.2-sol`: **`6/6` = `100%`**; `gpt-6-luna`, `gemini-4-neon`, `gemini-4-hydrogen`: **`5/6` = `83.3%`** each; union of the two compact models = **`6/6` = `100%`**).
+
+### H31 — The Antifragility Curve & Inversion of Lehman's Laws Under Continuous Independent Red-Teaming (Spike 09 — Planned)
+- **Question:** When a single living Mirage organism evolves across `15–25` consecutive mutations with **independent external offensive AI swarms** (`Strix` / `Shannon` / `ARTEX`) attacking every shadow candidate + `< 1 ms` live rollback-to-Scar immunization on injected zero-days, does exploit/regression rate **monotonically decrease** across generations (inverting Lehman's Laws of Software Evolution), and how does it compare against a de-confounded **`A0` (`Idiomatic Rust + proptest`, `k >= 5`)** baseline?
+
+### H32 — Liquid-to-Solid Crystallizing Holes Under Independent Adversarial Pressure (Spike 10 — Planned)
+- **Question:** Can a live probabilistic LLM running inside a Mirage **Liquid Hole** (bounded by CaMeL `Untrusted<T>` + linear `Budget`) observe messy real-world inputs, synthesize and Z3-verify a `$0` deterministic Pure Brick along traversed paths, cut runtime latency & API cost by orders of magnitude while resisting independent prompt-injection red-teamers (`PyRIT`/`Promptfoo`/`Garak`), and automatically re-liquefy ONLY when novel out-of-domain inputs arrive?
+
+### H33 — Non-Financial Organisms & Unsupervised Invariant Discovery (Spike 11 — Planned)
+- **Question:** Outside financial ledgers (e.g., a Multi-Tenant RBAC / Capability Graph + Autonomous Tool-Routing Gateway with zero `money_in == money_out` shortcuts), can Loose-Spec Probing (`o1 != o2`) + execution-trace invariant mining + independent external red-team swarms (`Strix`/`Shannon`, zero leaked invariant hints) autonomously uncover and permanently immunize authorization, IDOR, tenant-isolation, and privilege-escalation flaws?
+
+### H34 — E-Class Superposition & Cross-Vendor Multi-Model Proof Auctions (Spike 12 — Planned)
+- **Question:** Can a single semantic Merkle E-Class hold multiple competing implementations synthesized asynchronously by distinct vendor models, prove semantic equivalence via Z3, benchmark on recorded live World traffic, and hot-swap live with zero behavioral drift?
