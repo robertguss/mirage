@@ -382,9 +382,14 @@ def locate_z3_shrink_path(z3_res: dict[str, object], typed_body: TypedNode, task
 
 def wb_open(state_dir: pathlib.Path, task: Spike2Task, env: LibraryEnv) -> dict[str, object]:
     body, next_num, sealed, mhash = load_draft(state_dir, task)
-    rep_body, _, state = run_partial_analysis(body, task, env, next_num)
-    return {
-        "status": "SEALED" if sealed else "OPEN",
+    rep_body, typed_body, state = run_partial_analysis(body, task, env, next_num)
+    z3_shrunk = False
+    if not sealed:
+        rep_body, typed_body, state, z3_shrunk = apply_partial_z3_shrink(rep_body, typed_body, state, task, env)
+        if len(state.diagnostics) > 0 or z3_shrunk:
+            save_draft(state_dir, task.task_id, rep_body, state.next_hole_num, False, "")
+    out: dict[str, object] = {
+        "status": "SEALED" if sealed else ("PARTIAL_ACCEPTED" if len(state.diagnostics) > 0 else "OPEN"),
         "task_id": task.task_id,
         "brick_signature": format_brick_sig(task),
         "merkle_hash": mhash if sealed else None,
@@ -392,6 +397,9 @@ def wb_open(state_dir: pathlib.Path, task: Spike2Task, env: LibraryEnv) -> dict[
         "open_holes": state.holes,
         "world": build_world_summary(task, env),
     }
+    if len(state.diagnostics) > 0:
+        out["diagnostics"] = state.diagnostics
+    return out
 
 
 def wb_inspect(state_dir: pathlib.Path, task: Spike2Task, env: LibraryEnv, hole_id: str | None = None) -> dict[str, object]:
@@ -440,22 +448,28 @@ def apply_partial_z3_shrink(
     return (rep_body, typed_body, state, z3_shrunk)
 
 
-def wb_fill(state_dir: pathlib.Path, task: Spike2Task, env: LibraryEnv, hole_id: str, expr_text: str) -> dict[str, object]:
+def wb_fill_batch(state_dir: pathlib.Path, task: Spike2Task, env: LibraryEnv, patches: dict[str, str]) -> dict[str, object]:
     body, next_num, sealed, _ = load_draft(state_dir, task)
     if sealed:
         return {"status": "SEALED", "message": "Brick is already sealed.", "task_id": task.task_id}
-    stripped = expr_text.strip()
-    if stripped.startswith("brick "):
-        return {"status": "PARSE_ERROR", "code": "P008_NO_HEADER", "message": "Pass only the expression/block body to 'wb fill', not the 'brick ...' header."}
-    try:
-        frag = parse_expr_r4(stripped, allow_holes=True)
-    except KernelError as exc:
-        return {"status": "PARSE_ERROR", "code": exc.code, "message": exc.message, "skeleton": format_expr_r4(body)}
-    merged, replaced = substitute_hole(body, hole_id, frag)
-    if replaced == 0:
-        cur_holes: list[str] = []
-        collect_hole_ids(body, cur_holes)
-        return {"status": "ERROR", "code": "H004_UNKNOWN_HOLE", "message": f"Hole '{hole_id}' not found", "open_hole_ids": cur_holes}
+    merged = body
+    for hid, expr_text in patches.items():
+        stripped = expr_text.strip()
+        if stripped.startswith("brick "):
+            return {"status": "PARSE_ERROR", "code": "P008_NO_HEADER", "message": f"Hole {hid}: pass only expression body, not 'brick ...' header."}
+        try:
+            frag = parse_expr_r4(stripped, allow_holes=True)
+        except KernelError as exc:
+            return {"status": "PARSE_ERROR", "code": exc.code, "message": f"Hole {hid}: {exc.message}", "skeleton": format_expr_r4(body)}
+        merged, replaced = substitute_hole(merged, hid, frag)
+        if replaced == 0:
+            cur_holes: list[str] = []
+            collect_hole_ids(merged, cur_holes)
+            return {"status": "ERROR", "code": "H004_UNKNOWN_HOLE", "message": f"Hole '{hid}' not found", "open_hole_ids": cur_holes}
+    return finalize_merged_fill(state_dir, task, env, merged, next_num)
+
+
+def finalize_merged_fill(state_dir: pathlib.Path, task: Spike2Task, env: LibraryEnv, merged: Expr, next_num: int) -> dict[str, object]:
     all_hids: list[str] = []
     collect_hole_ids(merged, all_hids)
     if len(all_hids) != len(set(all_hids)):
@@ -485,6 +499,10 @@ def wb_fill(state_dir: pathlib.Path, task: Spike2Task, env: LibraryEnv, hole_id:
         "diagnostics": state.diagnostics,
         "open_holes": state.holes,
     }
+
+
+def wb_fill(state_dir: pathlib.Path, task: Spike2Task, env: LibraryEnv, hole_id: str, expr_text: str) -> dict[str, object]:
+    return wb_fill_batch(state_dir, task, env, {hole_id: expr_text})
 
 
 def wb_seal(state_dir: pathlib.Path, task: Spike2Task, env: LibraryEnv) -> dict[str, object]:

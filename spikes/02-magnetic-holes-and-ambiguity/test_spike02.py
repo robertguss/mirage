@@ -14,7 +14,8 @@ sys.path.insert(0, str(SPIKE02_DIR))
 from ambiguity import run_ambiguity_suite
 from kernel2 import format_expr_r4, parse_brick_r4, parse_expr_r4
 from mirage_s2 import SPIKE01_DIR, load_spike01_pinned_task3
-from workbench import wb_fill, wb_open
+from stress_world import STRESS1_BROKEN_V1_BODY, build_stress_env, get_stress_tasks
+from workbench import save_draft, wb_fill, wb_open
 from world_lib import build_library_env, get_spike2_tasks
 
 REF_TASK1_BODY = """if (acct.is_frozen) {
@@ -273,13 +274,25 @@ def test_h15_ambiguity_and_pinned_spike01() -> None:
     assert verify_brick_z3(tb_good, pinned_t3)["proved"]
 
 
+def test_stress_world_smoke() -> None:
+    env = build_stress_env()
+    tasks = get_stress_tasks()
+    assert len(env.records) == 55 and len(env.bricks) == 37
+    with tempfile.TemporaryDirectory() as td:
+        sdir = pathlib.Path(td) / ".mirage_wb"
+        save_draft(sdir, "stress1", parse_expr_r4(STRESS1_BROKEN_V1_BODY, True), 1, False, "")
+        op = wb_open(sdir, tasks["stress1"], env)
+        assert op["status"] == "PARTIAL_ACCEPTED" and len(op["open_holes"]) == 6
+
+
 def main() -> int:
     check_tigerstyle()
     test_f1_and_f3_parity()
     test_partial_acceptance_magnetic_holes()
     test_f1_negative_rejections()
     test_h15_ambiguity_and_pinned_spike01()
-    print(json.dumps({"ok": True, "tasks_verified": 3, "partial_accept_tests": 3, "ambiguity_cases": 5, "h15_ablation_caught": True, "tigerstyle": True}))
+    test_stress_world_smoke()
+    print(json.dumps({"ok": True, "tasks_verified": 3, "partial_accept_tests": 4, "ambiguity_cases": 5, "h15_ablation_caught": True, "stress_smoke": True, "tigerstyle": True}))
     return 0
 
 

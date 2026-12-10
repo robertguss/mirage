@@ -34,9 +34,9 @@ def render_f1_guide() -> str:
         "## Workspace Files & Workflow\n"
         "- `schema.brick` — All record and enum definitions in the world.\n"
         "- `lib.brick` — All verified library bricks you may call.\n"
-        "- `TASKS.md` — Specifications for `task1`, `task2`, and `task3`.\n"
-        "- Validate each file with: `./check task1 task1.brick` (and `task2`, `task3`).\n"
-        "- Do not leave `?holes` in files (they are forbidden in file mode). Maximum 6 check attempts per task.\n"
+        "- `TASKS.md` — Task specifications and exact brick signatures.\n"
+        "- Validate each file with: `./check <task_id> <task_id>.brick`.\n"
+        "- Do not leave `?holes` in files (they are forbidden in file mode). Maximum 8 check attempts per task.\n"
     )
 
 
@@ -65,10 +65,11 @@ def render_f3_guide() -> str:
         "the workbench **commits your valid outer skeleton and passing branches** and replaces ONLY the failing sub-expression with a fresh typed hole "
         "(`?fix_N` or `?z3_N`) along with exact scope, did-you-mean hints, derivation trace, or concrete Z3 counterexample. "
         "You only need to fill that tiny hole—never rewrite the whole brick!\n"
+        "   - **Batch-fill multiple holes atomically:** `./wb fill <task_id> --batch --stdin <<'EOF'` with a JSON object `{\"?fix_1\": \"expr1\", \"?fix_2\": \"expr2\"}` fills multiple holes in one atomic compiler transaction.\n"
         "   - When 0 holes remain and Z3 proves all safety and contract obligations, the brick **auto-seals** (`\"status\": \"SEALED\"`).\n"
-        "3. **Inspect anytime:** `./wb inspect task1` (or `./wb inspect task1 ?hole_id`).\n"
-        "4. **Seal check:** `./wb seal task1` (idempotent confirmation if already sealed).\n"
-        "- Maximum 8 `./wb fill` calls per task. Complete `task1`, `task2`, and `task3`.\n"
+        "3. **Inspect anytime:** `./wb inspect <task_id>` (or `./wb inspect <task_id> ?hole_id`).\n"
+        "4. **Seal check:** `./wb seal <task_id>` (idempotent confirmation if already sealed).\n"
+        "- Maximum 10 `./wb fill` calls per task. Complete all tasks in `TASKS.md`.\n"
     )
 
 

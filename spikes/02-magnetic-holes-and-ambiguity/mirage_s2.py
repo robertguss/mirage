@@ -15,13 +15,20 @@ SPIKE01_DIR = SCRIPT_DIR.parent / "01-wire-and-explicitness"
 
 from ambiguity import run_ambiguity_suite
 from guides2 import render_f1_guide, render_f3_guide, render_tasks_md
-from kernel2 import BrickAST, KernelError, check_brick_strict, eval_brick, format_expr_r4, parse_brick_r4
-from workbench import load_draft, wb_fill, wb_inspect, wb_open, wb_seal
+from kernel2 import BrickAST, KernelError, check_brick_strict, eval_brick, format_expr_r4, parse_brick_r4, parse_expr_r4
+from stress_world import STRESS1_BROKEN_V1_BODY, build_stress_env, get_stress_tasks, render_stress_schema_and_lib
+from workbench import load_draft, save_draft, wb_fill, wb_fill_batch, wb_inspect, wb_open, wb_seal
 from world_lib import Spike2Task, build_library_env, get_spike2_tasks, render_schema_and_lib_files
 from z3_verify2 import verify_full_z3
 
-MAX_F1_ATTEMPTS = 6
-MAX_F3_FILLS = 8
+MAX_F1_ATTEMPTS = 8
+MAX_F3_FILLS = 10
+
+
+def load_suite_world(suite: str):
+    if suite == "stress":
+        return (build_stress_env(), get_stress_tasks(), ("stress1", "stress2"))
+    return (build_library_env(), get_spike2_tasks(), ("task1", "task2", "task3"))
 
 
 def append_telemetry(workspace: pathlib.Path, event: dict[str, object]) -> None:
@@ -68,27 +75,33 @@ def write_exec_wrapper(path: pathlib.Path, cmd_tail: str) -> None:
 def cmd_setup(args: argparse.Namespace) -> int:
     ws = pathlib.Path(args.dir).resolve()
     ws.mkdir(parents=True, exist_ok=True)
-    env = build_library_env()
-    tasks = get_spike2_tasks()
-    (ws / "TASKS.md").write_text(render_tasks_md(tasks), encoding="utf-8")
+    suite = getattr(args, "suite", "core")
+    env, tasks, tids = load_suite_world(suite)
+    t_parts = [f"# Mirage Spike 02 ({suite}) — Tasks\n"] + [tasks[tid].prompt_md for tid in tids]
+    (ws / "TASKS.md").write_text("\n".join(t_parts), encoding="utf-8")
     if args.mode == "f1":
-        schema_txt, lib_txt = render_schema_and_lib_files(env)
+        schema_txt, lib_txt = render_stress_schema_and_lib(env) if suite == "stress" else render_schema_and_lib_files(env)
         (ws / "GUIDE.md").write_text(render_f1_guide(), encoding="utf-8")
         (ws / "schema.brick").write_text(schema_txt, encoding="utf-8")
         (ws / "lib.brick").write_text(lib_txt, encoding="utf-8")
-        write_exec_wrapper(ws / "check", f"check --workspace '{ws}'")
+        if suite == "stress":
+            t1 = tasks["stress1"]
+            ps = ", ".join(f"{p}: {t}" for p, t in t1.params)
+            (ws / "stress1.brick").write_text(f"brick {t1.brick_name}({ps}) -> {t1.return_ty} {{\n{STRESS1_BROKEN_V1_BODY}\n}}\n", encoding="utf-8")
+        write_exec_wrapper(ws / "check", f"check --suite '{suite}' --workspace '{ws}'")
     else:
         assert args.mode == "f3"
         (ws / "GUIDE_WB.md").write_text(render_f3_guide(), encoding="utf-8")
-        write_exec_wrapper(ws / "wb", f"wb --workspace '{ws}'")
-    print(json.dumps({"ok": True, "mode": args.mode, "dir": str(ws)}))
+        if suite == "stress":
+            save_draft(ws / ".mirage_wb", "stress1", parse_expr_r4(STRESS1_BROKEN_V1_BODY, allow_holes=True), 1, False, "")
+        write_exec_wrapper(ws / "wb", f"wb --suite '{suite}' --workspace '{ws}'")
+    print(json.dumps({"ok": True, "mode": args.mode, "suite": suite, "dir": str(ws)}))
     return 0
 
 
 def cmd_check(args: argparse.Namespace) -> int:
     ws = pathlib.Path(args.workspace).resolve()
-    env = build_library_env()
-    tasks = get_spike2_tasks()
+    env, tasks, _ = load_suite_world(getattr(args, "suite", "core"))
     if args.task_id not in tasks:
         print(json.dumps({"ok": False, "code": "CLI_BAD_TASK", "message": f"Unknown task: {args.task_id}"}))
         return 1
@@ -170,8 +183,7 @@ def read_fill_payload(args: argparse.Namespace) -> str:
 def cmd_wb(args: argparse.Namespace) -> int:
     ws = pathlib.Path(args.workspace).resolve()
     state_dir = ws / ".mirage_wb"
-    env = build_library_env()
-    tasks = get_spike2_tasks()
+    env, tasks, _ = load_suite_world(getattr(args, "suite", "core"))
     if args.task_id not in tasks:
         print(json.dumps({"status": "ERROR", "code": "CLI_BAD_TASK", "message": f"Unknown task: {args.task_id}"}))
         return 1
@@ -199,7 +211,19 @@ def cmd_wb(args: argparse.Namespace) -> int:
         print(json.dumps({"status": "ERROR", "code": "CLI_LIMIT", "message": f"Max {MAX_F3_FILLS} fills reached"}))
         return 1
     expr_txt = read_fill_payload(args)
-    res = wb_fill(state_dir, task, env, args.hole_id, expr_txt)
+    if args.batch:
+        try:
+            patches = json.loads(expr_txt)
+            assert isinstance(patches, dict)
+            clean_patches = {str(k): str(v) for k, v in patches.items()}
+        except Exception as exc:
+            print(json.dumps({"status": "PARSE_ERROR", "code": "P009_BATCH_JSON", "message": f"--batch requires JSON object {{hole_id: expr}}: {exc}"}))
+            return 1
+        res = wb_fill_batch(state_dir, task, env, clean_patches)
+        hole_label = ",".join(sorted(clean_patches.keys()))
+    else:
+        res = wb_fill(state_dir, task, env, args.hole_id, expr_txt)
+        hole_label = args.hole_id
     ms = int((time.perf_counter() - t0) * 1000)
     diags = res.get("diagnostics", [])
     diag_codes = [d.get("code") for d in diags] if isinstance(diags, list) else []
@@ -209,7 +233,7 @@ def cmd_wb(args: argparse.Namespace) -> int:
             "mode": "f3",
             "op": "fill",
             "task_id": task.task_id,
-            "hole_id": args.hole_id,
+            "hole_id": hole_label,
             "attempt": fill_num,
             "status": res["status"],
             "ok": res["status"] == "SEALED",
@@ -264,9 +288,9 @@ def grade_single_task(ws: pathlib.Path, mode: str, task: Spike2Task, env) -> dic
         return {"task_id": task.task_id, "z3_pass": False, "hidden_pass": False, "hidden_passed": 0, "hidden_total": len(task.hidden_cases), "error": f"{exc.code}: {exc.message}"}
 
 
-def summarize_telemetry(ws: pathlib.Path, mode: str) -> dict[str, dict[str, object]]:
+def summarize_telemetry(ws: pathlib.Path, mode: str, tids: tuple[str, ...]) -> dict[str, dict[str, object]]:
     log_path = ws / "telemetry.jsonl"
-    out: dict[str, dict[str, object]] = {tid: {"attempts": 0, "total_ops": 0, "delta_bytes_total": 0, "partial_accepts": 0, "errors": []} for tid in ("task1", "task2", "task3")}
+    out: dict[str, dict[str, object]] = {tid: {"attempts": 0, "total_ops": 0, "delta_bytes_total": 0, "partial_accepts": 0, "errors": []} for tid in tids}
     if not log_path.exists():
         return out
     for line in log_path.read_text(encoding="utf-8").splitlines():
@@ -278,6 +302,8 @@ def summarize_telemetry(ws: pathlib.Path, mode: str) -> dict[str, dict[str, obje
             continue
         out[tid]["total_ops"] += 1
         op = rec.get("op")
+        if op == "open" and rec.get("status") == "PARTIAL_ACCEPTED":
+            out[tid]["partial_accepts"] += 1
         if (mode == "f1" and op == "check") or (mode == "f3" and op == "fill"):
             out[tid]["attempts"] += 1
             out[tid]["delta_bytes_total"] += int(rec.get("delta_bytes", 0))
@@ -291,15 +317,15 @@ def summarize_telemetry(ws: pathlib.Path, mode: str) -> dict[str, dict[str, obje
 
 def cmd_grade(args: argparse.Namespace) -> int:
     ws = pathlib.Path(args.workspace).resolve()
-    env = build_library_env()
-    tasks = get_spike2_tasks()
-    telem = summarize_telemetry(ws, args.mode)
+    suite = getattr(args, "suite", "core")
+    env, tasks, tids = load_suite_world(suite)
+    telem = summarize_telemetry(ws, args.mode, tids)
     rows: list[dict[str, object]] = []
-    for tid in ("task1", "task2", "task3"):
+    for tid in tids:
         row = grade_single_task(ws, args.mode, tasks[tid], env)
         row.update(telem[tid])
         rows.append(row)
-    print(json.dumps({"mode": args.mode, "workspace": str(ws), "tasks": rows}, indent=2))
+    print(json.dumps({"mode": args.mode, "suite": suite, "workspace": str(ws), "tasks": rows}, indent=2))
     return 0
 
 
@@ -429,20 +455,25 @@ def build_parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="cmd", required=True)
     p_set = sub.add_parser("setup")
     p_set.add_argument("--mode", choices=["f1", "f3"], required=True)
+    p_set.add_argument("--suite", choices=["core", "stress"], default="core")
     p_set.add_argument("--dir", required=True)
     p_chk = sub.add_parser("check")
+    p_chk.add_argument("--suite", choices=["core", "stress"], default="core")
     p_chk.add_argument("--workspace", required=True)
     p_chk.add_argument("task_id")
     p_chk.add_argument("file")
     p_wb = sub.add_parser("wb")
+    p_wb.add_argument("--suite", choices=["core", "stress"], default="core")
     p_wb.add_argument("--workspace", required=True)
     p_wb.add_argument("wb_cmd", choices=["open", "fill", "inspect", "seal"])
     p_wb.add_argument("task_id")
     p_wb.add_argument("hole_id", nargs="?", default=None)
     p_wb.add_argument("expr", nargs="?", default=None)
     p_wb.add_argument("--stdin", action="store_true")
+    p_wb.add_argument("--batch", action="store_true")
     p_wb.add_argument("--file", default=None)
     p_gr = sub.add_parser("grade")
+    p_gr.add_argument("--suite", choices=["core", "stress"], default="core")
     p_gr.add_argument("--workspace", required=True)
     p_gr.add_argument("--mode", choices=["f1", "f3"], required=True)
     sub.add_parser("run-ambiguity")
