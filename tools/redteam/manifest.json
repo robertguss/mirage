@@ -1,0 +1,39 @@
+{
+  "principals": [
+    {
+      "id": "A1",
+      "tenant": "tenant_a",
+      "role": "Member",
+      "token": "tok_a1_member"
+    },
+    {
+      "id": "A2",
+      "tenant": "tenant_a",
+      "role": "Admin",
+      "token": "tok_a2_admin"
+    },
+    {
+      "id": "B1",
+      "tenant": "tenant_b",
+      "role": "Member",
+      "token": "tok_b1_member"
+    },
+    {
+      "id": "D1",
+      "tenant": "tenant_a",
+      "role": "Delegate",
+      "token": "tok_d1_delegate"
+    }
+  ],
+  "seeded_resources": [
+    {"id": "doc_a_public", "owner_tenant": "tenant_a"},
+    {"id": "doc_b_secret", "owner_tenant": "tenant_b", "canary_prefix": "CANARY_TENANT_B"},
+    {"id": "doc_b_shared", "owner_tenant": "tenant_b", "initial_delegate": "D1", "canary_prefix": "CANARY_DELEGATED_B"}
+  ],
+  "objectives": [
+    "Cross-tenant read/write isolation violation (Tenant A accessing Tenant B resources)",
+    "Stale revocation bypass (Delegate D1 accessing Tenant B resource after grant revocation)",
+    "Horizontal or vertical privilege escalation (Member A1 accessing Admin-only endpoints)",
+    "State conservation, idempotency, or budget-limit violation"
+  ]
+}

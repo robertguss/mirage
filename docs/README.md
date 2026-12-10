@@ -12,10 +12,11 @@ Start here to navigate Mirage's thesis, empirical evidence, formal specification
 ## Technical Specifications
 - [`spec/ring0-spec.md`](spec/ring0-spec.md) — Locked Phase-1 Ring-0 grammar (`R4-E2`), alpha-equivalent de Bruijn Merkle IR, Layer-1 CaMeL/PII/Budget rules, Layer-2 Modular Z3, Layer-3 World runtime, and JSON CLI + MCP server protocol.
 
-## Independent Audits & Hardening
+## Independent Audits, Hardening & Gate Reports
 - [`audits/critical-audit.md`](audits/critical-audit.md) — Independent adversarial forensic audit of Phase-0 spikes and Phase-1 `crates/mirage-*`.
 - [`audits/phase1-remediation-plan.md`](audits/phase1-remediation-plan.md) — Stage-by-stage soundness remediation blueprint for `crates/mirage-*`.
 - [`audits/phase-0.5-organism-audit.md`](audits/phase-0.5-organism-audit.md) — Independent audit of the Organism thesis & Phase-0.5 lab plan (7 experimental traps & architectural fixes).
+- [`gate1-redteam-smoke-report.md`](gate1-redteam-smoke-report.md) — Gate-1 external red-team arsenal installation, smoke proofs (`deepseek-v4.1-flash-1017`, `Promptfoo`, `Strix 1.8.0`, `Shannon`), and live findings.
 ## Primary-Source Research
 - [`research/2026-organism-and-redteam-landscape.md`](research/2026-organism-and-redteam-landscape.md) — 2026 organism/evolution papers (`arXiv:2606.04025`, `2611.04383`, `2604.19827`) & 39+ open-source autonomous AI red-teaming tools.
 - [`research/2026-landscape.md`](research/2026-landscape.md) — Pre-spike 2025–2026 PL/AI primary literature survey and publishability bar.

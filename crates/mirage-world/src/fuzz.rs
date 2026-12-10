@@ -195,6 +195,10 @@ where
         changed = false;
         let mut i = 0;
         while i < cur.len() && iters < SCAR_SHRINK_ITERS_MAX {
+            if cur[i].get("pin").and_then(|v| v.as_bool()) == Some(true) {
+                i += 1;
+                continue;
+            }
             iters += 1;
             let mut cand = cur.clone();
             cand.remove(i);

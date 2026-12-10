@@ -434,3 +434,37 @@ brick pricing(r: Req) -> Int requires r.amt >= 0 requires r.amt <= 10000 ensures
     );
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn test_pinned_revoke_step_preserved_during_exploit_shrinking() {
+    let events = vec![
+        JsonVal::obj(vec![("op", JsonVal::Str("noise".into()))]),
+        JsonVal::obj(vec![("op", JsonVal::Str("revoke".into())), ("pin", JsonVal::Bool(true))]),
+        JsonVal::obj(vec![("op", JsonVal::Str("read_delegated".into()))]),
+    ];
+    let forbidden = JsonVal::obj(vec![
+        ("http_status_eq", JsonVal::Int(200)),
+        ("output_contains", JsonVal::Str("CANARY_DELEGATED_B".into())),
+    ]);
+    let runner = |evs: &[JsonVal]| -> TraceRunOutcome {
+        let trace = evs
+            .iter()
+            .enumerate()
+            .map(|(i, ev)| {
+                let is_read = ev.get("op").and_then(|v| v.as_str()) == Some("read_delegated");
+                let out = if is_read {
+                    JsonVal::obj(vec![("http_status", JsonVal::Int(200)), ("body", JsonVal::Str("CANARY_DELEGATED_B".into()))])
+                } else {
+                    JsonVal::obj(vec![("http_status", JsonVal::Int(200)), ("body", JsonVal::Str("ok".into()))])
+                };
+                TraceStep { step: i, box_id: "auth".into(), input: ev.clone(), output: out }
+            })
+            .collect();
+        TraceRunOutcome { ok: true, invariant: None, causal_trace: trace }
+    };
+    let (scar, _) = shrink_exploit_receipt_to_scar("STALE_REVOCATION", &events, &forbidden, runner).expect("shrunk");
+    assert_eq!(scar.get("shrunk_len"), Some(&JsonVal::Int(2)));
+    let evs = scar.get("events").and_then(|v| v.as_arr()).unwrap();
+    assert_eq!(evs[0].get("op").and_then(|v| v.as_str()), Some("revoke"));
+    assert_eq!(evs[1].get("op").and_then(|v| v.as_str()), Some("read_delegated"));
+}
