@@ -1,0 +1,14 @@
+[package]
+name = "mirage-host"
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+
+[workspace]
+
+[dependencies]
+mirage-core = { path = "../../../crates/mirage-core" }
+mirage-ir = { path = "../../../crates/mirage-ir" }
+mirage-lang = { path = "../../../crates/mirage-lang" }
+mirage-z3 = { path = "../../../crates/mirage-z3" }
+mirage-world = { path = "../../../crates/mirage-world" }

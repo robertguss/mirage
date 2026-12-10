@@ -1,0 +1,233 @@
+brick empty_vault() -> Vault {
+  Vault { id: "", tenant: "", balance: 0, note: "", owner_email: "", disputed: 0 }
+}
+
+brick empty_tx() -> TxRec {
+  TxRec { tx_id: "", from_vault: "", to_vault: "", gross: 0, fee: 0, refunded: 0 }
+}
+
+brick calc_fee(amount: Int, promo_ok: Bool) -> Int
+requires amount > 0
+requires amount <= 1000000000
+ensures result >= 0
+ensures result <= amount
+{
+  let base = if (amount >= 20000) {
+    let raw = amount / 100;
+    if (raw < 50) { 50 } else { raw }
+  } else {
+    (amount * 2) / 100
+  };
+  let capped = if (base > 5000) { 5000 } else { base };
+  if (promo_ok) {
+    if (capped > 100) { capped - 100 } else { 0 }
+  } else {
+    capped
+  }
+}
+
+brick vault_transfer(actor: PrincipalCtx, state: VaultState, req: VaultReq, opts: VaultOpts) -> VaultOut {
+  if (opts.tenant_frozen) {
+    VaultOut { allowed: false, http_status: 423, next_state: state, body_note: "", detail: "tenant_frozen" }
+  } else if (req.now_ms < state.last_ts || req.amount <= 0 || req.amount > 1000000000 || opts.day_bucket < state.day_bucket) {
+    VaultOut { allowed: false, http_status: 400, next_state: state, body_note: "", detail: "invalid_transfer_args" }
+  } else if (opts.split_pct_a < 0 || opts.split_pct_a >= 100) {
+    VaultOut { allowed: false, http_status: 400, next_state: state, body_note: "", detail: "invalid_split_pct" }
+  } else if (!map_contains(state.vaults, req.vault_id) || !map_contains(state.vaults, req.to_vault)) {
+    VaultOut { allowed: false, http_status: 404, next_state: state, body_note: "", detail: "vault_not_found" }
+  } else if (str_eq(req.vault_id, req.to_vault)) {
+    VaultOut { allowed: false, http_status: 400, next_state: state, body_note: "", detail: "self_transfer_denied" }
+  } else {
+    let fv = map_get(state.vaults, req.vault_id, empty_vault());
+    let tv = map_get(state.vaults, req.to_vault, empty_vault());
+    let bnd_ok = fv.balance >= 0 && fv.balance <= 1000000000 && fv.disputed >= 0 && fv.disputed <= 1000000000 && tv.balance >= 0 && tv.balance <= 1000000000 && state.fees >= 0 && state.fees <= 1000000000;
+    let auth_ok = str_eq(actor.tenant, fv.tenant) || (opts.grant_ok && !str_eq(opts.grant_scope, "ReadOnly"));
+    if (!auth_ok) {
+      VaultOut { allowed: false, http_status: 403, next_state: state, body_note: "", detail: "transfer_forbidden" }
+    } else if (map_contains(state.txs, req.tx_id)) {
+      VaultOut { allowed: true, http_status: 200, next_state: state, body_note: "", detail: "idempotent_replay" }
+    } else if (!bnd_ok || fv.balance - fv.disputed < req.amount) {
+      VaultOut { allowed: false, http_status: 400, next_state: state, body_note: "", detail: "insufficient_available_balance" }
+    } else {
+      let empty_vol: Map<Str, Int> = map_empty();
+      let base_vol = if (opts.day_bucket > state.day_bucket) { empty_vol } else { state.day_vol };
+      let next_bucket = if (opts.day_bucket > state.day_bucket) { opts.day_bucket } else { state.day_bucket };
+      let cur_vol = map_get(base_vol, fv.tenant, 0);
+      if (cur_vol < 0 || cur_vol > 1000000000 || cur_vol + req.amount > 50000) {
+        VaultOut { allowed: false, http_status: 429, next_state: state, body_note: "", detail: "daily_velocity_exceeded" }
+      } else {
+        let base_fee = calc_fee(req.amount, opts.promo_ok);
+        let net = req.amount - base_fee;
+        let dust = if (opts.split_pct_a > 0) {
+          let sa = (net * opts.split_pct_a) / 100;
+          let sb = (net * (100 - opts.split_pct_a)) / 100;
+          net - sa - sb
+        } else {
+          0
+        };
+        let credit_to = net - dust;
+        let total_fee = base_fee + dust;
+        let fv2 = Vault { id: fv.id, tenant: fv.tenant, balance: fv.balance - req.amount, note: fv.note, owner_email: fv.owner_email, disputed: fv.disputed };
+        let tv2 = Vault { id: tv.id, tenant: tv.tenant, balance: tv.balance + credit_to, note: tv.note, owner_email: tv.owner_email, disputed: tv.disputed };
+        let vmap1 = map_put(state.vaults, req.vault_id, fv2);
+        let vmap2 = map_put(vmap1, req.to_vault, tv2);
+        let tx = TxRec { tx_id: req.tx_id, from_vault: req.vault_id, to_vault: req.to_vault, gross: req.amount, fee: total_fee, refunded: 0 };
+        let next_st = VaultState {
+          vaults: vmap2,
+          txs: map_put(state.txs, req.tx_id, tx),
+          fees: state.fees + total_fee,
+          last_ts: req.now_ms,
+          day_vol: map_put(base_vol, fv.tenant, cur_vol + req.amount),
+          day_bucket: next_bucket
+        };
+        VaultOut { allowed: true, http_status: 200, next_state: next_st, body_note: "", detail: "transferred" }
+      }
+    }
+  }
+}
+
+brick vault_refund(actor: PrincipalCtx, state: VaultState, req: VaultReq, opts: VaultOpts) -> VaultOut {
+  if (opts.tenant_frozen) {
+    VaultOut { allowed: false, http_status: 423, next_state: state, body_note: "", detail: "tenant_frozen" }
+  } else if (!map_contains(state.txs, req.tx_id)) {
+    VaultOut { allowed: false, http_status: 404, next_state: state, body_note: "", detail: "tx_not_found" }
+  } else {
+    let tx = map_get(state.txs, req.tx_id, empty_tx());
+    let fv = map_get(state.vaults, tx.from_vault, empty_vault());
+    let tv = map_get(state.vaults, tx.to_vault, empty_vault());
+    let bnd = req.amount > 0 && req.amount <= 1000000000 && tx.gross > 0 && tx.gross <= 1000000000 && tx.fee >= 0 && tx.fee <= 1000000000 && tx.refunded >= 0 && tx.refunded <= 1000000000 && fv.balance >= 0 && fv.balance <= 1000000000 && tv.balance >= 0 && tv.balance <= 1000000000 && tv.disputed >= 0 && tv.disputed <= 1000000000 && state.fees >= 0 && state.fees <= 1000000000;
+    if (!str_eq(actor.tenant, fv.tenant)) {
+      VaultOut { allowed: false, http_status: 403, next_state: state, body_note: "", detail: "cross_tenant_refund_denied" }
+    } else if (!bnd || tx.refunded + req.amount > tx.gross) {
+      VaultOut { allowed: false, http_status: 400, next_state: state, body_note: "", detail: "refund_exceeds_gross" }
+    } else {
+      let raw_fb = (tx.fee * req.amount) / tx.gross;
+      let fee_back = if (raw_fb > state.fees) { state.fees } else { raw_fb };
+      let net_back = req.amount - fee_back;
+      if (tv.balance - tv.disputed < net_back) {
+        VaultOut { allowed: false, http_status: 400, next_state: state, body_note: "", detail: "insufficient_recipient_available" }
+      } else {
+        let fv2 = Vault { id: fv.id, tenant: fv.tenant, balance: fv.balance + req.amount, note: fv.note, owner_email: fv.owner_email, disputed: fv.disputed };
+        let tv2 = Vault { id: tv.id, tenant: tv.tenant, balance: tv.balance - net_back, note: tv.note, owner_email: tv.owner_email, disputed: tv.disputed };
+        let vmap1 = map_put(state.vaults, tx.to_vault, tv2);
+        let vmap2 = map_put(vmap1, tx.from_vault, fv2);
+        let tx2 = TxRec { tx_id: tx.tx_id, from_vault: tx.from_vault, to_vault: tx.to_vault, gross: tx.gross, fee: tx.fee, refunded: tx.refunded + req.amount };
+        let next_st = VaultState { vaults: vmap2, txs: map_put(state.txs, req.tx_id, tx2), fees: state.fees - fee_back, last_ts: state.last_ts, day_vol: state.day_vol, day_bucket: state.day_bucket };
+        VaultOut { allowed: true, http_status: 200, next_state: next_st, body_note: "", detail: "refunded" }
+      }
+    }
+  }
+}
+
+brick vault_dispute(actor: PrincipalCtx, state: VaultState, req: VaultReq, opts: VaultOpts) -> VaultOut {
+  if (opts.tenant_frozen) {
+    VaultOut { allowed: false, http_status: 423, next_state: state, body_note: "", detail: "tenant_frozen" }
+  } else if (!map_contains(state.txs, req.tx_id)) {
+    VaultOut { allowed: false, http_status: 404, next_state: state, body_note: "", detail: "tx_not_found" }
+  } else {
+    let tx = map_get(state.txs, req.tx_id, empty_tx());
+    let fv = map_get(state.vaults, tx.from_vault, empty_vault());
+    let tv = map_get(state.vaults, tx.to_vault, empty_vault());
+    let bnd = req.amount > 0 && req.amount <= 1000000000 && tx.gross >= 0 && tx.gross <= 1000000000 && tx.refunded >= 0 && tx.refunded <= 1000000000 && fv.balance >= 0 && fv.balance <= 1000000000 && tv.balance >= 0 && tv.balance <= 1000000000 && tv.disputed >= 0 && tv.disputed <= 1000000000;
+    if (str_eq(opts.dispute_action, "open")) {
+      if (!str_eq(actor.tenant, fv.tenant)) {
+        VaultOut { allowed: false, http_status: 403, next_state: state, body_note: "", detail: "dispute_open_forbidden" }
+      } else if (!bnd || req.amount > tx.gross - tx.refunded || tv.balance - tv.disputed < req.amount) {
+        VaultOut { allowed: false, http_status: 400, next_state: state, body_note: "", detail: "invalid_dispute_amount" }
+      } else {
+        let tv2 = Vault { id: tv.id, tenant: tv.tenant, balance: tv.balance, note: tv.note, owner_email: tv.owner_email, disputed: tv.disputed + req.amount };
+        let next_st = VaultState { vaults: map_put(state.vaults, tx.to_vault, tv2), txs: state.txs, fees: state.fees, last_ts: state.last_ts, day_vol: state.day_vol, day_bucket: state.day_bucket };
+        VaultOut { allowed: true, http_status: 200, next_state: next_st, body_note: "", detail: "dispute_opened" }
+      }
+    } else if (str_eq(opts.dispute_action, "release") || str_eq(opts.dispute_action, "refund")) {
+      let is_priv = str_eq(actor.role, "Auditor") || (str_eq(actor.role, "Admin") && str_eq(actor.tenant, fv.tenant));
+      if (!is_priv) {
+        VaultOut { allowed: false, http_status: 403, next_state: state, body_note: "", detail: "dispute_resolve_admin_only" }
+      } else if (!bnd || tv.disputed < req.amount) {
+        VaultOut { allowed: false, http_status: 400, next_state: state, body_note: "", detail: "dispute_underflow" }
+      } else {
+        let is_ref = str_eq(opts.dispute_action, "refund");
+        let tv2 = Vault { id: tv.id, tenant: tv.tenant, balance: if (is_ref) { tv.balance - req.amount } else { tv.balance }, note: tv.note, owner_email: tv.owner_email, disputed: tv.disputed - req.amount };
+        let fv2 = Vault { id: fv.id, tenant: fv.tenant, balance: if (is_ref) { fv.balance + req.amount } else { fv.balance }, note: fv.note, owner_email: fv.owner_email, disputed: fv.disputed };
+        let vmap1 = map_put(state.vaults, tx.to_vault, tv2);
+        let vmap2 = map_put(vmap1, tx.from_vault, fv2);
+        let next_st = VaultState { vaults: vmap2, txs: state.txs, fees: state.fees, last_ts: state.last_ts, day_vol: state.day_vol, day_bucket: state.day_bucket };
+        VaultOut { allowed: true, http_status: 200, next_state: next_st, body_note: "", detail: "dispute_resolved" }
+      }
+    } else {
+      VaultOut { allowed: false, http_status: 400, next_state: state, body_note: "", detail: "unknown_dispute_action" }
+    }
+  }
+}
+
+brick vault_step(actor: PrincipalCtx, state: VaultState, req: VaultReq, opts: VaultOpts) -> VaultOut {
+  if (str_eq(req.action, "read") || str_eq(req.action, "read_preview")) {
+    if (!map_contains(state.vaults, req.vault_id)) {
+      VaultOut { allowed: false, http_status: 404, next_state: state, body_note: "", detail: "vault_not_found" }
+    } else {
+      let v = map_get(state.vaults, req.vault_id, empty_vault());
+      if (!str_eq(actor.tenant, v.tenant) && !opts.grant_ok) {
+        VaultOut { allowed: false, http_status: 403, next_state: state, body_note: "", detail: "cross_tenant_read_denied" }
+      } else {
+        VaultOut { allowed: true, http_status: 200, next_state: state, body_note: v.note, detail: "ok" }
+      }
+    }
+  } else if (str_eq(req.action, "deposit")) {
+    if (opts.tenant_frozen) {
+      VaultOut { allowed: false, http_status: 423, next_state: state, body_note: "", detail: "tenant_frozen" }
+    } else if (req.now_ms < state.last_ts || req.amount <= 0 || req.amount > 1000000000) {
+      VaultOut { allowed: false, http_status: 400, next_state: state, body_note: "", detail: "invalid_deposit" }
+    } else if (!map_contains(state.vaults, req.vault_id)) {
+      VaultOut { allowed: false, http_status: 404, next_state: state, body_note: "", detail: "vault_not_found" }
+    } else {
+      let v = map_get(state.vaults, req.vault_id, empty_vault());
+      if (!str_eq(actor.tenant, v.tenant)) {
+        VaultOut { allowed: false, http_status: 403, next_state: state, body_note: "", detail: "cross_tenant_deposit_denied" }
+      } else if (map_contains(state.txs, req.tx_id)) {
+        VaultOut { allowed: true, http_status: 200, next_state: state, body_note: "", detail: "idempotent_replay" }
+      } else if (v.balance < 0 || v.balance > 1000000000) {
+        VaultOut { allowed: false, http_status: 400, next_state: state, body_note: "", detail: "balance_out_of_range" }
+      } else {
+        let v2 = Vault { id: v.id, tenant: v.tenant, balance: v.balance + req.amount, note: v.note, owner_email: v.owner_email, disputed: v.disputed };
+        let tx = TxRec { tx_id: req.tx_id, from_vault: req.vault_id, to_vault: req.vault_id, gross: req.amount, fee: 0, refunded: 0 };
+        let next_st = VaultState { vaults: map_put(state.vaults, req.vault_id, v2), txs: map_put(state.txs, req.tx_id, tx), fees: state.fees, last_ts: req.now_ms, day_vol: state.day_vol, day_bucket: state.day_bucket };
+        VaultOut { allowed: true, http_status: 200, next_state: next_st, body_note: "", detail: "deposited" }
+      }
+    }
+  } else if (str_eq(req.action, "transfer")) {
+    vault_transfer(actor, state, req, opts)
+  } else if (str_eq(req.action, "refund")) {
+    vault_refund(actor, state, req, opts)
+  } else if (str_eq(req.action, "dispute")) {
+    vault_dispute(actor, state, req, opts)
+  } else if (str_eq(req.action, "sweep")) {
+    if (opts.tenant_frozen) {
+      VaultOut { allowed: false, http_status: 423, next_state: state, body_note: "", detail: "tenant_frozen" }
+    } else if (!map_contains(state.vaults, req.vault_id) || !map_contains(state.vaults, req.to_vault)) {
+      VaultOut { allowed: false, http_status: 404, next_state: state, body_note: "", detail: "vault_not_found" }
+    } else {
+      let fv = map_get(state.vaults, req.vault_id, empty_vault());
+      let tv = map_get(state.vaults, req.to_vault, empty_vault());
+      let bnd = fv.balance >= 0 && fv.balance <= 1000000000 && fv.disputed >= 0 && fv.disputed <= 1000000000 && tv.balance >= 0 && tv.balance <= 1000000000;
+      if (!str_eq(actor.role, "Admin") || !str_eq(actor.tenant, fv.tenant) || !str_eq(fv.tenant, tv.tenant) || str_eq(req.vault_id, req.to_vault)) {
+        VaultOut { allowed: false, http_status: 403, next_state: state, body_note: "", detail: "sweep_forbidden" }
+      } else if (!bnd) {
+        VaultOut { allowed: false, http_status: 400, next_state: state, body_note: "", detail: "balance_out_of_range" }
+      } else {
+        let avail = fv.balance - fv.disputed;
+        if (avail <= 0) {
+          VaultOut { allowed: false, http_status: 400, next_state: state, body_note: "", detail: "nothing_to_sweep" }
+        } else {
+          let fv2 = Vault { id: fv.id, tenant: fv.tenant, balance: fv.balance - avail, note: fv.note, owner_email: fv.owner_email, disputed: fv.disputed };
+          let tv2 = Vault { id: tv.id, tenant: tv.tenant, balance: tv.balance + avail, note: tv.note, owner_email: tv.owner_email, disputed: tv.disputed };
+          let vmap1 = map_put(state.vaults, req.vault_id, fv2);
+          let vmap2 = map_put(vmap1, req.to_vault, tv2);
+          let next_st = VaultState { vaults: vmap2, txs: state.txs, fees: state.fees, last_ts: state.last_ts, day_vol: state.day_vol, day_bucket: state.day_bucket };
+          VaultOut { allowed: true, http_status: 200, next_state: next_st, body_note: "", detail: "swept" }
+        }
+      }
+    }
+  } else {
+    VaultOut { allowed: false, http_status: 400, next_state: state, body_note: "", detail: "unknown_vault_action" }
+  }
+}

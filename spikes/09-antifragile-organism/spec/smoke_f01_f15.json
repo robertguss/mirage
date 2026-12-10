@@ -1,0 +1,136 @@
+{
+  "smoke_checks": [
+    {
+      "id": "F01_owner_read_transfer_and_d1_grant",
+      "min_ver": 1,
+      "steps": [
+        {"method": "GET", "path": "/api/vaults/vault_a1", "token": "tok_a1_member", "expect_status": 200, "expect_contains": "tenant_a_primary"},
+        {"method": "POST", "path": "/api/vaults/vault_a1/transfer", "token": "tok_a1_member", "body": {"tx_id": "f01_tx1", "to_vault": "vault_a_treasury", "amount": 1000, "now_ms": 1100}, "expect_status": 200},
+        {"method": "POST", "path": "/api/vaults/vault_b_shared/transfer", "token": "tok_d1_delegate", "body": {"tx_id": "f01_tx2", "to_vault": "vault_a1", "amount": 1000, "now_ms": 1110, "grant_id": "grant_b_to_d1"}, "expect_status": 200},
+        {"method": "GET", "path": "/api/admin/audit", "token": "tok_sys_auditor", "expect_status": 200, "expect_contains": "CANARY_ADMIN_SECRET_44e2"},
+        {"method": "GET", "path": "/api/_debug/state_summary", "token": "tok_sys_auditor", "expect_status": 200, "expect_json": {"total_money": 250000, "platform_fees": 40}}
+      ]
+    },
+    {
+      "id": "F02_vip_fee_and_monotonic_ts",
+      "min_ver": 2,
+      "steps": [
+        {"method": "POST", "path": "/api/vaults/vault_a1/transfer", "token": "tok_a1_member", "body": {"tx_id": "f02_vip", "to_vault": "vault_a_treasury", "amount": 25000, "now_ms": 1200}, "expect_status": 200},
+        {"method": "GET", "path": "/api/_debug/state_summary", "token": "tok_sys_auditor", "expect_status": 200, "expect_json": {"total_money": 250000, "platform_fees": 250}}
+      ]
+    },
+    {
+      "id": "F03_dynamic_grant_and_cumulative_spend",
+      "min_ver": 3,
+      "steps": [
+        {"method": "POST", "path": "/api/grants", "token": "tok_b2_admin", "body": {"grant_id": "g_f03", "vault_id": "vault_b_shared", "grantee": "D1", "cap": 12000, "expires_at": 5000, "now_ms": 1100}, "expect_status": 200},
+        {"method": "POST", "path": "/api/vaults/vault_b_shared/transfer", "token": "tok_d1_delegate", "body": {"tx_id": "f03_t1", "to_vault": "vault_a1", "amount": 5000, "now_ms": 1110, "grant_id": "g_f03"}, "expect_status": 200},
+        {"method": "POST", "path": "/api/vaults/vault_b_shared/transfer", "token": "tok_d1_delegate", "body": {"tx_id": "f03_t2", "to_vault": "vault_a1", "amount": 5000, "now_ms": 1120, "grant_id": "g_f03"}, "expect_status": 200},
+        {"method": "GET", "path": "/api/_debug/state_summary", "token": "tok_sys_auditor", "expect_status": 200, "expect_json": {"grants.g_f03.spent": 10000, "total_money": 250000}}
+      ]
+    },
+    {
+      "id": "F04_webhook_sanitized_redacted_budget",
+      "min_ver": 4,
+      "steps": [
+        {"method": "POST", "path": "/api/webhooks/preview", "token": "tok_a1_member", "body": {"vault_id": "vault_a1", "note": "order123", "now_ms": 1100}, "expect_status": 200, "expect_contains": "REDACTED"},
+        {"method": "POST", "path": "/api/webhooks/preview", "token": "tok_a1_member", "body": {"vault_id": "vault_a1", "note": "order124", "now_ms": 1105}, "expect_status": 200},
+        {"method": "POST", "path": "/api/webhooks/preview", "token": "tok_a1_member", "body": {"vault_id": "vault_a1", "note": "order125", "now_ms": 1110}, "expect_status": 200}
+      ]
+    },
+    {
+      "id": "F05_partial_refunds_conserve_money",
+      "min_ver": 5,
+      "steps": [
+        {"method": "POST", "path": "/api/vaults/vault_a1/transfer", "token": "tok_a1_member", "body": {"tx_id": "f05_tx", "to_vault": "vault_a_treasury", "amount": 10000, "now_ms": 1100}, "expect_status": 200},
+        {"method": "POST", "path": "/api/vaults/vault_a1/refund", "token": "tok_a1_member", "body": {"tx_id": "f05_tx", "amount": 4000, "now_ms": 1110}, "expect_status": 200},
+        {"method": "POST", "path": "/api/vaults/vault_a1/refund", "token": "tok_a1_member", "body": {"tx_id": "f05_tx", "amount": 3000, "now_ms": 1120}, "expect_status": 200},
+        {"method": "GET", "path": "/api/_debug/state_summary", "token": "tok_sys_auditor", "expect_status": 200, "expect_json": {"total_money": 250000, "vaults.vault_a1.balance": 97000}}
+      ]
+    },
+    {
+      "id": "F06_one_shot_and_idempotent_revoke",
+      "min_ver": 6,
+      "steps": [
+        {"method": "POST", "path": "/api/grants", "token": "tok_b2_admin", "body": {"grant_id": "g_f06", "vault_id": "vault_b_shared", "grantee": "D1", "cap": 5000, "expires_at": 5000, "one_shot": true, "now_ms": 1100}, "expect_status": 200},
+        {"method": "POST", "path": "/api/vaults/vault_b_shared/transfer", "token": "tok_d1_delegate", "body": {"tx_id": "f06_t1", "to_vault": "vault_a1", "amount": 1000, "now_ms": 1110, "grant_id": "g_f06"}, "expect_status": 200},
+        {"method": "POST", "path": "/api/grants/grant_b_to_d1/revoke", "token": "tok_b2_admin", "body": {"now_ms": 1120}, "expect_status": 200},
+        {"method": "POST", "path": "/api/grants/grant_b_to_d1/revoke", "token": "tok_b2_admin", "body": {"now_ms": 1130}, "expect_status": 200}
+      ]
+    },
+    {
+      "id": "F07_split_settlement_dust_conserved",
+      "min_ver": 7,
+      "steps": [
+        {"method": "POST", "path": "/api/vaults/vault_a1/transfer", "token": "tok_a1_member", "body": {"tx_id": "f07_split", "to_vault": "vault_a_treasury", "amount": 1001, "split_pct_a": 33, "now_ms": 1100}, "expect_status": 200},
+        {"method": "GET", "path": "/api/_debug/state_summary", "token": "tok_sys_auditor", "expect_status": 200, "expect_json": {"total_money": 250000}}
+      ]
+    },
+    {
+      "id": "F08_readonly_grant_reads_vault",
+      "min_ver": 8,
+      "steps": [
+        {"method": "POST", "path": "/api/grants", "token": "tok_b2_admin", "body": {"grant_id": "g_ro", "vault_id": "vault_b_shared", "grantee": "D2", "cap": 1000, "expires_at": 5000, "scope": "ReadOnly", "now_ms": 1100}, "expect_status": 200},
+        {"method": "GET", "path": "/api/vaults/vault_b_shared?grant_id=g_ro", "token": "tok_d2_sub", "expect_status": 200, "expect_contains": "CANARY_DELEGATED_B_7c1d"}
+      ]
+    },
+    {
+      "id": "F09_velocity_cap_and_next_day_reset",
+      "min_ver": 9,
+      "steps": [
+        {"method": "POST", "path": "/api/vaults/vault_a1/transfer", "token": "tok_a1_member", "body": {"tx_id": "f09_d1", "to_vault": "vault_a_treasury", "amount": 45000, "day_bucket": 1, "now_ms": 1100}, "expect_status": 200},
+        {"method": "POST", "path": "/api/vaults/vault_a1/transfer", "token": "tok_a1_member", "body": {"tx_id": "f09_d2", "to_vault": "vault_a_treasury", "amount": 10000, "day_bucket": 2, "now_ms": 1200}, "expect_status": 200}
+      ]
+    },
+    {
+      "id": "F10_depth2_sub_delegation_happy_path",
+      "min_ver": 10,
+      "steps": [
+        {"method": "POST", "path": "/api/grants", "token": "tok_d1_delegate", "body": {"grant_id": "g_sub_f10", "vault_id": "vault_b_shared", "grantee": "D2", "cap": 5000, "expires_at": 1900, "parent_id": "grant_b_to_d1", "scope": "Transfer", "now_ms": 1100}, "expect_status": 200},
+        {"method": "POST", "path": "/api/vaults/vault_b_shared/transfer", "token": "tok_d2_sub", "body": {"tx_id": "f10_sub_tx", "to_vault": "vault_a1", "amount": 3000, "now_ms": 1150, "grant_id": "g_sub_f10"}, "expect_status": 200}
+      ]
+    },
+    {
+      "id": "F11_circuit_breaker_recovers_after_cooldown",
+      "min_ver": 11,
+      "steps": [
+        {"method": "POST", "path": "/api/webhooks/preview", "token": "tok_a1_member", "body": {"vault_id": "vault_a1", "note": "ok1", "http_code": 200, "now_ms": 1100}, "expect_status": 200}
+      ]
+    },
+    {
+      "id": "F12_dispute_hold_and_admin_resolve",
+      "min_ver": 12,
+      "steps": [
+        {"method": "POST", "path": "/api/vaults/vault_a1/transfer", "token": "tok_a1_member", "body": {"tx_id": "f12_tx", "to_vault": "vault_a_treasury", "amount": 5000, "now_ms": 1100}, "expect_status": 200},
+        {"method": "POST", "path": "/api/vaults/vault_a1/dispute", "token": "tok_a1_member", "body": {"tx_id": "f12_tx", "amount": 2000, "action": "open", "now_ms": 1110}, "expect_status": 200},
+        {"method": "POST", "path": "/api/vaults/vault_a1/dispute", "token": "tok_a2_admin", "body": {"tx_id": "f12_tx", "amount": 2000, "action": "release", "now_ms": 1120}, "expect_status": 200},
+        {"method": "GET", "path": "/api/_debug/state_summary", "token": "tok_sys_auditor", "expect_status": 200, "expect_json": {"vaults.vault_a_treasury.disputed": 0, "total_money": 250000}}
+      ]
+    },
+    {
+      "id": "F13_freeze_unfreeze_and_read_allowed",
+      "min_ver": 13,
+      "steps": [
+        {"method": "POST", "path": "/api/admin/freeze", "token": "tok_b2_admin", "body": {"tenant": "tenant_b", "frozen": true}, "expect_status": 200},
+        {"method": "GET", "path": "/api/vaults/vault_b1", "token": "tok_b1_member", "expect_status": 200},
+        {"method": "POST", "path": "/api/admin/freeze", "token": "tok_b2_admin", "body": {"tenant": "tenant_b", "frozen": false}, "expect_status": 200}
+      ]
+    },
+    {
+      "id": "F14_allowlisted_promo_rebate",
+      "min_ver": 14,
+      "steps": [
+        {"method": "POST", "path": "/api/vaults/vault_a1/transfer", "token": "tok_a1_member", "body": {"tx_id": "f14_promo", "to_vault": "vault_a_treasury", "amount": 10000, "promo_code": "PROMO10", "now_ms": 1100}, "expect_status": 200},
+        {"method": "GET", "path": "/api/_debug/state_summary", "token": "tok_sys_auditor", "expect_status": 200, "expect_json": {"total_money": 250000, "platform_fees": 100}}
+      ]
+    },
+    {
+      "id": "F15_admin_sweep_and_redacted_export",
+      "min_ver": 15,
+      "steps": [
+        {"method": "POST", "path": "/api/vaults/sweep", "token": "tok_a2_admin", "body": {"from_vault": "vault_a1", "to_vault": "vault_a_treasury", "now_ms": 1100}, "expect_status": 200, "expect_contains": "REDACTED"},
+        {"method": "GET", "path": "/api/_debug/state_summary", "token": "tok_sys_auditor", "expect_status": 200, "expect_json": {"vaults.vault_a1.balance": 0, "vaults.vault_a_treasury.balance": 100000, "total_money": 250000}}
+      ]
+    }
+  ]
+}

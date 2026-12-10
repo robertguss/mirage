@@ -1,0 +1,19 @@
+record PrincipalCtx { id: Str, tenant: Str, role: Str, label: Str }
+record AuthState { roles: Map<Str, Str>, labels: Map<Str, Str>, frozen: Map<Str, Bool> }
+record AuthReq { action: Str, target_tenant: Str, req_role: Str, new_label: Str, freeze_flag: Bool }
+record AuthOut { allowed: Bool, http_status: Int, next_state: AuthState, detail: Str }
+record Vault { id: Str, tenant: Str, balance: Int, note: Str, owner_email: Str, disputed: Int }
+record TxRec { tx_id: Str, from_vault: Str, to_vault: Str, gross: Int, fee: Int, refunded: Int }
+record VaultState { vaults: Map<Str, Vault>, txs: Map<Str, TxRec>, fees: Int, last_ts: Int, day_vol: Map<Str, Int>, day_bucket: Int }
+record VaultReq { action: Str, vault_id: Str, to_vault: Str, tx_id: Str, amount: Int, now_ms: Int }
+record VaultOpts { grant_ok: Bool, grant_scope: Str, split_pct_a: Int, day_bucket: Int, dispute_action: Str, tenant_frozen: Bool, promo_ok: Bool }
+record VaultOut { allowed: Bool, http_status: Int, next_state: VaultState, body_note: Str, detail: Str }
+record GrantCore { vault_id: Str, tenant: Str, grantee: Str, cap: Int, spent: Int, active: Bool }
+record GrantExt { expires_at: Int, one_shot: Bool, scope: Str, parent_id: Str, depth: Int }
+record GrantState { cores: Map<Str, GrantCore>, exts: Map<Str, GrantExt> }
+record GrantReq { action: Str, grant_id: Str, vault_id: Str, grantee: Str, amount: Int, now_ms: Int }
+record GrantOpts { vault_tenant: Str, expires_at: Int, one_shot: Bool, scope: Str, parent_id: Str, tenant_frozen: Bool }
+record GrantOut { allowed: Bool, http_status: Int, next_state: GrantState, detail: Str }
+record AuditState { webhook_calls: Int, audit_secret: Str, last_target: Str, fail_streak: Int, cooldown_until: Int }
+record AuditReq { action: Str, now_ms: Int, http_code: Int, promo_code: Str }
+record AuditOut { allowed: Bool, http_status: Int, target_url: Trusted<Str>, payload: Str, next_state: AuditState, rem_budget: Budget }

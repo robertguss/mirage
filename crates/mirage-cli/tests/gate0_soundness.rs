@@ -517,3 +517,24 @@ fn test_json_path_predicates_in_exploit_receipt() {
     let (scar, _) = shrink_exploit_receipt_to_scar("GRANT_CAP_BYPASS", &events, &forbidden, runner).expect("json_path matched");
     assert_eq!(scar.get("shrunk_len"), Some(&JsonVal::Int(1)));
 }
+
+#[test]
+fn test_local_budget_let_in_if_branch_and_shortcircuit_z3() {
+    let src = r#"
+brick gated_spend(flag: Bool, x: Int, b: Budget) -> Budget
+spend_limit 3
+{
+  if (x < 0 || x > 1000 || x + 5 > 2000) {
+    b
+  } else if (flag && budget_remaining(b) >= 1) {
+    let b2 = budget_spend(b, 1);
+    b2
+  } else {
+    b
+  }
+}
+"#;
+    let checked = check_source(src, None, None, &CheckOptions::default()).expect("local let budget_spend in if branch");
+    let z3 = verify_brick_z3(&checked.bricks["gated_spend"], &checked.schema, &checked.bricks, None).expect("z3");
+    assert!(z3.ok, "short-circuit || should guard x + 5 overflow in Z3: {:?}", z3.failed_desc);
+}

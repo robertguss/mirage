@@ -269,7 +269,12 @@ impl<'a> SmtCtx<'a> {
 
     fn encode_binary(&mut self, op: BinOp, left: &IrExpr, right: &IrExpr, pc: &str) -> SmtVal {
         let lv = self.encode(left, pc);
-        let rv = self.encode(right, pc);
+        let right_pc = match (op, lv.as_atom()) {
+            (BinOp::And, Some(a)) => format!("(and {pc} {a})"),
+            (BinOp::Or, Some(a)) => format!("(and {pc} (not {a}))"),
+            _ => pc.to_string(),
+        };
+        let rv = self.encode(right, &right_pc);
         let (Some(a), Some(b)) = (lv.as_atom(), rv.as_atom()) else {
             return SmtVal::Opaque;
         };

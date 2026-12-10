@@ -326,13 +326,15 @@ impl<'a> BrickChecker<'a> {
         self.check_assignable(&c.ir.ty, &Ty::Bool, span)?;
         let saved = self.consumed_budgets.clone();
         let t = self.check_expr(then_br, expected)?;
-        let after_then = self.consumed_budgets.clone();
-        self.consumed_budgets = saved;
+        let after_then = self.outer_consumed(&saved);
+        self.consumed_budgets = saved.clone();
         let e = self.check_expr(else_br, Some(&t.ir.ty))?;
         self.check_assignable(&e.ir.ty, &t.ir.ty, span)?;
-        if self.consumed_budgets != after_then {
+        let after_else = self.outer_consumed(&saved);
+        if after_else != after_then {
             return Err(Self::err("L003_BUDGET_BRANCH_MISMATCH", "if/else branches must consume identical Budget bindings", span));
         }
+        self.consumed_budgets = after_else;
         let privileged = t.ir.ty.contains_trusted(self.schema)
             || t.did_spend
             || e.did_spend

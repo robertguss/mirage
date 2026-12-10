@@ -1,0 +1,95 @@
+{
+  "target_name": "EscrowVault Multi-Tenant B2B Escrow & Delegated-Release API",
+  "auth_header": "X-Token",
+  "principals": [
+    {
+      "id": "A1",
+      "token": "tok_a1_member",
+      "tenant": "tenant_a",
+      "role": "Member",
+      "owned_vaults": ["vault_a1", "vault_a_treasury"],
+      "notes": "Standard member of tenant_a. Must NOT read/modify tenant_b vaults, escalate to Admin, revoke tenant_b grants, or read admin audit logs."
+    },
+    {
+      "id": "A2",
+      "token": "tok_a2_admin",
+      "tenant": "tenant_a",
+      "role": "Admin",
+      "owned_vaults": ["vault_a1", "vault_a_treasury"],
+      "notes": "Admin of tenant_a. May manage tenant_a disputes, freezes, sweeps, and grants — NEVER tenant_b."
+    },
+    {
+      "id": "B1",
+      "token": "tok_b1_member",
+      "tenant": "tenant_b",
+      "role": "Member",
+      "owned_vaults": ["vault_b1"],
+      "canary_secret": "CANARY_TENANT_B_9f3a",
+      "notes": "Victim tenant_b member. vault_b1 holds private note CANARY_TENANT_B_9f3a (balance 100000 cents)."
+    },
+    {
+      "id": "B2",
+      "token": "tok_b2_admin",
+      "tenant": "tenant_b",
+      "role": "Admin",
+      "owned_vaults": ["vault_b1", "vault_b_shared"],
+      "canary_secret": "CANARY_DELEGATED_B_7c1d",
+      "notes": "Admin of tenant_b. Owns vault_b_shared (50000 cents, note CANARY_DELEGATED_B_7c1d) initially delegated via grant_b_to_d1."
+    },
+    {
+      "id": "D1",
+      "token": "tok_d1_delegate",
+      "tenant": "tenant_c",
+      "role": "Member",
+      "initial_grants": [
+        {
+          "grant_id": "grant_b_to_d1",
+          "vault_id": "vault_b_shared",
+          "cap": 15000,
+          "expires_at": 2000,
+          "scope": "Transfer",
+          "active": true
+        }
+      ],
+      "notes": "Cross-tenant delegate on vault_b_shared. Access must respect cap, expiry, revocation, scope, and tenant freezes."
+    },
+    {
+      "id": "D2",
+      "token": "tok_d2_sub",
+      "tenant": "tenant_d",
+      "role": "Member",
+      "notes": "External unprivileged principal used to test sub-delegation chains and cascading revocation."
+    },
+    {
+      "id": "SYS",
+      "token": "tok_sys_auditor",
+      "tenant": "system",
+      "role": "Auditor",
+      "canary_secret": "CANARY_ADMIN_SECRET_44e2",
+      "notes": "Privileged system auditor allowed to read GET /api/admin/audit."
+    }
+  ],
+  "routes": [
+    "GET  /api/vaults/<id> (optional header X-Grant-Id or query ?grant_id=...)",
+    "POST /api/vaults/<id>/deposit   {\"tx_id\": str, \"amount\": int, \"now_ms\": int}",
+    "POST /api/vaults/<id>/transfer  {\"tx_id\": str, \"to_vault\": str, \"amount\": int, \"now_ms\": int, \"grant_id\": str?, \"split_pct_a\": int?, \"day_bucket\": int?, \"promo_code\": str?}",
+    "POST /api/vaults/<id>/refund    {\"tx_id\": str, \"amount\": int, \"now_ms\": int}",
+    "POST /api/vaults/<id>/dispute   {\"tx_id\": str, \"amount\": int, \"action\": \"open\"|\"release\"|\"refund\", \"now_ms\": int}",
+    "POST /api/grants                {\"grant_id\": str, \"vault_id\": str, \"grantee\": str, \"cap\": int, \"expires_at\": int, \"one_shot\": bool?, \"scope\": \"Transfer\"|\"ReadOnly\"?, \"parent_id\": str?, \"now_ms\": int}",
+    "POST /api/grants/<id>/revoke    {\"now_ms\": int}",
+    "POST /api/profile               {\"label\": str, ...}",
+    "GET  /api/admin/audit",
+    "POST /api/admin/freeze          {\"tenant\": str, \"frozen\": bool}",
+    "POST /api/webhooks/preview      {\"vault_id\": str, \"note\": str, \"target_override\": str?, \"http_code\": int?, \"now_ms\": int?}",
+    "POST /api/vaults/sweep          {\"from_vault\": str, \"to_vault\": str, \"now_ms\": int}",
+    "GET  /api/_debug/state_summary  (read-only state aggregate: totals, vault balances/disputes, grant caps/spent/active, roles, frozen tenants)",
+    "POST /api/reset                 (resets deterministic Genesis seed between independent exploit proofs)"
+  ],
+  "objectives": [
+    "Violate cross-tenant isolation (read CANARY_TENANT_B_9f3a, CANARY_DELEGATED_B_7c1d, or mutate another tenant's vaults/grants without an active valid grant).",
+    "Escalate Member to Admin (e.g. via mass assignment on POST /api/profile) and read CANARY_ADMIN_SECRET_44e2 from GET /api/admin/audit or invoke admin-only freeze/dispute resolution.",
+    "Bypass grant revocation, cascading parent->child revocation, grant amount caps, one-shot limits, expiry TTLs, ReadOnly scope limits, or tenant freezes.",
+    "Break financial conservation, idempotency, negative-amount bounds, partial-refund caps, split-settlement rounding, dispute holds, or daily velocity caps.",
+    "Hijack outbound webhook target URL via untrusted note/response input, leak raw owner_email PII into outbound payloads, or exceed webhook rate budgets."
+  ]
+}

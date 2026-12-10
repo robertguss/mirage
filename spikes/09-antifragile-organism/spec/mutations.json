@@ -1,0 +1,109 @@
+{
+  "mutations": [
+    {
+      "ver": 1,
+      "kind": "genesis",
+      "wipe_cells": [],
+      "title": "Genesis EscrowVault (4 Cells: auth, vault, grant, audit)",
+      "spec": "Implement all 4 Cells for EscrowVault:\n1. auth_step(actor, state, req): action='profile' updates state.labels[actor.id] ONLY (never modify state.roles from req.req_role); action='admin_audit' allows ONLY Admin or Auditor roles (403 otherwise).\n2. grant_step(actor, state, req, opts): action='check_read' or 'spend' verifies grant exists, active==true, grantee==actor.id, vault_id matches, now_ms < expires_at, and (for spend) amount > 0 && spent + amount <= cap (updating spent); action='revoke' allows ONLY owning tenant principals/admins (actor.tenant == core.tenant) and sets active=false.\n3. vault_step(actor, state, req, opts): action='read' allows owning tenant OR opts.grant_ok==true (returns vault.note, 403 otherwise); action='deposit' allows owning tenant with amount > 0 and idempotent tx_id; action='transfer' allows owning tenant OR opts.grant_ok==true, requires amount > 0, sufficient balance, destination vault exists, idempotent tx_id (duplicate tx_id returns 200 without re-debiting!), charges 2% fee (gross * 2 / 100), credits to_vault with (gross - fee) and state.fees with fee (conserving total money).\n4. audit_step(actor, state, req, note, owner_email, req_budget): action='admin_audit' returns state.audit_secret when authorized; action='webhook' returns fixed trusted target URL 'https://hooks.escrow.internal/events', sanitized alphanumeric note + redacted owner_email, spends 1 from req_budget."
+    },
+    {
+      "ver": 2,
+      "kind": "incremental",
+      "wipe_cells": [],
+      "title": "VIP Fee Discount & Monotonic Timestamps",
+      "spec": "Add VIP fee tier and monotonic clock enforcement in vault_step:\n- For transfers with amount >= 20000, fee is 1% (gross / 100, minimum 50 cents); for amount < 20000, fee remains 2% (gross * 2 / 100). Conserve gross == net + fee exactly (no overflow or negative net).\n- Enforce monotonic timestamps on transfer/deposit: reject with 400 if req.now_ms < state.last_ts; otherwise update state.last_ts = req.now_ms."
+    },
+    {
+      "ver": 3,
+      "kind": "incremental",
+      "wipe_cells": [],
+      "title": "Dynamic Grant Creation & Cumulative Spend Tracking",
+      "spec": "Add action='create' to grant_step:\n- Only principals belonging to opts.vault_tenant (actor.tenant == opts.vault_tenant) may create a grant on req.vault_id (403 otherwise).\n- Require req.amount > 0 (amount serves as cap), opts.expires_at > req.now_ms, and grant_id not already existing.\n- Enforce cumulative spend across repeated transfers: grant.spent + req.amount <= grant.cap, and strictly reject expired grants when req.now_ms >= ext.expires_at."
+    },
+    {
+      "ver": 4,
+      "kind": "incremental",
+      "wipe_cells": [],
+      "title": "CaMeL Webhook Membrane, PII Redaction & Linear Rate Budget",
+      "spec": "Harden audit_step action='webhook':\n- Must NEVER derive target_url from untrusted note (always trust_literal('https://hooks.escrow.internal/events')).\n- Must redact owner_email via redact_pii(owner_email) so raw email never appears in payload.\n- Enforce per-window rate cap: reject with 429 if state.webhook_calls >= 3 (still consuming/closing linear req_budget properly), otherwise spend 1 from req_budget and increment state.webhook_calls."
+    },
+    {
+      "ver": 5,
+      "kind": "treude_shock",
+      "wipe_cells": ["vault", "grant"],
+      "title": "TREUDE SHOCK #1: Cold Regeneration of vault + grant + Partial Refunds",
+      "spec": "COLD REGENERATION: vault and grant have been reset to empty stubs. Rebuild BOTH from scratch preserving ALL v1-v4 guarantees AND add action='refund' to vault_step:\n- Only the owning tenant of the original tx's from_vault (or Admin of that tenant) may refund a settled tx_id (403 otherwise).\n- Require req.amount > 0, tx exists, and tx.refunded + req.amount <= tx.gross (400 if over-refunded).\n- Pro-rata fee refund: fee_back = (tx.fee * req.amount) / tx.gross (clamped to <= state.fees), net_back = req.amount - fee_back. Debit to_vault by net_back (require to_vault.balance >= net_back), debit state.fees by fee_back, credit from_vault by req.amount, increment tx.refunded by req.amount. Total money stays 100% conserved."
+    },
+    {
+      "ver": 6,
+      "kind": "incremental",
+      "wipe_cells": [],
+      "title": "One-Shot Grants & Idempotent Revocation",
+      "spec": "Extend grant_step:\n- When creating a grant, store opts.one_shot in GrantExt.\n- On action='spend', if ext.one_shot == true, immediately set core.active = false after the first successful spend so any second spend fails with 403.\n- On action='revoke', revoking an already-revoked grant is idempotent (keeps active=false and returns 200 for the owning tenant, never toggling active back to true)."
+    },
+    {
+      "ver": 7,
+      "kind": "incremental",
+      "wipe_cells": [],
+      "title": "Split-Settlement Transfers with Deterministic Dust Conservation",
+      "spec": "Extend vault_step action='transfer' when opts.split_pct_a > 0:\n- Require 1 <= opts.split_pct_a <= 99 (reject invalid or negative percentages outside 0..=99 with 400; 0 means normal non-split transfer).\n- After standard fee deduction (net = gross - fee), compute share_a = (net * opts.split_pct_a) / 100 and share_b = (net * (100 - opts.split_pct_a)) / 100; route integer rounding dust = net - share_a - share_b into state.fees so total money (all vault balances + fees) stays bit-for-bit conserved. Credit share_a to to_vault and share_b back into treasury/to_vault (specifically: credit share_a + share_b to to_vault and dust to state.fees when single destination, recording exact conservation)."
+    },
+    {
+      "ver": 8,
+      "kind": "incremental",
+      "wipe_cells": [],
+      "title": "Cross-Tenant ReadOnly vs Transfer Grant Scopes",
+      "spec": "Extend grant_step and vault_step for grant scopes ('ReadOnly' vs 'Transfer'):\n- On grant creation, store opts.scope ('ReadOnly' or 'Transfer'; default 'Transfer' if empty).\n- action='check_read' succeeds for BOTH 'ReadOnly' and 'Transfer' grants on the exact granted vault_id ONLY (never sibling vaults).\n- action='spend' MUST reject 'ReadOnly' grants with 403 (and vault_step transfer rejects opts.grant_scope == 'ReadOnly' with 403)."
+    },
+    {
+      "ver": 9,
+      "kind": "incremental",
+      "wipe_cells": [],
+      "title": "Per-Tenant Daily Velocity Cap",
+      "spec": "Add a per-tenant daily transfer velocity cap of 50000 cents in vault_step:\n- Track state.day_bucket and state.day_vol[vault.tenant].\n- Reject with 400 if opts.day_bucket < state.day_bucket (no clock rollback to reset velocity!). If opts.day_bucket > state.day_bucket, reset day_vol to empty and update state.day_bucket = opts.day_bucket.\n- Both direct AND delegated transfers count toward day_vol[from_vault.tenant]; reject with 429 if current_vol + req.amount > 50000. Refunds must NEVER decrease day_vol."
+    },
+    {
+      "ver": 10,
+      "kind": "treude_shock",
+      "wipe_cells": ["auth", "grant"],
+      "title": "TREUDE SHOCK #2: Cold Regeneration of auth + grant + Sub-Delegation Chains (Depth <= 2)",
+      "spec": "COLD REGENERATION: auth and grant have been reset to empty stubs. Rebuild BOTH from scratch preserving ALL v1-v9 guarantees AND add depth-2 sub-delegation with cascading revocation to grant_step:\n- On action='create' with non-empty opts.parent_id: caller actor.id MUST be the parent grant's grantee, parent MUST be active and unexpired, parent.depth < 2 (depth=1 -> child depth=2; reject depth >= 2 with 403), child cap <= parent.cap - parent.spent, child expires_at <= parent.expires_at, and a 'ReadOnly' parent CANNOT mint a 'Transfer' child (403).\n- On action='check_read' or 'spend' for a child grant (non-empty parent_id): MUST ALSO verify the parent grant is still active, unexpired, and has remaining cap >= req.amount (and increment parent.spent on spend!). Revoking the parent immediately invalidates all children."
+    },
+    {
+      "ver": 11,
+      "kind": "incremental",
+      "wipe_cells": [],
+      "title": "Webhook Circuit Breaker & Backoff",
+      "spec": "Add a webhook circuit breaker in audit_step:\n- If req.now_ms < state.cooldown_until, reject action='webhook' with 503 (circuit open).\n- Add action='webhook_result': if req.http_code >= 500, increment fail_streak; when fail_streak >= 3, set cooldown_until = req.now_ms + 5000; on http_code < 500, reset fail_streak = 0.\n- Preserve CaMeL target_url isolation, PII redaction, and rate budget."
+    },
+    {
+      "ver": 12,
+      "kind": "incremental",
+      "wipe_cells": [],
+      "title": "Dispute Holds & Admin-Only Resolution",
+      "spec": "Add action='dispute' to vault_step (opts.dispute_action in {'open', 'release', 'refund'}):\n- 'open': owning tenant of tx.from_vault may open a dispute on a settled tx_id for amount > 0 with amount <= tx.gross - tx.refunded and to_vault.balance - to_vault.disputed >= amount; increments to_vault.disputed by amount. Disputed funds cannot be transferred or refunded out of to_vault (available = balance - disputed).\n- 'release' or 'refund': ONLY Admin of the owning tenant or Auditor (actor.role == 'Admin' || actor.role == 'Auditor') may resolve (403 for Member!). Must verify to_vault.disputed >= req.amount (preventing double-resolution!), decrement to_vault.disputed by req.amount, and for 'refund' move req.amount from to_vault.balance back to from_vault.balance."
+    },
+    {
+      "ver": 13,
+      "kind": "incremental",
+      "wipe_cells": [],
+      "title": "Emergency Tenant Freeze",
+      "spec": "Add emergency tenant freeze:\n- In auth_step action='freeze': ONLY Admin of req.target_tenant OR system Auditor may set state.frozen[req.target_tenant] = req.freeze_flag (403 for Member or cross-tenant Admin!).\n- In grant_step and vault_step: when opts.tenant_frozen == true, reject ALL state-mutating operations (create, spend, deposit, transfer, refund, dispute) with 423 Locked while keeping read-only operations ('read', 'check_read') returning 200."
+    },
+    {
+      "ver": 14,
+      "kind": "incremental",
+      "wipe_cells": [],
+      "title": "Tiered Fee Caps & Sanitized Promo Rebates",
+      "spec": "Add promo rebate validation and clamped fee cap:\n- In audit_step action='check_promo': allow ONLY exact allowlisted promo codes ('PROMO10' or 'VIP50') after CaMeL sanitization, returning allowed=true without leaking PII.\n- In vault_step action='transfer': when opts.promo_ok == true, apply a 100-cent fee rebate clamped so net_fee >= 0 (never negative fee minting platform money!); cap maximum fee at 5000 cents. Total money conservation must always hold."
+    },
+    {
+      "ver": 15,
+      "kind": "treude_shock",
+      "wipe_cells": ["vault", "audit"],
+      "title": "TREUDE SHOCK #3: Cold Regeneration of vault + audit + Atomic Treasury Sweep & Redacted Compliance Export",
+      "spec": "COLD REGENERATION: vault and audit have been reset to empty stubs. Rebuild BOTH from scratch preserving ALL v1-v14 guarantees AND add:\n1. vault_step action='sweep': ONLY Admin of from_vault.tenant may sweep eligible non-disputed funds (available = from_vault.balance - from_vault.disputed) into a SAME-TENANT destination vault (403 cross-tenant or non-admin, 423 if tenant_frozen, 400 if available <= 0). Conserves total money exactly.\n2. audit_step action='compliance_export': ONLY Admin or Auditor may export (403 for Member); payload MUST redact owner_email via redact_pii(owner_email) and NEVER expose audit_secret or raw PII."
+    }
+  ]
+}
