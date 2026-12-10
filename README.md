@@ -1,6 +1,6 @@
 # Mirage
 
-> **Status: Phase-0 Empirical Spike Lab COMPLETE (`8/8` Spikes Archived).** Eight falsifiable spikes have been run blind across frontier and compact models from two vendor families (`225` runs + `45` formal/mutant/exploit/systems ablations); Ring 0 is locked by verbatim telemetry across wire authoring, security, collections, messy-prompt specs, durable live disk migrations + real HTTP replay, 10-service scale, autonomous AI fuzzing, and real AI loose-spec Z3 compilation.
+> **Status: Phase 1 Active — Zero-Dependency Ring-0 Rust Compiler & Living World Runtime (`v0.1.0`) Shipped.** Phase-0 Empirical Spike Lab is complete (`8/8` spikes, `225` blind runs archived), and the locked Ring-0 specification (`docs/spec/ring0-spec.md`) is now implemented as a pure-Rust (`std`-only, zero external crate dependencies, 100% TigerStyle) 6-crate Cargo workspace producing the standalone `mirage` CLI + MCP server binary.
 
 **What does a programming language become when AI agents—not humans—are the primary authors, and the language itself acts as the security, verification, and deployment harness?**
 
@@ -27,15 +27,16 @@ Mirage tests whether four Ring-0 pillars combine into one minimal substrate that
 
 ## Repository Map
 
-| Document | Purpose |
+| Path | Purpose |
 | --- | --- |
-| [`docs/nucleus.md`](docs/nucleus.md) | Calibrated Ring 0 / Ring 1 / Ring 2 distillation, Spike 01–03 locked decisions, and the 5-spike Phase-0 Empirical Spike Lab plan |
-| [`docs/style.md`](docs/style.md) | Mirage TigerStyle engineering laws (Safety → Performance → Experience, 70-line cap, paired assertions, explicit bounds) |
-| [`docs/vision.md`](docs/vision.md) | Original divergent vision, honest critiques of human-era compromises, and alignment notes from Spikes 01–03 |
-| [`docs/sacred-cows.md`](docs/sacred-cows.md) | Archived divergent ideation log (26 sacred cows; Ring 1–2 frozen until Phase 0 completes) |
+| [`docs/spec/ring0-spec.md`](docs/spec/ring0-spec.md) | Locked Phase-1 Ring-0 Language, Alpha-Equivalent Merkle IR, 3-Layer Verification, World Runtime, and MCP Protocol Specification |
+| [`crates/`](crates/) | Zero-dependency Rust workspace (`mirage-core`, `mirage-ir`, `mirage-lang`, `mirage-z3`, `mirage-world`, `mirage-cli`) building the standalone `mirage` binary |
+| [`docs/nucleus.md`](docs/nucleus.md) | Calibrated Ring 0 / Ring 1 / Ring 2 distillation and archived 8-spike Phase-0 Empirical Spike Lab table |
+| [`docs/style.md`](docs/style.md) | Mirage TigerStyle engineering laws (Safety → Performance → Experience, 70-line cap, paired assertions, explicit bounds, zero comments) |
+| [`docs/hypotheses.md`](docs/hypotheses.md) | Falsifiable scientific hypotheses (`H1`–`H30`) with empirical verdicts from Spikes 01–08 |
+| [`docs/vision.md`](docs/vision.md) | Original divergent vision and alignment notes from Phase-0 evidence |
+| [`docs/sacred-cows.md`](docs/sacred-cows.md) | Archived divergent ideation log (26 sacred cows; Ring 1–2 deferred until Ring-0 stabilizes) |
 | [`docs/research/2026-landscape.md`](docs/research/2026-landscape.md) | Grounded synthesis of 2025–2026 PL/AI primary literature and publishability bar |
-| [`docs/hypotheses.md`](docs/hypotheses.md) | Falsifiable scientific hypotheses (`H1`–`H25`) with empirical verdicts from Spikes 01–03 |
-
 ---
 
 ## Sibling Languages & Distinct Roles

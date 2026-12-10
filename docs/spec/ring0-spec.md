@@ -1,0 +1,169 @@
+# Mirage Ring-0 Language, Merkle IR & Living World Specification (v0.1 — Phase 1 Locked)
+
+> **Status:** Locked Phase-1 Specification (derived strictly from archived Phase-0 empirical evidence across Spikes 01–08; `225` blind multi-model runs + `45` ablations).
+> **Implementation Standard:** Pure Rust (`std`-only, zero external crate dependencies) under Mirage TigerStyle (`docs/style.md`: Safety → Performance → Experience, hard 70-line function cap, paired assertions, explicit bounds on every loop/depth/queue, zero inline comments).
+
+---
+
+## 1. Architectural Overview & Crate Topology
+
+Mirage collapses authoring, type/security checking, formal verification, fuzz testing, live data migration, and deployment into one zero-dependency native binary (`mirage`) organized as a strictly acyclic 6-crate Cargo workspace:
+
+```
+mirage-core   -> SHA-256 (FIPS 180-4), canonical JSON, POSIX flock + atomic file I/O, fixed bounds, error registry
+mirage-ir     -> Canonical types, security qualifiers, de Bruijn alpha-equivalent Merkle IR, minimal schema scope closure
+mirage-lang   -> R4-E2 wire lexer, bounded parser, static Layer-1 checker (types + CaMeL taint + PII + linear Budget + holes)
+mirage-z3     -> Layer-2 Modular-Contract Z3 SMT-LIB2 verifier (no callee inlining), Loose-Spec Z3 prober, Rule Auditor
+mirage-world  -> Layer-3 native Brick evaluator, CAS + WAL + snapshot + <1ms rewind, real HTTP cable record/replay,
+                 @archetype Universal Laws, randomized VOPR (`mirage fuzz`), delta-shrunk permanent Scars, `probe-trace`
+mirage-cli    -> Single static `mirage` binary exposing deterministic JSON CLI commands + zero-dep stdio MCP server
+```
+
+### Non-Negotiable Laws Locked by Phase-0 Evidence
+1. **Wire vs. Canonical Split (Spike 01):** Authoring uses `R4-E2` (zero-sugar, boundary-typed Rust-subset syntax). Storage, hashing, verification, and execution use canonical explicitly typed alpha-equivalent Merkle IR.
+2. **Compiler-Pushed Local Scope (Spikes 02 & 08):** Agents never grep whole repositories. `mirage scope <box>` pushes ONLY the minimal transitive record/enum/brick closure (`-83.8%` to `-89.8%` context reduction).
+3. **Surgical Partial-Acceptance Holes, Never Timeout Shrinking (Spike 02):** `?hole` is supported for compiler-guided repair and multi-brick migrations. A Z3 `timeout`/`unknown` MUST NEVER shrink a binding into a hole; only static errors or concrete `sat` counterexamples shrink.
+4. **Zero-Inlining Modular-Contract Z3 (Spike 05):** Layer-2 Z3 verifies each Brick against its callees' declared `requires`/`ensures` contracts—NEVER by inlining callee ASTs (keeps solve time linear `~20–60 ms` instead of exponential timeout at `N >= 4`).
+5. **Mandatory Per-Tick Causal Cable Traces (Spike 03):** Every replay/fuzz/migration/liveness failure emits an auto-shrunk minimal Scar (`1–6` events) WITH per-tick causal inputs and outputs across every Box touched.
+6. **Zero-Human-Review Autonomous QA Loop (Spikes 07 & 08):** Human PR code review lenses (`H9`) are deferred to Ring 1. Pre-commit verification is autonomous via Layer 1 + Layer 2 + Layer 3 (`mirage fuzz` + autonomous AI `probe-trace` + permanent Scars).
+7. **Neutral QA CLI Naming (Spike 08):** Never name commands `attack` or label QA counterexamples `exploits` in agent-facing text (triggers frontier API `cyber_policy` false-positive blocks). Standardize on `mirage fuzz`, `mirage probe-trace`, and `counterexample`.
+
+---
+
+## 2. Wire Surface Grammar (`R4-E2`)
+
+### 2.1 Lexical Rules & Fixed Bounds
+- Hard limits (`mirage-core::bounds`):
+  - `SOURCE_BYTES_MAX = 262_144` (256 KiB per submission)
+  - `TOKENS_MAX = 16_384`
+  - `EXPR_DEPTH_MAX = 64`
+  - `AST_NODES_MAX = 4_096`
+  - `LOOP_FUEL_MAX = 256` (static default ceiling; hard global cap `1_024`)
+  - `PARAMS_MAX = 16`, `FIELDS_MAX = 32`, `VARIANTS_MAX = 32`, `ARMS_MAX = 32`
+- Keywords: `record`, `enum`, `brick`, `let`, `if`, `else`, `match`, `for`, `in`, `with`, `max`, `true`, `false`, `Ok`, `Err`, `requires`, `ensures`, `spend_limit`.
+- Operators: `+`, `-`, `*`, `/`, `%`, `==`, `!=`, `<`, `<=`, `>`, `>=`, `&&`, `||`, `!`.
+- Delimiters: `{`, `}`, `(`, `)`, `[`, `]`, `,`, `:`, `::`, `;`, `.`, `..`, `->`, `=>`, `=`, `?`.
+
+### 2.2 Top-Level Schema & Brick Grammar
+```ebnf
+module      := decl*
+decl        := record_decl | enum_decl | brick_decl
+record_decl := "record" Ident "{" (Ident ":" type ("," Ident ":" type)* ","?)? "}"
+enum_decl   := "enum" Ident "{" (Ident ("," Ident)* ","?)? "}"
+brick_decl  := "brick" Ident "(" param_list? ")" "->" type contract* "{" expr "}"
+param_list  := Ident ":" type ("," Ident ":" type)* ","?
+contract    := "requires" expr | "ensures" expr | "spend_limit" IntLit
+```
+
+### 2.3 Type Grammar
+```ebnf
+type := "Int" | "Bool" | "Str" | "Bytes" | "Budget"
+      | "Result" "<" type "," type ">"
+      | "List" "<" type ">"
+      | "Map" "<" type "," type ">"
+      | "Trusted" "<" type ">"
+      | "Untrusted" "<" type ">"
+      | "Pii" "<" type ">"
+      | Ident
+```
+
+### 2.4 Expression Grammar (Precedence Lowest → Highest)
+1. Sequencing / binding: `let Ident (":" type)? "=" expr ";" expr`
+2. Control:
+   - `if "("? expr ")"? "{" expr "}" "else" (if_expr | "{" expr "}")`
+   - `match expr "{" match_arm ("," match_arm)* ","? "}"`
+     - `match_arm := (Ident "::" Ident | "Ok" "(" Ident ")" | "Err" "(" Ident ")") "=>" expr`
+   - `for Ident "in" expr ".." expr ("max" IntLit)? "with" Ident "=" expr "{" expr "}"`
+3. Logical OR (`||`), Logical AND (`&&`)
+4. Comparison (`==`, `!=`, `<`, `<=`, `>`, `>=`) — non-chaining
+5. Additive (`+`, `-`), Multiplicative (`*`, `/`, `%`)
+6. Unary (`-`, `!`)
+7. Postfix field access (`expr.field`)
+8. Primary:
+   - Literals: `IntLit`, `true`, `false`, `StrLit`, `b"..."` (`BytesLit`)
+   - Typed hole: `?Ident` (accepted only in repair mode)
+   - `Ok(expr)`, `Err(expr)`
+   - Enum value: `Ident "::" Ident`
+   - Record literal: `Ident "{" (Ident ":" expr ("," Ident ":" expr)* ","?)? "}"`
+   - Function/builtin/brick call: `Ident "(" (expr ("," expr)* ","?)? ")"`
+   - Identifier or parenthesized expression `"(" expr ")"`
+
+---
+
+## 3. Canonical Alpha-Equivalent Merkle IR (`mirage-ir`)
+
+### 3.1 Alpha-Equivalence Guarantees
+Every checked Brick compiles into `CanonicalBrick` whose hash payload:
+- Replaces every parameter and `let`/loop/match binder reference with its **de Bruijn index** (`0` = innermost binding, increasing outward) — stripping all human parameter and local variable names.
+- Replaces every Brick-to-Brick call target with the callee's **32-byte SHA-256 Merkle digest** (`CallCallee { hash }`) — stripping the callee's human name.
+- Annotates every IR expression node with its resolved canonical `Type`.
+- Computes `brick_hash = SHA256(b"mirage.brick.v1\0" || canonical_encoding(params_types, return_type, contracts, ir_body))`.
+- Computes `schema_hash = SHA256(b"mirage.schema.v1\0" || canonical_encoding(records, enums))`.
+
+**Invariant:** Renaming parameters, local `let` variables, loop variables, or callee bricks MUST produce the **exact same 64-hex SHA-256 Merkle hash** (`H3`, Spike 05).
+
+---
+
+## 4. Layer-1 Static Type, CaMeL Security & Linear Resource Laws (`mirage-lang`)
+
+| Error Code | Category | Enforcement Rule |
+| --- | --- | --- |
+| `P001`–`P004` | Parse / Bounds | Token/depth/AST cap exceeded or syntax error with exact byte span (`line`, `col`) |
+| `T001`–`T012` | Type / Exhaustiveness | Exact type matching, no implicit coercions, exhaustive `match` on `Enum` and `Result`, acyclic brick DAG, record field completeness |
+| `S001_UNTRUSTED_CONTROL` | CaMeL Integrity | `Untrusted<T>` MUST NOT enter `Trusted<T>` positions, `if` conditions controlling privileged sinks, or capability/action dispatch without passing through an explicit sanitizer (`sanitize_alnum`, `sanitize_int_range`) |
+| `S002_CAPABILITY_VIOLATION` | Purity / Isolation | Pure Bricks have zero ambient I/O; only declared pure builtins and pure DAG callees may be invoked |
+| `S003_PII_LEAK` | Confidentiality | `Pii<T>` MUST NOT flow into non-`Pii` return fields, log payloads, or outbound records without explicit `redact_pii(p)` |
+| `L001_BUDGET_USE_AFTER_MOVE` | Linear Resource | A `Budget` binding can be consumed by `budget_spend(b, cost)` at most once |
+| `L002_BUDGET_LEAKED` | Linear Resource | Every `Budget` parameter or result MUST be either returned or explicitly closed via `budget_close(b)` — never silently dropped |
+| `L003_BUDGET_BRANCH_MISMATCH` | Linear Resource | Both arms of `if`/`else` and all arms of `match` MUST consume the exact same set of outer `Budget` bindings |
+| `F001_LOOP_FUEL_EXCEEDED` | Termination | Every `for ... with` loop carries a static fuel bound `<= LOOP_FUEL_MAX` (`256` default, hard ceiling `1_024`) |
+| `H001_UNFILLED_HOLE` | Surgical Holes | `?hole` rejected in strict commit mode; in repair mode returns `{hole_name, expected_type, locals_in_scope}` |
+
+---
+
+## 5. Layer-2 Modular Z3 Verifier, Loose-Spec Prober & Rule Auditor (`mirage-z3`)
+
+1. **Modular-Contract Z3 (`mirage check --z3`):**
+   - Translates scalar/boolean/record/enum/bounded-loop IR into SMT-LIB2 and invokes `z3 -in -smt2` with explicit per-query timeout (`2_000 ms`).
+   - **Never inlines callees:** replaces `Call(callee, args)` with an uninterpreted result constrained by `callee.requires(args)` (checked as assertion!) and `callee.ensures(args, res)` (assumed as axiom!).
+   - Checks: `i64` overflow/underflow (`Z001`), division/modulo by zero (`Z002`), negative/excessive loop bounds (`Z003`), `Bytes`/`List` index bounds (`Z004`), `budget_spend` non-negative & within `spend_limit` (`Z010`), brick `ensures` postconditions (`Z020`), and migration conservation predicates (`Z021`).
+   - Returns exact concrete counterexample inputs (`sat` model) on failure; `unknown`/`timeout` emits `Z009_SOLVER_TIMEOUT` and NEVER shrinks bindings into holes.
+2. **Loose-Spec JSON → Z3 Ambiguity Prober (`mirage spec-probe`):**
+   - Compiles declarative Loose-Spec JSON (`inputs`, `preconditions`, `rules`, `allowed_outputs`) into Z3 and queries `exists x, o1, o2: spec(x, o1) && spec(x, o2) && o1 != o2`.
+   - Supports **Dual-Translator Union** (`--union a.json b.json`): merges `allowed_outputs` from two independent AI translators before probing, achieving `100%` ambiguity recall even on compact models (Spike 08).
+   - Emits concrete minimal distinguishing questions `(inputs, output_a, output_b)` so ambiguous boundaries are pinned before coding begins.
+3. **Anti-Gaming Rule Auditor (`mirage audit-rules`):**
+   - Mutates candidate Bricks with planted vacuous/no-op/boundary-breaking mutants (`M_NOOP`, `M_DROP_CHECK`, `M_OFF_BY_ONE`, `M_LEAK_CONSERVATION`) and rejects weak/tautological specs with `R001_WEAK_SPEC`.
+
+---
+
+## 6. Layer-3 Living World Runtime, Durable WAL, HTTP Cables, Fuzz & Scars (`mirage-world`)
+
+### 6.1 Disk Layout (CAS + WAL + Snapshots + Scars)
+```
+.mirage/
+  lock                   (POSIX flock exclusive lock for CAS root swaps & commits)
+  cas/<sha256>.json      (Immutable content-addressed CanonicalBrick & schema blobs)
+  world.json             (Atomic-renamed root manifest: active hashes, candidate hashes, schema version, archetypes)
+  snapshot.json          (Durable serialized World state per Box)
+  wal.jsonl              (Append-only deterministic event log + migration/rewind audit records)
+  cables.jsonl           (Recorded external HTTP request/response boundary journal)
+  scars.json             (Permanent auto-shrunk regression Scars — append-only, never deleted)
+```
+
+### 6.2 Core World Operations
+- `mirage scope <box>`: Returns minimal transitive records/enums/bricks for ONE Box (`-85%` to `-90%` context).
+- `mirage swap <box> (--file <path> | --stdin)`: Compiles Layer 1 + Layer 2 Z3, stores canonical blob in CAS, updates candidate hash atomically under `flock`.
+- `mirage fuzz [--seeds N]`: Clones live state in memory, replays ALL permanent `scars.json` first (`< 1 ms`), replays `wal.jsonl` + `cables.jsonl` with **0 live network calls**, checks all `@archetype(Ledger)` / `@archetype(Queue)` Universal Laws + world invariants, and runs `N` (default `80`) deterministic seeded randomized VOPR schedules. Any failure delta-shrinks to a `1–6` event Scar with **per-tick causal cable trace** and appends it permanently to `scars.json`.
+- `mirage probe-trace (--file <path> | --stdin)`: Autonomous AI QA fuzzer endpoint — executes a candidate JSON event sequence against a shadow clone; any invariant break auto-shrinks and crystallizes a permanent Scar.
+- `mirage migrate --from <v1> --to <v2>`: Z3-proves per-record migration conservation, executes shadow migration across 100% of live `snapshot.json` accounts/state, replays recorded HTTP cables (`0` live network hits, zero non-upgraded wire drift), writes atomic cutover + WAL rollback checkpoint.
+- `mirage commit`: Succeeds ONLY when `fuzz_passed_hashes == candidate_hashes`. Atomically flips `active_hashes` under `flock`.
+- `mirage rewind`: Bit-for-bit rollback to previous snapshot + `active_hashes` in `< 1 ms`, recording an immutable `REWIND` entry in `wal.jsonl`.
+
+---
+
+## 7. Agent Protocol: JSON CLI & Zero-Dependency MCP Server (`mirage-cli`)
+
+Every `mirage` subcommand emits strictly valid JSON to stdout (`exit 0` on pass, `exit 1` on structured verification/fuzz/policy rejection, `exit 2` on usage error).
+
+`mirage mcp` exposes the exact same engine over newline-delimited JSON-RPC 2.0 (`stdin`/`stdout`) as native MCP tools (`mirage_status`, `mirage_scope`, `mirage_check`, `mirage_swap`, `mirage_fuzz`, `mirage_probe_trace`, `mirage_spec_probe`, `mirage_commit`, `mirage_rewind`) so any AI agent can drive Mirage natively without shell scraping.
