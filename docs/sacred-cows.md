@@ -98,3 +98,61 @@ Combine **Cow 1 + Cow 2 + Cow 4**: An invoice-processing World launches on Day 1
   Weaponizing Harvard *Djinnlang*'s unambiguity check (`∃ x, o1, o2. pre(x) ∧ spec(x, o1) ∧ spec(x, o2) ∧ o1 ≠ o2`), Z3 detects underspecified corner cases where two distinct outputs satisfy a Contract and automatically generates concrete plain-English boundary questions *before* shipping:
   > *"Ambiguity in `apply_fee`: at `amount = $100.00`, your contract allows both `$0.00 fee` and `$2.00 fee`. Which one do you mean?"*
   One reply pins the missing rule into the Contract permanently.
+
+
+---
+
+## Wave 4: Space, Time, Money, Security, Silicon & Surfaces
+
+### Cow 13 — "Distributed Systems Are Written as Separate Programs That Pray Their Protocols Match"
+- **The replacement: Single-Graph Choreographies & CALM Monotonic Auto-Distribution.**
+  Write **one global World choreography** where each Box is tagged with a location (`@browser`, `@edge`, `@server`, `@worker`, `@mobile`). Mirage automatically projects that single graph into mathematically deadlock-free binaries/Wasm modules per location with proof-carrying wire codecs. Whenever Z3 proves a Box's transition Pure Brick is **monotonic** (CALM Theorem / CRDT-like), Mirage runs it coordination-free across regions with zero locks—inserting consensus *only* where non-monotonicity proves it necessary.
+
+### Cow 14 — "Untrusted Data Can Hijack Control Flow (The Prompt-Injection Plague)"
+- **The replacement: Compile-Time Control/Data Separation (CaMeL Inside the Type System).**
+  Control flow (`TrustedControl`) and external/LLM-ingested payloads (`UntrustedData`) are statically separated in the type lattice. A `Probabilistic/LLM` Box reading untrusted content can only emit `UntrustedData<T>`—it is statically impossible for untrusted bytes to forge a capability token, pick an outbound URL, or fire a side-effect cable unless a `PureDeterministic` Z3 policy Brick approves it from trusted control inputs. Prompt injection becomes a compile-time type error.
+
+### Cow 15 — "Time Is an Unruly Wall Clock (`Date.now()`) You Beg Not to Drift"
+- **The replacement: Logical Causality & First-Class Time-Travel.**
+  Physical wall clocks never leak into Mirage logic. Every World event carries a deterministic Logical Timestamp and causal parent hash—enabling instant 10-year fast-forward simulation in milliseconds, microsecond rewind, and branching alternate timelines from any historical moment.
+
+### Cow 16 — "Dollars, Tokens, and Milliseconds Are Invisible Until the Cloud Bill Explodes"
+- **The replacement: Economic & Metabolic Linear Types.**
+  Strict linear budget tokens (`Budget<USD: 0.50>`, `Budget<Tokens: 8000>`, `Budget<LatencyMs: 250>`) are statically depleted on every costly call. Unbounded LLM/API loops fail at compile time; Boxes explicitly budget-route (try a cheap model first, spend the frontier-model token only if the Z3 verifier rejects the cheap answer).
+
+### Cow 17 — "Hardware Placement (CPU vs. GPU vs. Edge vs. Browser) Is Hand-Coded"
+- **The replacement: Hardware-Oblivious Pure Bricks + Profile-Driven Silicon Placement.**
+  Pure, alias-free dataflow Bricks compile interchangeably to native CPU, WebAssembly, or GPU kernels—letting E-Class Superposition + Choreographies pick silicon dynamically by latency and budget without altering semantics.
+
+### Cow 18 — "User Interfaces Are Hand-Coded Frontends Separately Glued to Backends"
+- **The replacement: Live Mirage Surfaces.**
+  Because a Mirage World statically knows every schema + Z3 constraint, viewer privacy/RBAC clearance, suspended continuation (Cow 10), ambiguity question (Cow 12), and speculative World diff, it projects a live, responsive operational UI automatically straight from the graph—while allowing custom bespoke frontends to subscribe to proof-carrying World streams.
+
+---
+
+## Wave 4.5 (Master Unifying Frame — Contributed by Robert)
+
+### Cow 19 — "The SDLC Is 15 Disconnected External Tools Bolted Around Code"
+- **The replacement: The Collapsed SDLC (Compressed Into the Language Layer).**
+  Requirements/RFCs, IDE context, Git/PR review, CI/CD pipelines, Docker/Terraform/K8s, staging environments, canary rollouts, Datadog/Sentry crash tracing, incident postmortems, rollbacks, and compliance audits are *not* 15 external vendor categories—they compress directly into Mirage's core primitives:
+  - Requirements clarification → **Active Ambiguity Interrogation (Cow 12)**
+  - IDE & Context → **Magnetic Typed-Hole Workbench (Cow 0A)**
+  - PR Review & Compliance Audits → **Deterministic Mirage Lenses & Proof Certificates (Cow 6 & Cow 4)**
+  - CI/CD, Staging, Canary, Monitoring, Rollback → **Forked Speculative Worlds, Fault Replay Diffs, Causal Failure Slices, Atomic Commit/Rewind (Cow 0B, Cow 10, Cow 15)**
+  - Institutional Postmortems → **Counterexample Scars & Dead-End Graveyards (Cow 9)**
+
+### Cow 20 — "Modern Software Must Depend on Third-Party Package Managers & Transitive Libraries"
+- **The replacement: Sovereign Self-Sufficiency ("Synthesize Over Import" + Quarantined Membranes).**
+  In an era of autonomous agent swarms weaponizing CVEs and supply-chain attacks across `npm`/`PyPI`/`crates.io`, every external dependency is a massive security liability. AI makes deep self-sufficiency practically free:
+  - **Default posture = Zero external packages.** Rather than importing a sprawling 50-file library for 2 functions, Mirage agents synthesize minimal, exact, 0-capability, Z3-proved Pure Bricks tailored *strictly* to the exact surface the World actually uses—eliminating dead-code attack surfaces, transitive trees, and dependency churn.
+  - **Explicit Quarantine Membranes** wrap any unavoidable legacy binary or external SaaS behind capability cables, OS sandboxing, and `UntrustedData` taint.
+
+### Cow 21 — "The Programming Language Sits Outside the AI Agent's Harness"
+- **The replacement: The Language *IS* the Agent Harness.**
+  Today teams build sprawling, brittle external agent harnesses (system prompts, regex hooks, bash sandboxes, linter loops, context retrievers, approval middleware) to babysit LLMs writing 1990s human languages.
+  In Mirage, **the language itself IS the harness**:
+  - Context management & anti-context-rot = Typed-hole local scope projection
+  - Steering & self-repair = Partial-acceptance holes + unification stacks + Z3 counterexamples
+  - Security & prompt-injection defense = 5-axis types + CaMeL control/data split + capability cables
+  - Cost governance = Linear budget tokens
+  - Safe execution & deployment = Speculative Worlds + replay diffing + human continuation gates

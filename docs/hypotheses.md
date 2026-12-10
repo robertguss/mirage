@@ -89,3 +89,19 @@ To prevent self-deception and ensure publishable rigor:
 
 ### H15 — Active Ambiguity Interrogation (Z3 Edge-Case Interviewer)
 - **Question:** When translating natural-language human prompts into Contracts, how many real underspecified boundary bugs does automated Z3 unambiguity probing (`o1 != o2`) surface as concrete human-answerable questions *before* implementation begins?
+
+
+### H16 — Single-Graph Choreography & CALM Monotonicity
+- **Question:** Can an untrained model author a single location-tagged World choreography (`@client` / `@server` / `@worker`) with fewer protocol-mismatch and race bugs than authoring separate client and server programs—and what fraction of real application Boxes can Z3 automatically classify as coordination-free monotonic?
+
+### H17 — Compile-Time Prompt-Injection Immunity (CaMeL Control/Data Types)
+- **Question:** When an LLM Box processes adversarial prompt-injected documents inside a Mirage World, does static `TrustedControl` vs. `UntrustedData` separation achieve **0%** unauthorized side-effect execution while preserving task utility?
+
+### H18 — Linear Economic & Token Budgets
+- **Question:** Do static linear budget tokens (`Budget<USD>`, `Budget<Tokens>`) let agents reliably construct cost-bounded, tiered-model fallback graphs (cheap model → Z3 check → frontier fallback) with provable worst-case spend ceilings?
+
+### H19 — Sovereign Synthesis vs. Third-Party Libraries (Self-Sufficiency & CVE Surface)
+- **Question:** For everyday utility tasks (JWT, CSV, webhook HMAC, rate-limiting, framing), how do agent-synthesized minimal Z3-proved Pure Bricks compare against external libraries in synthesis cost, binary size, performance, and zero-CVE/zero-capability blast radius?
+
+### H20 — The Language-as-Harness Effect (Thin Wrapper vs. Fat External Harness)
+- **Question:** Does moving context retrieval, verification, sandboxing, and budget governance *into* the Mirage language protocol let a radically simpler, thinner agent loop match or outperform a complex external coding-agent harness running on traditional languages?
