@@ -79,3 +79,18 @@ To meet PLDI / OOPSLA / POPL / NeurIPS-workshop standards, Mirage must deliver t
    - *Control:* Plain-text file authoring + post-hoc checking.
    - *Treatment:* Post-text Merkle workbench + partial-acceptance typed holes + per-hole SMT feedback + speculative World replay diffing.
 3. **Reproducible, append-only telemetry** measuring first-verified pass rate, repair turns, token cost, error-category elimination, and behavioral-regression capture across diverse workloads.
+
+
+---
+
+## 6. Wave 4–5 Supplementary Literature (Security, Choreographies & Sovereign Compilers)
+
+- **Prompt-Injection-Proof PL & Capability Security:**
+  - **CaMeL (IEEE SaTML, March 2026) — [*Defeating Prompt Injections by Design*](https://doi.org/10.1109/satml68715.2026.00040):** Extracts explicit control and data flows from trusted intent and enforces security policies over flow tags on every tool call.
+  - **[Preventing Prompt Injection with Type-Directed Privilege Separation](https://arxiv.org/html/2509.25926v2) (May 2026)**, **[Language-Based Agent Control (LBAC)](https://arxiv.org/abs/2605.12863) (May 2026)**, and **[Authority Is Not a String](https://doi.org/10.1145/3843750.3843843) (Sept 2026):** Establish type-level and capability-scoped defenses against indirect prompt injection in coding and tool-use agents.
+- **Choreographic Programming, Logical Time & CALM Monotonicity:**
+  - **Choreographic Programming:** [*Efficient, Portable, Census-Polymorphic Choreographic Programming* (PLDI 2025)](https://dl.acm.org/doi/full/10.1145/3729296), [*Formalizing a Hoare Calculus for Choreographic Programming* (ITP 2026)](https://drops.dagstuhl.de/storage/00lipics/lipics-vol382-itp2026/LIPIcs.ITP.2026.15/LIPIcs.ITP.2026.15.pdf), and [*Accompanist: A Runtime for Resilient Choreographic Programming* (March 2026)](https://www.arxiv.org/pdf/2603.20942).
+  - **Logical Time & Monotonic State:** [*Timetide: A Programming Model for Logically Synchronous Distributed Systems* (Aug 2025)](https://doi.org/10.1145/3763794) and UC Berkeley Hellerstein Lab [*Programming Models for Correct and Modular Distributed Systems* (May 2025)](https://www2.eecs.berkeley.edu/Pubs/TechRpts/2025/Archive/EECS-2025-85.pdf) (Hydro / CALM coordination-free monotonicity).
+- **Verified Agent-Written Compilers & Full-Stackless Systems:**
+  - **Martin Rinard (MIT, May 2026) — [*Axon Verified Compiler in Lean and Claude Code*](https://arxiv.org/abs/2605.01660):** Credible compilation / translation validation with machine-checked Lean proofs authored by an agent.
+  - **[*TinyMonOS* (Nov 2026)](https://arxiv.org/abs/2611.38658)** and **[*Full-stackless Computing / Crust* (2026)](https://doi.org/10.2139/ssrn.7226482):** Demonstrate minimal self-contained compiler-to-OS stacks eliminating sprawling legacy OS/dependency layers.

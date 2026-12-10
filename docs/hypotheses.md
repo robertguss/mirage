@@ -105,3 +105,19 @@ To prevent self-deception and ensure publishable rigor:
 
 ### H20 — The Language-as-Harness Effect (Thin Wrapper vs. Fat External Harness)
 - **Question:** Does moving context retrieval, verification, sandboxing, and budget governance *into* the Mirage language protocol let a radically simpler, thinner agent loop match or outperform a complex external coding-agent harness running on traditional languages?
+
+
+### H21 — Built-In Adversarial Immune System (`mirage attack`)
+- **Question:** Does running automated symbolic Z3 + VOPR chaos + prompt-injection red-team probes inside a forked shadow World prior to `commit_world` uncover real exploits missed by contract proofs alone, and do captured Counterexample Scars permanently block re-introduction?
+
+### H22 — Self-Reforging Worlds Across Model Generations (`mirage reforge`)
+- **Question:** Can a stronger model regenerate cleaner, lower-fuel Pure Bricks solely from existing Contracts + Counterexample Scars + real replay traces while passing Z3 equivalence and zero-regression World replay diffs?
+
+### H23 — Sovereign Strangler-Fig Differential Replacement
+- **Question:** Can a Quarantined Legacy Box (e.g., an external Python/Node parser or handler) be shadowed against an agent-synthesized zero-dependency Mirage Pure Brick across thousands of real recorded events to verify parity and safely retire the legacy dependency?
+
+### H24 — Verifiable Execution Receipts
+- **Question:** What is the runtime overhead of hash-chained deterministic execution receipts linking `(world_hash, brick_hash, proof_cert, event_hash, state_hash)` per committed Box transition?
+
+### H25 — Minimal Capability Footprint Compilation
+- **Question:** Can a Mirage World statically tree-shake its entire runtime capability surface down to only the exact OS syscalls/cables wired in the World graph (enforced via Landlock/seccomp or minimal microVM target)?
