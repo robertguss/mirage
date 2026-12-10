@@ -1,6 +1,6 @@
 # Mirage Nucleus & Phase-0 Empirical Spike Plan
 
-> **Status: Phase-0 Active Calibration (`3/5` Spikes Complete).** Spikes 01–03 are finished and archived; Ring 0 below has been pruned and reframed around what actually held up empirically and what didn't. **No production compiler code begins until Spikes 04 and 05 clear the remaining Phase-0 gates.**
+> **Status: Phase-0 Active Calibration (`4/5` Spikes Complete).** Spikes 01–04 are finished and archived; Ring 0 below reflects empirical results from all four spikes. **No production compiler code begins until Spike 05 clears the final Phase-0 expressiveness & modular-verification gate.**
 
 ---
 
@@ -29,9 +29,10 @@ If any pillar in Ring 0 fails empirically on untrained frontier or compact model
    - **Locked:** Pure stateful Boxes wired by explicit capability cables inside a deterministic World runtime; mandatory `fork → swap → replay(live + chaos + Scars) → commit` gate (`4–5 ms`, `0/8` blind False Greens, `6/6` mutants blocked where `W1` unit tests went `6/6` False Green).
    - **Locked Phase-1 Upgrade:** **Every** replay failure — invariants, feature checks, and liveness checks alike — must emit an auto-shrunk **per-tick causal cable trace** (in Spike 03, `gpt-6-luna` fixed `3/3` bugs given shrunk Scar traces and stalled on `0/1` given bare prose).
    - **Unverified Gap (Spike 05):** Replace hand-authored fault scenarios with **automated randomized VOPR fault schedule search**, and test **multi-generation Scar immunity** (fresh AI evolving `v3 → v4` against `v3` Scars; `scar_blocks` was `0` in Spike 03's single-hop live runs).
-4. **Sovereign Security Core (`H17` + `H18` + `H19` — Spike 04, Language-Justification Gate):**
-   - Compile-time `TrustedControl` vs. `UntrustedData` separation (CaMeL prompt-injection immunity), privacy taint (`[pii]`), linear `$`/token budgets, and zero-dependency Pure Brick synthesis.
-   - **Explicit test:** Unlike `R4-E2` scalar math, linear budget tokens and static taint firewalls are *genuinely unfamiliar* static rules for LLMs — Spike 04 tests both whether models master them cold and whether they justify owning a language kernel rather than a runtime/MCP wrapper.
+4. **Sovereign Security Core (`H17` + `H18` + `H19` — Confirmed in Spike 04, Language-Justification Gate Passed):**
+   - **Locked:** Compile-time `Trusted<T>`/`Untrusted<T>` CaMeL integrity (`S001`/`S002`), `Pii<T>` non-interference (`S003`), linear use-once `Budget` tokens (`L001`–`L003`) + Z3 spend ceilings (`Z010`), and zero-dependency, zero-capability bounded-loop `Bytes` bricks (`for ... with`, `<= 256` static fuel cap + inductive Z3 bounds proof).
+   - **Empirical proof:** All 4 untrained models (`gpt-6.2-sol`, `gpt-6-luna`, `gemini-4-neon`, `gemini-4-hydrogen`) mastered these unfamiliar static rules on Attempt 1 (`12/12` bricks, `0` errors); `S2` blocked `8/8` (`7` compile-time) exploits that went `8/8` False Green in `S1`, and prevented `2` live prompt-injection exploits shipped by `gpt-6-luna` in `S1` Part B (`0/8` False Greens in `S2`).
+   - **Locked Phase-1 Systems Law (from `gemini-4-hydrogen` Part B):** World stores must use **atomic CAS / per-box ref locks**, never unlocked read-modify-write on a shared JSON file, because coding agents issue parallel brick swaps.
 5. **Real Expressiveness & Verification Boundary (`Spike 05` — Added Phase-0 Exit Gate):**
    - Spikes 01–03 exercised only straight-line scalar/Bytes expressions with Python-hosted state collections and callee-inlining Z3 (which already hit `5s` NIA timeouts on 4 chained `safe_bps_mul` calls in Spike 02 `stress2`).
    - Before Phase 1, Spike 05 must prove bounded loops, native `List`/`Map`/strings, alpha-equivalent Merkle hashing, and determine the clean split between **modular Z3 proofs** (no inlining; scalar/policy/security invariants) and **randomized VOPR simulation + Scars** (complex stateful/collection behavior).
@@ -63,8 +64,8 @@ Every spike is a self-contained, throwaway prototype with **zero** premature com
 | **Spike 01** | [`spikes/01-wire-and-explicitness/`](../spikes/01-wire-and-explicitness/REPORT.md) | `H1`, `H3` | **DONE (`N = 96`).** Falsified alien formats (`SSA`/`S-expr`/`JSON`); locked Rust-subset `R4-E2` (`24/24` Attempt-1, `4.8×` smaller than JSON) → canonical explicit IR. |
 | **Spike 02** | [`spikes/02-magnetic-holes-and-ambiguity/`](../spikes/02-magnetic-holes-and-ambiguity/REPORT.md) | `H2`, `H15`, `H20` | **DONE (`N = 43` + `5` benchmarks).** Confirmed `H20` (`-83.8%` context); reframed `H2` from greenfield holes to surgical repair (`reopen`/`replace`, never shrink timeouts); reframed `H15` to optional edge-case interviewer (avoiding spec=impl duplication). |
 | **Spike 03** | [`spikes/03-speculative-worlds/`](../spikes/03-speculative-worlds/REPORT.md) | `H4`, `H12` | **DONE (`N = 16` + `6` mutants).** `W1` unit tests gave `6/6` mutant False Greens + `3` live `gpt-6-luna` outages; `W2` blocked `100%` in `4–5 ms` with `2–3` event Scars. Locked mandatory per-tick causal cable traces on all failures. |
-| **Spike 04** | `spikes/04-sovereign-security/` | `H17`, `H18`, `H19` | **NEXT (Language-Justification Gate).** Test unfamiliar static `TrustedControl`/`UntrustedData` CaMeL firewall + linear `$`/token budgets + non-trivial zero-dep Pure Brick synthesis under adversarial prompt-injection & budget-drain attacks. |
-| **Spike 05** | `spikes/05-collections-modular-vopr/` | `H4`, `H12`, Ring-0 scale | **QUEUED (Phase-0 Exit Gate).** Break out of scalar straight-line kernel: bounded loops, `List`/`Map`, strings, alpha-equivalent Merkle hashes, modular Z3 (no inlining) vs. randomized VOPR fault search, and multi-gen (`v3 → v4`) live AI Scar immunity. |
+| **Spike 04** | [`spikes/04-sovereign-security/`](../spikes/04-sovereign-security/REPORT.md) | `H17`, `H18`, `H19`, `H20` | **DONE (`N = 16` + `8` exploits).** **Confirmed.** `12/12` (`100%`) Attempt-1 cold mastery of CaMeL taint, PII lattice, linear `Budget` tokens, and bounded-loop `Bytes` MAC parser; `8/8` exploits blocked (`7` compile-time) vs. `8/8` `S1` False Greens; `0` live `S2` exploits vs. `2` shipped by `gpt-6-luna` in `S1`. |
+| **Spike 05** | `spikes/05-collections-modular-vopr/` | `H4`, `H12`, Ring-0 scale | **NEXT (Final Phase-0 Exit Gate).** Break out of scalar/fixed-byte kernel: native `List`/`Map`, strings, alpha-equivalent Merkle hashes, modular Z3 (no inlining) vs. randomized VOPR fault search, and multi-gen (`v3 → v4`) live AI Scar immunity. |
 
 ---
 

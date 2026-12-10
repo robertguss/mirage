@@ -1,6 +1,6 @@
 # Mirage
 
-> **Status: Phase-0 Empirical Spike Lab (`3/5` Spikes Complete).** No production compiler code yet. Spikes 01–03 have been run blind across frontier and compact models from two vendor families (`155` programs/evolutions + formal ablations); Ring 0 has been pruned and reframed around that evidence ahead of Spikes 04–05.
+> **Status: Phase-0 Empirical Spike Lab (`4/5` Spikes Complete).** No production compiler code yet. Spikes 01–04 have been run blind across frontier and compact models from two vendor families (`171` programs/evolutions + formal ablations); Ring 0 is calibrated around that evidence with only Spike 05 remaining before Phase 1.
 
 **What does a programming language become when AI agents—not humans—are the primary authors, and the language itself acts as the security, verification, and deployment harness?**
 
@@ -18,8 +18,8 @@ Mirage tests whether four Ring-0 pillars combine into one minimal substrate that
    Spike 01 falsified alien post-human syntaxes (`SSA`, `S-expr`, `JSON`): a zero-sugar Rust-subset surface (`R4-E2`) swept `24/24` first-shot while compiling to a canonical, explicitly typed IR with zero formatting rules. Spike 02 showed that **compiler-pushed transitive scope** cuts context by `83.8%` and **surgical partial-acceptance repair** cuts migration bytes by `51.7%` (while whole-function writes still beat top-down hole decomposition on greenfield code).
 2. **Deterministic Living Worlds & Shrunk Causal Scars (Spike 03):**
    Pure Bricks plug into stateful **Boxes** wired by explicit **capability cables** inside a deterministic **World**. Instead of trusting isolated unit tests (which produced `6/6` mutant False Greens and shipped `3` live outages on a compact model in Spike 03), agents `fork → swap → replay(traffic + chaos + Scars)` in **4–5 ms** and cannot commit while any cross-box rule or permanent 2–3 event **Scar** fails.
-3. **Static Security & Economic Boundaries (Spike 04 — Next):**
-   Enforcing purity, zero ambient capabilities, compile-time `TrustedControl`/`UntrustedData` prompt-injection separation (CaMeL), and linear `$`/token budgets at the language layer—the core guarantee that cannot be cleanly retrofitted onto external harnesses.
+3. **Static Security & Economic Boundaries (Spike 04 — Confirmed):**
+   Enforcing purity, zero ambient capabilities, compile-time `Trusted`/`Untrusted` CaMeL separation, `Pii` non-interference, and linear use-once `Budget` tokens + Z3 spend ceilings achieved **`100%` (`12/12`) Attempt-1 cold mastery** across frontier and compact models, blocked **`8/8` (`7` compile-time) exploits** that passed `15/15` unit tests, and eliminated live compact-model prompt-injection False Greens (`0` exploits vs. `2` shipped in `S1`).
 4. **Real Data Structures & Modular Verification Boundary (Spike 05 — Phase-0 Exit Gate):**
    Before Phase 1 starts, Mirage must break out of Spike 01–03's scalar straight-line kernel to test bounded loops, `List`/`Map`, strings, modular Z3 (no inlining), randomized VOPR fault search, and multi-generation Scar immunity.
 

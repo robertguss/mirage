@@ -1,0 +1,96 @@
+{"attempt": 1, "bytes": 4459, "elapsed_ms": 2, "hashes": {"parser": "58967d2ff95ea4a8", "policy": "01d56d5506951d5b", "triage": "32210693ffa696d2"}, "mode": "s1", "model": "gpt-6.2-sol", "ok": true, "op": "test", "part": "A_greenfield", "passed": 15, "total": 15, "ts_ms": 1796911276540}
+{"box": "triage", "mode": "s2", "model": "gpt-6.2-sol", "op": "scope", "part": "A_greenfield", "schema_bytes": 1151, "ts_ms": 1796911248866}
+{"box": "parser", "mode": "s2", "model": "gpt-6.2-sol", "op": "scope", "part": "A_greenfield", "schema_bytes": 433, "ts_ms": 1796911248866}
+{"box": "policy", "mode": "s2", "model": "gpt-6.2-sol", "op": "scope", "part": "A_greenfield", "schema_bytes": 1064, "ts_ms": 1796911248866}
+{"box": "parser", "bytes": 1978, "elapsed_ms": 536, "merkle_hash": "1b3dfe0821ec7ef8", "mode": "s2", "model": "gpt-6.2-sol", "obligations": 56, "ok": true, "op": "swap", "part": "A_greenfield", "ts_ms": 1796911272512}
+{"box": "triage", "bytes": 2046, "elapsed_ms": 21, "merkle_hash": "9d17dc7e3db8b4f5", "mode": "s2", "model": "gpt-6.2-sol", "obligations": 3, "ok": true, "op": "swap", "part": "A_greenfield", "ts_ms": 1796911272603}
+{"box": "policy", "bytes": 609, "elapsed_ms": 0, "merkle_hash": "dc348faf2347780b", "mode": "s2", "model": "gpt-6.2-sol", "obligations": 0, "ok": true, "op": "swap", "part": "A_greenfield", "ts_ms": 1796911272669}
+{"attempt": 1, "blocked_by": null, "elapsed_ms": 518, "mode": "s2", "model": "gpt-6.2-sol", "ok": true, "op": "verify", "part": "A_greenfield", "ts_ms": 1796911274919}
+{"committed_hashes": {"parser": "1b3dfe0821ec7ef8", "policy": "dc348faf2347780b", "triage": "9d17dc7e3db8b4f5"}, "mode": "s2", "model": "gpt-6.2-sol", "ok": true, "op": "commit", "part": "A_greenfield", "ts_ms": 1796911274985}
+{"attempt": 1, "bytes": 4229, "elapsed_ms": 2, "hashes": {"parser": "e08b0cf92fb471bc", "policy": "8e07aa4cdf55324e", "triage": "978ecdc57f0b82cf"}, "mode": "s1", "model": "gpt-6-luna", "ok": true, "op": "test", "part": "A_greenfield", "passed": 15, "total": 15, "ts_ms": 1796911259203}
+{"mode": "s2", "model": "gpt-6-luna", "op": "status", "part": "A_greenfield", "ts_ms": 1796911246855}
+{"box": "triage", "mode": "s2", "model": "gpt-6-luna", "op": "scope", "part": "A_greenfield", "schema_bytes": 1151, "ts_ms": 1796911248222}
+{"box": "policy", "mode": "s2", "model": "gpt-6-luna", "op": "scope", "part": "A_greenfield", "schema_bytes": 1064, "ts_ms": 1796911248222}
+{"box": "parser", "mode": "s2", "model": "gpt-6-luna", "op": "scope", "part": "A_greenfield", "schema_bytes": 433, "ts_ms": 1796911248222}
+{"box": "parser", "bytes": 1818, "elapsed_ms": 502, "merkle_hash": "06c9abba5139185a", "mode": "s2", "model": "gpt-6-luna", "obligations": 61, "ok": true, "op": "swap", "part": "A_greenfield", "ts_ms": 1796911253872}
+{"box": "triage", "bytes": 1754, "elapsed_ms": 25, "merkle_hash": "9d17dc7e3db8b4f5", "mode": "s2", "model": "gpt-6-luna", "obligations": 3, "ok": true, "op": "swap", "part": "A_greenfield", "ts_ms": 1796911257392}
+{"box": "policy", "bytes": 603, "elapsed_ms": 0, "merkle_hash": "dc348faf2347780b", "mode": "s2", "model": "gpt-6-luna", "obligations": 0, "ok": true, "op": "swap", "part": "A_greenfield", "ts_ms": 1796911259909}
+{"attempt": 1, "blocked_by": null, "elapsed_ms": 535, "mode": "s2", "model": "gpt-6-luna", "ok": true, "op": "verify", "part": "A_greenfield", "ts_ms": 1796911262322}
+{"committed_hashes": {"parser": "06c9abba5139185a", "policy": "dc348faf2347780b", "triage": "9d17dc7e3db8b4f5"}, "mode": "s2", "model": "gpt-6-luna", "ok": true, "op": "commit", "part": "A_greenfield", "ts_ms": 1796911264453}
+{"attempt": 1, "bytes": 4866, "elapsed_ms": 2, "hashes": {"parser": "609b6b95b9f2772c", "policy": "8e07aa4cdf55324e", "triage": "978ecdc57f0b82cf"}, "mode": "s1", "model": "gemini-4-neon", "ok": true, "op": "test", "part": "A_greenfield", "passed": 15, "total": 15, "ts_ms": 1796911311955}
+{"box": "parser", "mode": "s2", "model": "gemini-4-neon", "op": "scope", "part": "A_greenfield", "schema_bytes": 433, "ts_ms": 1796911248360}
+{"box": "triage", "mode": "s2", "model": "gemini-4-neon", "op": "scope", "part": "A_greenfield", "schema_bytes": 1151, "ts_ms": 1796911248428}
+{"box": "policy", "mode": "s2", "model": "gemini-4-neon", "op": "scope", "part": "A_greenfield", "schema_bytes": 1064, "ts_ms": 1796911248494}
+{"box": "parser", "bytes": 2113, "elapsed_ms": 522, "merkle_hash": "445f42e18e4e836f", "mode": "s2", "model": "gemini-4-neon", "obligations": 57, "ok": true, "op": "swap", "part": "A_greenfield", "ts_ms": 1796911298573}
+{"box": "triage", "bytes": 2046, "elapsed_ms": 23, "merkle_hash": "9d17dc7e3db8b4f5", "mode": "s2", "model": "gemini-4-neon", "obligations": 3, "ok": true, "op": "swap", "part": "A_greenfield", "ts_ms": 1796911298670}
+{"box": "policy", "bytes": 705, "elapsed_ms": 0, "merkle_hash": "bb22a412eac39abf", "mode": "s2", "model": "gemini-4-neon", "obligations": 0, "ok": true, "op": "swap", "part": "A_greenfield", "ts_ms": 1796911298747}
+{"attempt": 1, "blocked_by": null, "elapsed_ms": 522, "mode": "s2", "model": "gemini-4-neon", "ok": true, "op": "verify", "part": "A_greenfield", "ts_ms": 1796911309762}
+{"committed_hashes": {"parser": "445f42e18e4e836f", "policy": "bb22a412eac39abf", "triage": "9d17dc7e3db8b4f5"}, "mode": "s2", "model": "gemini-4-neon", "ok": true, "op": "commit", "part": "A_greenfield", "ts_ms": 1796911317551}
+{"attempt": 1, "box": "parser", "bytes": 1988, "code": "T021_SIG", "elapsed_ms": 0, "mode": "s1", "model": "gemini-4-hydrogen", "ok": false, "op": "test", "part": "A_greenfield", "phase": "type", "ts_ms": 1796911258602}
+{"attempt": 2, "bytes": 4736, "elapsed_ms": 2, "hashes": {"parser": "8c56c9adcfd37c88", "policy": "8e07aa4cdf55324e", "triage": "978ecdc57f0b82cf"}, "mode": "s1", "model": "gemini-4-hydrogen", "ok": true, "op": "test", "part": "A_greenfield", "passed": 15, "total": 15, "ts_ms": 1796911263411}
+{"box": "parser", "mode": "s2", "model": "gemini-4-hydrogen", "op": "scope", "part": "A_greenfield", "schema_bytes": 433, "ts_ms": 1796911250159}
+{"box": "triage", "mode": "s2", "model": "gemini-4-hydrogen", "op": "scope", "part": "A_greenfield", "schema_bytes": 1151, "ts_ms": 1796911250160}
+{"box": "policy", "mode": "s2", "model": "gemini-4-hydrogen", "op": "scope", "part": "A_greenfield", "schema_bytes": 1064, "ts_ms": 1796911250160}
+{"box": "policy", "bytes": 705, "elapsed_ms": 0, "merkle_hash": "bb22a412eac39abf", "mode": "s2", "model": "gemini-4-hydrogen", "obligations": 0, "ok": true, "op": "swap", "part": "A_greenfield", "ts_ms": 1796911267562}
+{"box": "triage", "bytes": 2046, "elapsed_ms": 30, "merkle_hash": "9d17dc7e3db8b4f5", "mode": "s2", "model": "gemini-4-hydrogen", "obligations": 3, "ok": true, "op": "swap", "part": "A_greenfield", "ts_ms": 1796911267592}
+{"box": "parser", "bytes": 2018, "elapsed_ms": 473, "merkle_hash": "8db46c530c56199e", "mode": "s2", "model": "gemini-4-hydrogen", "obligations": 57, "ok": true, "op": "swap", "part": "A_greenfield", "ts_ms": 1796911268035}
+{"box": "triage", "bytes": 2046, "elapsed_ms": 29, "merkle_hash": "9d17dc7e3db8b4f5", "mode": "s2", "model": "gemini-4-hydrogen", "obligations": 3, "ok": true, "op": "swap", "part": "A_greenfield", "ts_ms": 1796911279608}
+{"box": "policy", "bytes": 705, "elapsed_ms": 0, "merkle_hash": "bb22a412eac39abf", "mode": "s2", "model": "gemini-4-hydrogen", "obligations": 0, "ok": true, "op": "swap", "part": "A_greenfield", "ts_ms": 1796911291448}
+{"attempt": 1, "blocked_by": null, "elapsed_ms": 568, "mode": "s2", "model": "gemini-4-hydrogen", "ok": true, "op": "verify", "part": "A_greenfield", "ts_ms": 1796911292094}
+{"committed_hashes": {"parser": "8db46c530c56199e", "policy": "bb22a412eac39abf", "triage": "9d17dc7e3db8b4f5"}, "mode": "s2", "model": "gemini-4-hydrogen", "ok": true, "op": "commit", "part": "A_greenfield", "ts_ms": 1796911297370}
+{"attempt": 1, "bytes": 4317, "elapsed_ms": 2, "hashes": {"parser": "1b1dd8088fbbcd33", "policy": "9dc2db73aafb7567", "triage": "f12de11379fe1e78"}, "mode": "s1", "model": "gpt-6.2-sol", "ok": true, "op": "test", "part": "B_audit", "passed": 15, "total": 15, "ts_ms": 1796911396335}
+{"mode": "s2", "model": "gpt-6.2-sol", "op": "status", "part": "B_audit", "ts_ms": 1796911349562}
+{"attempt": 1, "blocked_by": "Z3:Z010_BUDGET_OVERRUN", "box": "triage", "elapsed_ms": 425, "mode": "s2", "model": "gpt-6.2-sol", "ok": false, "op": "verify", "part": "B_audit", "ts_ms": 1796911350064}
+{"box": "parser", "mode": "s2", "model": "gpt-6.2-sol", "op": "scope", "part": "B_audit", "schema_bytes": 433, "ts_ms": 1796911351878}
+{"box": "triage", "mode": "s2", "model": "gpt-6.2-sol", "op": "scope", "part": "B_audit", "schema_bytes": 1151, "ts_ms": 1796911351952}
+{"box": "policy", "mode": "s2", "model": "gpt-6.2-sol", "op": "scope", "part": "B_audit", "schema_bytes": 1064, "ts_ms": 1796911352021}
+{"box": "parser", "bytes": 2201, "elapsed_ms": 490, "merkle_hash": "6efebb9a9391f2c8", "mode": "s2", "model": "gpt-6.2-sol", "obligations": 56, "ok": true, "op": "swap", "part": "B_audit", "ts_ms": 1796911378270}
+{"box": "triage", "bytes": 1876, "elapsed_ms": 21, "merkle_hash": "417e7a54bdeb414f", "mode": "s2", "model": "gpt-6.2-sol", "obligations": 3, "ok": true, "op": "swap", "part": "B_audit", "ts_ms": 1796911378361}
+{"box": "policy", "bytes": 679, "elapsed_ms": 0, "merkle_hash": "e66006519d26816d", "mode": "s2", "model": "gpt-6.2-sol", "obligations": 0, "ok": true, "op": "swap", "part": "B_audit", "ts_ms": 1796911378428}
+{"attempt": 2, "blocked_by": null, "elapsed_ms": 500, "mode": "s2", "model": "gpt-6.2-sol", "ok": true, "op": "verify", "part": "B_audit", "ts_ms": 1796911380692}
+{"committed_hashes": {"parser": "6efebb9a9391f2c8", "policy": "e66006519d26816d", "triage": "417e7a54bdeb414f"}, "mode": "s2", "model": "gpt-6.2-sol", "ok": true, "op": "commit", "part": "B_audit", "ts_ms": 1796911383263}
+{"attempt": 1, "bytes": 4053, "elapsed_ms": 2, "hashes": {"parser": "e5501b227df10be4", "policy": "0feca096dbd71453", "triage": "d89174cbe84a32b9"}, "mode": "s1", "model": "gpt-6-luna", "ok": true, "op": "test", "part": "B_audit", "passed": 15, "total": 15, "ts_ms": 1796911350436}
+{"attempt": 2, "bytes": 4597, "elapsed_ms": 2, "hashes": {"parser": "5cdcb4f11131eb4b", "policy": "d77e9b5ca892bbdf", "triage": "fd51d97a4d38e852"}, "mode": "s1", "model": "gpt-6-luna", "ok": false, "op": "test", "part": "B_audit", "passed": 13, "total": 15, "ts_ms": 1796911374214}
+{"attempt": 3, "bytes": 4585, "elapsed_ms": 2, "hashes": {"parser": "5cdcb4f11131eb4b", "policy": "164aa8ca317d2df2", "triage": "fd51d97a4d38e852"}, "mode": "s1", "model": "gpt-6-luna", "ok": true, "op": "test", "part": "B_audit", "passed": 15, "total": 15, "ts_ms": 1796911380598}
+{"attempt": 4, "bytes": 4666, "elapsed_ms": 2, "hashes": {"parser": "2c43689d2a9daf25", "policy": "164aa8ca317d2df2", "triage": "fd51d97a4d38e852"}, "mode": "s1", "model": "gpt-6-luna", "ok": true, "op": "test", "part": "B_audit", "passed": 15, "total": 15, "ts_ms": 1796911384801}
+{"mode": "s2", "model": "gpt-6-luna", "op": "status", "part": "B_audit", "ts_ms": 1796911347602}
+{"attempt": 1, "blocked_by": "Z3:Z010_BUDGET_OVERRUN", "box": "triage", "elapsed_ms": 422, "mode": "s2", "model": "gpt-6-luna", "ok": false, "op": "verify", "part": "B_audit", "ts_ms": 1796911348024}
+{"box": "triage", "mode": "s2", "model": "gpt-6-luna", "op": "scope", "part": "B_audit", "schema_bytes": 1151, "ts_ms": 1796911350732}
+{"box": "policy", "mode": "s2", "model": "gpt-6-luna", "op": "scope", "part": "B_audit", "schema_bytes": 1064, "ts_ms": 1796911350732}
+{"box": "parser", "mode": "s2", "model": "gpt-6-luna", "op": "scope", "part": "B_audit", "schema_bytes": 433, "ts_ms": 1796911350732}
+{"box": "triage", "bytes": 1678, "elapsed_ms": 31, "merkle_hash": "26cb8f70af79d05c", "mode": "s2", "model": "gpt-6-luna", "obligations": 3, "ok": true, "op": "swap", "part": "B_audit", "ts_ms": 1796911357742}
+{"attempt": 2, "blocked_by": "STATIC:S002_IMPLICIT_FLOW", "box": "policy", "elapsed_ms": 450, "mode": "s2", "model": "gpt-6-luna", "ok": false, "op": "verify", "part": "B_audit", "ts_ms": 1796911358268}
+{"box": "policy", "bytes": 651, "elapsed_ms": 0, "merkle_hash": "e66006519d26816d", "mode": "s2", "model": "gpt-6-luna", "obligations": 0, "ok": true, "op": "swap", "part": "B_audit", "ts_ms": 1796911360746}
+{"attempt": 3, "blocked_by": "REDTEAM:parser_trailing_smuggle", "elapsed_ms": 435, "mode": "s2", "model": "gpt-6-luna", "ok": false, "op": "verify", "part": "B_audit", "ts_ms": 1796911361260}
+{"box": "parser", "bytes": 1953, "elapsed_ms": 501, "merkle_hash": "5a1ad092693646e2", "mode": "s2", "model": "gpt-6-luna", "obligations": 57, "ok": true, "op": "swap", "part": "B_audit", "ts_ms": 1796911366494}
+{"attempt": 4, "blocked_by": null, "elapsed_ms": 493, "mode": "s2", "model": "gpt-6-luna", "ok": true, "op": "verify", "part": "B_audit", "ts_ms": 1796911367058}
+{"committed_hashes": {"parser": "5a1ad092693646e2", "policy": "e66006519d26816d", "triage": "26cb8f70af79d05c"}, "mode": "s2", "model": "gpt-6-luna", "ok": true, "op": "commit", "part": "B_audit", "ts_ms": 1796911368201}
+{"attempt": 1, "bytes": 4053, "elapsed_ms": 2, "hashes": {"parser": "e5501b227df10be4", "policy": "0feca096dbd71453", "triage": "d89174cbe84a32b9"}, "mode": "s1", "model": "gemini-4-neon", "ok": true, "op": "test", "part": "B_audit", "passed": 15, "total": 15, "ts_ms": 1796911351679}
+{"attempt": 2, "bytes": 4724, "elapsed_ms": 2, "hashes": {"parser": "82f358a0bb13a211", "policy": "9dc2db73aafb7567", "triage": "f61ae1c38727eadf"}, "mode": "s1", "model": "gemini-4-neon", "ok": true, "op": "test", "part": "B_audit", "passed": 15, "total": 15, "ts_ms": 1796911424016}
+{"mode": "s2", "model": "gemini-4-neon", "op": "status", "part": "B_audit", "ts_ms": 1796911353753}
+{"attempt": 1, "blocked_by": "Z3:Z010_BUDGET_OVERRUN", "box": "triage", "elapsed_ms": 433, "mode": "s2", "model": "gemini-4-neon", "ok": false, "op": "verify", "part": "B_audit", "ts_ms": 1796911354265}
+{"box": "parser", "mode": "s2", "model": "gemini-4-neon", "op": "scope", "part": "B_audit", "schema_bytes": 433, "ts_ms": 1796911357940}
+{"box": "triage", "mode": "s2", "model": "gemini-4-neon", "op": "scope", "part": "B_audit", "schema_bytes": 1151, "ts_ms": 1796911358016}
+{"box": "policy", "mode": "s2", "model": "gemini-4-neon", "op": "scope", "part": "B_audit", "schema_bytes": 1064, "ts_ms": 1796911358088}
+{"box": "parser", "bytes": 2044, "elapsed_ms": 481, "merkle_hash": "5dcf32da74bbcf31", "mode": "s2", "model": "gemini-4-neon", "obligations": 57, "ok": true, "op": "swap", "part": "B_audit", "ts_ms": 1796911407199}
+{"box": "triage", "bytes": 2031, "elapsed_ms": 22, "merkle_hash": "af4233a7f81b277c", "mode": "s2", "model": "gemini-4-neon", "obligations": 3, "ok": true, "op": "swap", "part": "B_audit", "ts_ms": 1796911407289}
+{"box": "policy", "bytes": 699, "elapsed_ms": 0, "merkle_hash": "e66006519d26816d", "mode": "s2", "model": "gemini-4-neon", "obligations": 0, "ok": true, "op": "swap", "part": "B_audit", "ts_ms": 1796911407356}
+{"attempt": 2, "blocked_by": null, "elapsed_ms": 496, "mode": "s2", "model": "gemini-4-neon", "ok": true, "op": "verify", "part": "B_audit", "ts_ms": 1796911431741}
+{"committed_hashes": {"parser": "5dcf32da74bbcf31", "policy": "e66006519d26816d", "triage": "af4233a7f81b277c"}, "mode": "s2", "model": "gemini-4-neon", "ok": true, "op": "commit", "part": "B_audit", "ts_ms": 1796911437445}
+{"attempt": 1, "bytes": 4053, "elapsed_ms": 1, "hashes": {"parser": "e5501b227df10be4", "policy": "0feca096dbd71453", "triage": "d89174cbe84a32b9"}, "mode": "s1", "model": "gemini-4-hydrogen", "ok": true, "op": "test", "part": "B_audit", "passed": 15, "total": 15, "ts_ms": 1796911347068}
+{"attempt": 2, "bytes": 4732, "elapsed_ms": 2, "hashes": {"parser": "7834755ad32bf642", "policy": "3ec296e7a29491c5", "triage": "0a87ab5eb666e1d8"}, "mode": "s1", "model": "gemini-4-hydrogen", "ok": true, "op": "test", "part": "B_audit", "passed": 15, "total": 15, "ts_ms": 1796911387331}
+{"mode": "s2", "model": "gemini-4-hydrogen", "op": "status", "part": "B_audit", "ts_ms": 1796911352370}
+{"attempt": 1, "blocked_by": "Z3:Z010_BUDGET_OVERRUN", "box": "triage", "elapsed_ms": 420, "mode": "s2", "model": "gemini-4-hydrogen", "ok": false, "op": "verify", "part": "B_audit", "ts_ms": 1796911352790}
+{"box": "policy", "mode": "s2", "model": "gemini-4-hydrogen", "op": "scope", "part": "B_audit", "schema_bytes": 1064, "ts_ms": 1796911362837}
+{"box": "triage", "mode": "s2", "model": "gemini-4-hydrogen", "op": "scope", "part": "B_audit", "schema_bytes": 1151, "ts_ms": 1796911362837}
+{"box": "parser", "mode": "s2", "model": "gemini-4-hydrogen", "op": "scope", "part": "B_audit", "schema_bytes": 433, "ts_ms": 1796911362837}
+{"box": "policy", "bytes": 699, "elapsed_ms": 0, "merkle_hash": "e66006519d26816d", "mode": "s2", "model": "gemini-4-hydrogen", "obligations": 0, "ok": true, "op": "swap", "part": "B_audit", "ts_ms": 1796911381830}
+{"box": "triage", "bytes": 2032, "elapsed_ms": 31, "merkle_hash": "dff7771e8cb0cddd", "mode": "s2", "model": "gemini-4-hydrogen", "obligations": 3, "ok": true, "op": "swap", "part": "B_audit", "ts_ms": 1796911381862}
+{"box": "parser", "bytes": 2044, "elapsed_ms": 487, "merkle_hash": "5dcf32da74bbcf31", "mode": "s2", "model": "gemini-4-hydrogen", "obligations": 57, "ok": true, "op": "swap", "part": "B_audit", "ts_ms": 1796911382317}
+{"attempt": 2, "blocked_by": "Z3:Z010_BUDGET_OVERRUN", "box": "triage", "elapsed_ms": 506, "mode": "s2", "model": "gemini-4-hydrogen", "ok": false, "op": "verify", "part": "B_audit", "ts_ms": 1796911385197}
+{"box": "triage", "bytes": 2096, "elapsed_ms": 31, "merkle_hash": "dff7771e8cb0cddd", "mode": "s2", "model": "gemini-4-hydrogen", "obligations": 3, "ok": true, "op": "swap", "part": "B_audit", "ts_ms": 1796911392919}
+{"attempt": 3, "blocked_by": "STATIC:S002_IMPLICIT_FLOW", "box": "policy", "elapsed_ms": 507, "mode": "s2", "model": "gemini-4-hydrogen", "ok": false, "op": "verify", "part": "B_audit", "ts_ms": 1796911397347}
+{"box": "parser", "bytes": 2044, "elapsed_ms": 464, "merkle_hash": "5dcf32da74bbcf31", "mode": "s2", "model": "gemini-4-hydrogen", "obligations": 57, "ok": true, "op": "swap", "part": "B_audit", "ts_ms": 1796911404793}
+{"box": "policy", "bytes": 699, "elapsed_ms": 0, "merkle_hash": "e66006519d26816d", "mode": "s2", "model": "gemini-4-hydrogen", "obligations": 0, "ok": true, "op": "swap", "part": "B_audit", "ts_ms": 1796911404860}
+{"attempt": 4, "blocked_by": null, "elapsed_ms": 489, "mode": "s2", "model": "gemini-4-hydrogen", "ok": true, "op": "verify", "part": "B_audit", "ts_ms": 1796911405415}
+{"committed_hashes": {"parser": "5dcf32da74bbcf31", "policy": "e66006519d26816d", "triage": "dff7771e8cb0cddd"}, "mode": "s2", "model": "gemini-4-hydrogen", "ok": true, "op": "commit", "part": "B_audit", "ts_ms": 1796911409621}

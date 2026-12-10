@@ -1,6 +1,6 @@
 # Mirage Hypothesis Register & Future Spike Lab
 
-> **Current Phase: Phase-0 Empirical Spike Lab (`3/5` Spikes Complete).** Hypotheses below now carry empirical verdicts as spikes finish, including falsifications and scope reframings. Untested hypotheses remain open candidates.
+> **Current Phase: Phase-0 Empirical Spike Lab (`4/5` Spikes Complete).** Hypotheses below carry empirical verdicts as spikes finish, including falsifications, reframings, and open caveats. Untested hypotheses remain open candidates.
 
 ---
 
@@ -87,17 +87,18 @@ To prevent self-deception and ensure publishable rigor:
 ### H16 — Single-Graph Choreography & CALM Monotonicity
 - **Question:** Can an untrained model author a single location-tagged World choreography (`@client` / `@server` / `@worker`) with fewer protocol-mismatch and race bugs than authoring separate client and server programs—and what fraction of real application Boxes can Z3 automatically classify as coordination-free monotonic?
 
-### H17 — Compile-Time Prompt-Injection Immunity (CaMeL Control/Data Types)
-- **Question:** When an LLM Box processes adversarial prompt-injected documents inside a Mirage World, does static `TrustedControl` vs. `UntrustedData` separation achieve **0%** unauthorized side-effect execution while preserving task utility?
+### H17 — Compile-Time Prompt-Injection Immunity (CaMeL Control/Data Types) — **CONFIRMED (With Layered Replay Nuance)**
+- **Verdict ([Spike 04](../spikes/04-sovereign-security/REPORT.md), `N = 16` + `8` exploits):** Static `Trusted<T>`/`Untrusted<T>` + `Pii<T>` lattice blocked **`5/5`** prompt-injection & PII exploits at **`0 ms` compile time** (`S001`, `S002`, `S003`) where `S1` benign tests went `5/5` False Green. On Part B PR audit, compact `gpt-6-luna` shipped **2 live prompt-injection exploits** in `S1` (`15/15` green) vs. **`0`** in `S2` (`4/4` models clean, `0` False Greens).
+- **Honest nuance:** Static taint stops all *unendorsed* control hijacks and *all* PII leaks, while choosing the wrong untrusted input *upstream* of a valid endorser still requires causal adversarial replay (`./secworld verify`).
 
-### H18 — Linear Economic & Token Budgets
-- **Question:** Do static linear budget tokens (`Budget<USD>`, `Budget<Tokens>`) let agents reliably construct cost-bounded, tiered-model fallback graphs (cheap model → Z3 check → frontier fallback) with provable worst-case spend ceilings?
+### H18 — Linear Economic & Token Budgets — **CONFIRMED**
+- **Verdict ([Spike 04](../spikes/04-sovereign-security/REPORT.md), `N = 16` + `8` exploits):** All `4/4` untrained frontier and compact models mastered use-once linear `Budget` tokens (`budget_left` borrow + `llm_fast`/`llm_frontier` move) on **Attempt 1 (`0` linear errors across `12/12` greenfield bricks)**. Static linear checking (`L001_LINEAR_USE_AFTER_MOVE`, `0 ms`) and Z3 spend ceilings (`Z010_BUDGET_OVERRUN`, `21–31 ms`) blocked both double-spend and overrun exploits at compile time (`0%` overruns).
 
-### H19 — Sovereign Synthesis vs. Third-Party Libraries (Self-Sufficiency & CVE Surface)
-- **Question:** For everyday utility tasks (JWT, CSV, webhook HMAC, rate-limiting, framing), how do agent-synthesized minimal Z3-proved Pure Bricks compare against external libraries in synthesis cost, binary size, performance, and zero-CVE/zero-capability blast radius?
+### H19 — Sovereign Synthesis vs. Third-Party Libraries (Self-Sufficiency & CVE Surface) — **CONFIRMED (Bounded-Loop `Bytes` Frame + Keyed MAC)**
+- **Verdict ([Spike 04](../spikes/04-sovereign-security/REPORT.md), `N = 16`):** All `4/4` models synthesized a zero-dependency, zero-capability binary invoice parser + ASCII sanitizer + rolling keyed MAC using bounded pure loops (`for ... with`, `<= 256` fuel cap, `56–61` Z3 bounds/overflow obligations proved in `473–536 ms`) on Attempt 1 in `1.8–2.1 KB`. Causal red-team replay (`REDTEAM:parser_trailing_smuggle`) enabled `gpt-6-luna` to fix framing/CRLF/timestamp vulnerabilities in 1 turn.
 
-### H20 — The Language-as-Harness Effect (Thin Wrapper vs. Fat External Harness) — **PARTIALLY CONFIRMED (Context Push Proven; Security/Budget Gate in Spike 04)**
-- **Verdict ([Spike 02](../spikes/02-magnetic-holes-and-ambiguity/REPORT.md)):** Compiler-pushed transitive local closure cut exposed schema/library context by **`61.0%`** (10-record world) and **`83.8%`** (`2,012 B` vs. `12,411 B` in 55-record world) with zero source grepping. Remaining harness pillars (static prompt-injection firewall + linear budgets) move to **Spike 04**.
+### H20 — The Language-as-Harness Effect (Thin Wrapper vs. Fat External Harness) — **CONFIRMED (Context Push + Static Security/Budget + Causal Diagnostics)**
+- **Verdict ([Spike 02](../spikes/02-magnetic-holes-and-ambiguity/REPORT.md) + [Spike 04](../spikes/04-sovereign-security/REPORT.md)):** Compiler-pushed local closure cut schema context by `61–83.8%` (Spike 02) and `52.9%` (`76.9%` on `parser`, Spike 04). Embedding CaMeL taint, PII non-interference, linear budgets, and per-tick causal traces inside the language let `gpt-6-luna` complete Part B faster (`26 s` vs `43 s`) with `0` exploits vs. `2` shipped in `S1`.
 
 ### H21 — Built-In Adversarial Immune System (`mirage attack`)
 - **Question:** Does running automated symbolic Z3 + VOPR chaos + prompt-injection red-team probes inside a forked shadow World prior to `commit_world` uncover real exploits missed by contract proofs alone, and do captured Counterexample Scars permanently block re-introduction?
