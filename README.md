@@ -27,8 +27,10 @@ Mirage explores the synthesis of two radical shifts into one unified substrate:
 
 | Document | Purpose |
 | --- | --- |
+| [`docs/nucleus.md`](docs/nucleus.md) | Locked Ring 0 / Ring 1 / Ring 2 distillation and the 4-spike Phase-0 Empirical Spike Lab plan |
+| [`docs/style.md`](docs/style.md) | Mirage TigerStyle engineering laws (Safety → Performance → Experience, 70-line cap, paired assertions, explicit bounds) |
 | [`docs/vision.md`](docs/vision.md) | Why Mirage exists alongside Mo, Dana, Rain, and `trusted-ts`, honest critiques of human-era compromises, and the unified Pure-Brick + Living-World architecture |
-| [`docs/sacred-cows.md`](docs/sacred-cows.md) | Ongoing divergent ideation log smashing foundational assumptions of 1970–2025 human programming |
+| [`docs/sacred-cows.md`](docs/sacred-cows.md) | Ongoing divergent ideation log smashing 26 foundational assumptions of 1970–2025 human programming |
 | [`docs/research/2026-landscape.md`](docs/research/2026-landscape.md) | Grounded synthesis of 2025–2026 PL/AI primary literature, the open research gap, and the bar for a publishable paper |
 | [`docs/hypotheses.md`](docs/hypotheses.md) | Falsifiable scientific hypotheses (`H1`–`H25`) and our planned empirical spike lab methodology |
 
