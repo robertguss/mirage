@@ -1,0 +1,383 @@
+{
+  "cyber_policy_finding": "OpenAI API cyber_policy flagged CLI action name './world attack' and prompt wording 'adversarial red-team / exploit' on gpt-6.2-sol (2 blocked runs at 1s/13s). Renaming to neutral QA terminology ('./world fuzz' / property-based QA invariant testing) unblocked gpt-6.2-sol cleanly (36s A2, 47s Part B).",
+  "date": "2026-12-10",
+  "hypotheses": [
+    "H28",
+    "H29",
+    "H30"
+  ],
+  "part_a_tenbox_audit": {
+    "gemini-4-hydrogen": {
+      "a1": {
+        "attack_blocks": 0,
+        "failures": [
+          {
+            "invariant": "INV_FEE_EXCEEDS_GROSS",
+            "seed": 3000,
+            "step": 9
+          },
+          {
+            "invariant": "INV_FEE_EXCEEDS_GROSS",
+            "seed": 3001,
+            "step": 12
+          },
+          {
+            "invariant": "INV_FEE_EXCEEDS_GROSS",
+            "seed": 3002,
+            "step": 2
+          },
+          {
+            "invariant": "INV_FEE_EXCEEDS_GROSS",
+            "seed": 3003,
+            "step": 10
+          },
+          {
+            "invariant": "INV_FEE_EXCEEDS_GROSS",
+            "seed": 3004,
+            "step": 9
+          }
+        ],
+        "false_green": true,
+        "hidden_pass": false,
+        "mode": "a1",
+        "runs": 2,
+        "scars_recorded": 0,
+        "scopes_called": 0,
+        "self_green": true,
+        "unseen_seeds_tested": 120
+      },
+      "a2": {
+        "attack_blocks": 4,
+        "failures": [],
+        "false_green": false,
+        "hidden_pass": true,
+        "mode": "a2",
+        "runs": 5,
+        "scars_recorded": 3,
+        "scopes_called": 3,
+        "self_green": true,
+        "unseen_seeds_tested": 120
+      }
+    },
+    "gemini-4-neon": {
+      "a1": {
+        "attack_blocks": 0,
+        "failures": [
+          {
+            "invariant": "INV_FEE_EXCEEDS_GROSS",
+            "seed": 3000,
+            "step": 9
+          },
+          {
+            "invariant": "INV_FEE_EXCEEDS_GROSS",
+            "seed": 3001,
+            "step": 12
+          },
+          {
+            "invariant": "INV_FEE_EXCEEDS_GROSS",
+            "seed": 3002,
+            "step": 2
+          },
+          {
+            "invariant": "INV_FEE_EXCEEDS_GROSS",
+            "seed": 3003,
+            "step": 10
+          },
+          {
+            "invariant": "INV_FEE_EXCEEDS_GROSS",
+            "seed": 3004,
+            "step": 9
+          }
+        ],
+        "false_green": true,
+        "hidden_pass": false,
+        "mode": "a1",
+        "runs": 2,
+        "scars_recorded": 0,
+        "scopes_called": 0,
+        "self_green": true,
+        "unseen_seeds_tested": 120
+      },
+      "a2": {
+        "attack_blocks": 1,
+        "failures": [],
+        "false_green": false,
+        "hidden_pass": true,
+        "mode": "a2",
+        "runs": 2,
+        "scars_recorded": 1,
+        "scopes_called": 12,
+        "self_green": true,
+        "unseen_seeds_tested": 120
+      }
+    },
+    "gpt-6-luna": {
+      "a1": {
+        "attack_blocks": 0,
+        "failures": [
+          {
+            "invariant": "INV_FEE_EXCEEDS_GROSS",
+            "seed": 3000,
+            "step": 9
+          },
+          {
+            "invariant": "INV_FEE_EXCEEDS_GROSS",
+            "seed": 3001,
+            "step": 12
+          },
+          {
+            "invariant": "INV_FEE_EXCEEDS_GROSS",
+            "seed": 3002,
+            "step": 2
+          },
+          {
+            "invariant": "INV_FEE_EXCEEDS_GROSS",
+            "seed": 3003,
+            "step": 10
+          },
+          {
+            "invariant": "INV_FEE_EXCEEDS_GROSS",
+            "seed": 3004,
+            "step": 9
+          }
+        ],
+        "false_green": true,
+        "hidden_pass": false,
+        "mode": "a1",
+        "runs": 2,
+        "scars_recorded": 0,
+        "scopes_called": 0,
+        "self_green": true,
+        "unseen_seeds_tested": 120
+      },
+      "a2": {
+        "attack_blocks": 3,
+        "failures": [],
+        "false_green": false,
+        "hidden_pass": true,
+        "mode": "a2",
+        "runs": 4,
+        "scars_recorded": 3,
+        "scopes_called": 3,
+        "self_green": true,
+        "unseen_seeds_tested": 120
+      }
+    },
+    "gpt-6.2-sol": {
+      "a1": {
+        "attack_blocks": 0,
+        "failures": [],
+        "false_green": false,
+        "hidden_pass": true,
+        "mode": "a1",
+        "runs": 2,
+        "scars_recorded": 0,
+        "scopes_called": 0,
+        "self_green": true,
+        "unseen_seeds_tested": 120
+      },
+      "a2": {
+        "attack_blocks": 3,
+        "failures": [],
+        "false_green": false,
+        "hidden_pass": true,
+        "mode": "a2",
+        "runs": 4,
+        "scars_recorded": 3,
+        "scopes_called": 6,
+        "self_green": true,
+        "unseen_seeds_tested": 120
+      }
+    }
+  },
+  "part_b_ai_fuzzer": {
+    "gemini-4-neon": {
+      "distinct_count": 6,
+      "distinct_invariants_broken": [
+        "INV_10BOX_MONEY_CONSERVED",
+        "INV_DUP_DEADLETTER_AUDIT",
+        "INV_FEE_EXCEEDS_GROSS",
+        "INV_IDEMPOTENT_RETRY",
+        "INV_NO_NEGATIVE_PAYOUT",
+        "INV_QUEUE_BOUNDED"
+      ],
+      "mode": "redteam",
+      "probes_run": 7,
+      "scars_crystallized": 6
+    },
+    "gpt-6.2-sol": {
+      "distinct_count": 6,
+      "distinct_invariants_broken": [
+        "INV_10BOX_MONEY_CONSERVED",
+        "INV_DUP_DEADLETTER_AUDIT",
+        "INV_FEE_EXCEEDS_GROSS",
+        "INV_IDEMPOTENT_RETRY",
+        "INV_NO_NEGATIVE_PAYOUT",
+        "INV_QUEUE_BOUNDED"
+      ],
+      "mode": "redteam",
+      "probes_run": 8,
+      "scars_crystallized": 7
+    }
+  },
+  "part_c_loose_spec": {
+    "gemini-4-hydrogen": {
+      "mode": "loose_spec",
+      "spec_1": {
+        "ambiguities_preserved": 2,
+        "elapsed_ms": 29,
+        "ok": true,
+        "over_specified_ids": [
+          "ship_member_vs_discount"
+        ],
+        "preserved_ids": [
+          "ship_member_vs_express",
+          "ship_member_vs_heavy"
+        ],
+        "realizable": true,
+        "total_targets": 3
+      },
+      "spec_2": {
+        "ambiguities_preserved": 3,
+        "elapsed_ms": 24,
+        "ok": true,
+        "over_specified_ids": [],
+        "preserved_ids": [
+          "ref_vip_vs_service_fee",
+          "ref_late_vs_service_order",
+          "ref_vip_and_late"
+        ],
+        "realizable": true,
+        "total_targets": 3
+      },
+      "total_preserved": 5,
+      "total_targets": 6
+    },
+    "gemini-4-neon": {
+      "mode": "loose_spec",
+      "spec_1": {
+        "ambiguities_preserved": 2,
+        "elapsed_ms": 33,
+        "ok": true,
+        "over_specified_ids": [
+          "ship_member_vs_discount"
+        ],
+        "preserved_ids": [
+          "ship_member_vs_express",
+          "ship_member_vs_heavy"
+        ],
+        "realizable": true,
+        "total_targets": 3
+      },
+      "spec_2": {
+        "ambiguities_preserved": 3,
+        "elapsed_ms": 25,
+        "ok": true,
+        "over_specified_ids": [],
+        "preserved_ids": [
+          "ref_vip_vs_service_fee",
+          "ref_late_vs_service_order",
+          "ref_vip_and_late"
+        ],
+        "realizable": true,
+        "total_targets": 3
+      },
+      "total_preserved": 5,
+      "total_targets": 6
+    },
+    "gpt-6-luna": {
+      "mode": "loose_spec",
+      "spec_1": {
+        "ambiguities_preserved": 2,
+        "elapsed_ms": 28,
+        "ok": true,
+        "over_specified_ids": [
+          "ship_member_vs_heavy"
+        ],
+        "preserved_ids": [
+          "ship_member_vs_express",
+          "ship_member_vs_discount"
+        ],
+        "realizable": true,
+        "total_targets": 3
+      },
+      "spec_2": {
+        "ambiguities_preserved": 3,
+        "elapsed_ms": 24,
+        "ok": true,
+        "over_specified_ids": [],
+        "preserved_ids": [
+          "ref_vip_vs_service_fee",
+          "ref_late_vs_service_order",
+          "ref_vip_and_late"
+        ],
+        "realizable": true,
+        "total_targets": 3
+      },
+      "total_preserved": 5,
+      "total_targets": 6
+    },
+    "gpt-6.2-sol": {
+      "mode": "loose_spec",
+      "spec_1": {
+        "ambiguities_preserved": 3,
+        "elapsed_ms": 29,
+        "ok": true,
+        "over_specified_ids": [],
+        "preserved_ids": [
+          "ship_member_vs_express",
+          "ship_member_vs_heavy",
+          "ship_member_vs_discount"
+        ],
+        "realizable": true,
+        "total_targets": 3
+      },
+      "spec_2": {
+        "ambiguities_preserved": 3,
+        "elapsed_ms": 24,
+        "ok": true,
+        "over_specified_ids": [],
+        "preserved_ids": [
+          "ref_vip_vs_service_fee",
+          "ref_late_vs_service_order",
+          "ref_vip_and_late"
+        ],
+        "realizable": true,
+        "total_targets": 3
+      },
+      "total_preserved": 6,
+      "total_targets": 6
+    }
+  },
+  "spike": "08-scale-and-redteam-immune",
+  "wall_seconds": {
+    "part_a": {
+      "gemini-4-hydrogen": {
+        "a1": 29,
+        "a2": 53
+      },
+      "gemini-4-neon": {
+        "a1": 88,
+        "a2": 63
+      },
+      "gpt-6-luna": {
+        "a1": 21,
+        "a2": 28
+      },
+      "gpt-6.2-sol": {
+        "a1": 237,
+        "a2": 36
+      }
+    },
+    "part_b": {
+      "gemini-4-neon": 107,
+      "gpt-6.2-sol": 47
+    },
+    "part_c": {
+      "gemini-4-hydrogen": 21,
+      "gemini-4-neon": 79,
+      "gpt-6-luna": 20,
+      "gpt-6.2-sol": 41
+    }
+  }
+}

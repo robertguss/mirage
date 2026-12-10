@@ -1,6 +1,6 @@
 # Mirage
 
-> **Status: Phase-0 Empirical Spike Lab (`7` Spikes Complete).** Seven falsifiable spikes have been run blind across frontier and compact models from two vendor families (`211` runs / `355` bricks + `41` formal/mutant/exploit/systems ablations); Ring 0 is backed by verbatim telemetry across authoring, security, collections, messy-prompt specs, and durable live disk migrations + real HTTP boundary replay.
+> **Status: Phase-0 Empirical Spike Lab COMPLETE (`8/8` Spikes Archived).** Eight falsifiable spikes have been run blind across frontier and compact models from two vendor families (`225` runs + `45` formal/mutant/exploit/systems ablations); Ring 0 is locked by verbatim telemetry across wire authoring, security, collections, messy-prompt specs, durable live disk migrations + real HTTP replay, 10-service scale, autonomous AI fuzzing, and real AI loose-spec Z3 compilation.
 
 **What does a programming language become when AI agents—not humans—are the primary authors, and the language itself acts as the security, verification, and deployment harness?**
 
