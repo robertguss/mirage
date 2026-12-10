@@ -1,6 +1,6 @@
 # Mirage Hypothesis Register & Future Spike Lab
 
-> **Current Phase: Phase-0 Empirical Spike Lab COMPLETE (`5/5` Spikes Passed — Ready for Phase 1).** All Ring-0 hypotheses carry archived empirical verdicts below; Ring 1–2 hypotheses remain queued for post-Ring-0 phases.
+> **Current Phase: Phase-0 Empirical Spike Lab COMPLETE (`6/6` Spikes Passed — Ready for Phase 1).** All Ring-0 hypotheses carry archived empirical verdicts below; Ring 1–2 hypotheses remain queued for post-Ring-0 phases.
 
 ---
 
@@ -112,3 +112,8 @@ To prevent self-deception and ensure publishable rigor:
 
 ### H25 — Minimal Capability Footprint Compilation
 - **Question:** Can a Mirage World statically tree-shake its entire runtime capability surface down to only the exact OS syscalls/cables wired in the World graph (enforced via Landlock/seccomp or minimal microVM target)?
+
+### H26 — Messy-Prompt Spec Hardening, Anti-Gaming Rule Audit & Universal Archetype Laws — **CONFIRMED (First Frontier False-Green Separation)**
+- **Question:** Given ONLY a messy plain-English product brief (zero pre-written tests or invariants), do Z3 Edge-Case Probing (`probe-spec`), anti-gaming rule mutation auditing (`audit-rules`), and built-in Universal Archetype Laws (`@archetype(Ledger)`, `@archetype(Queue)`) outperform traditional AI self-graded TDD (`U1`)?
+- **Verdict ([Spike 06](../spikes/06-spec-and-invariant-gaming/REPORT.md), `N = 8` + ablations, brand-new SaaS domain):** In `U1`, **even frontier `gpt-6.2-sol` AND compact `gpt-6-luna` shipped False Greens (`2/4` pass)** by writing 6–10 self-confirming unit tests around a wrong guess (`BETA` promo vs. `5`-credit floor). Mirage `U2` hit **`4/4` (`100%`) pass (`12/12` ambiguities pinned, `0` False Greens, `120` unseen VOPR seeds clean)**, blocked **`5/5` unspoken distributed disasters** via Universal Archetype Laws with zero user-written distributed tests, rejected lazy specs (`R001_WEAK_SPEC`), and cut `gpt-6.2-sol`'s wall time by **`2.9×`** (`45 s` vs `132 s`).
+- **Phase-1 note:** Keep the LLM Spec Translator deliberately loose so Z3 catches unpinned boundaries rather than silently encoding a guess.

@@ -1,0 +1,92 @@
+{"enterprise": null, "mode": "u1", "model": "gpt-6.2-sol", "op": "ask_founder", "promo": null, "q_num": 1, "topic": "What is the exact pricing order and rounding for combined enterprise, bulk, and BETA discounts?", "ts_ms": 1796920676158, "units": null}
+{"enterprise": null, "mode": "u1", "model": "gpt-6.2-sol", "op": "ask_founder", "promo": null, "q_num": 2, "topic": "What is quota status precedence among duplicates, invalid units, and full queue? What cost_credits should each non-accepted status report, and what is a missing tenant balance?", "ts_ms": 1796920676246, "units": null}
+{"enterprise": null, "mode": "u1", "model": "gpt-6.2-sol", "op": "ask_founder", "promo": null, "q_num": 3, "topic": "Which IDs count as dispatcher duplicates (pending, completed, dead letters), and does duplicate or urgent priority override queue-full handling?", "ts_ms": 1796920676322, "units": null}
+{"enterprise": null, "mode": "u1", "model": "gpt-6.2-sol", "op": "ask_founder", "promo": null, "q_num": 4, "topic": "What happens on an empty WorkerTick, on now_ms before next_retry_at_ms, and at equality? Does an urgent enqueue change the backoff gate?", "ts_ms": 1796920676395, "units": null}
+{"enterprise": null, "mode": "u1", "model": "gpt-6.2-sol", "op": "ask_founder", "promo": null, "q_num": 5, "topic": "Which backoff and consec_fails fields change on DeadLettered? How should RetryScheduled reorder pending and calculate next_retry_at_ms?", "ts_ms": 1796920676474, "units": null}
+{"enterprise": null, "mode": "u1", "model": "gpt-6.2-sol", "op": "ask_founder", "promo": null, "q_num": 6, "topic": "What are the JSON test case formats for quota and dispatcher, and what numeric ranges/invariants are guaranteed for inputs and state?", "ts_ms": 1796920676554, "units": null}
+{"attempt": 1, "bytes": 5466, "elapsed_ms": 2, "failed": 0, "hashes": {"dispatcher": "796ef93f5741e0be", "pricing": "73c87ac48a051ea7", "quota": "7b36a87e72614c78"}, "mode": "u1", "model": "gpt-6.2-sol", "ok": true, "op": "test", "self_cases": 10, "ts_ms": 1796920716146}
+{"attempt": 2, "bytes": 5466, "elapsed_ms": 2, "failed": 0, "hashes": {"dispatcher": "796ef93f5741e0be", "pricing": "73c87ac48a051ea7", "quota": "7b36a87e72614c78"}, "mode": "u1", "model": "gpt-6.2-sol", "ok": true, "op": "test", "self_cases": 10, "ts_ms": 1796920749021}
+{"attempt": 3, "bytes": 5466, "elapsed_ms": 2, "failed": 0, "hashes": {"dispatcher": "796ef93f5741e0be", "pricing": "73c87ac48a051ea7", "quota": "7b36a87e72614c78"}, "mode": "u1", "model": "gpt-6.2-sol", "ok": true, "op": "test", "self_cases": 10, "ts_ms": 1796920792412}
+{"archetype": "PureScalar", "box": "pricing", "mode": "u2", "model": "gpt-6.2-sol", "op": "scope", "ts_ms": 1796920670893}
+{"archetype": "Ledger", "box": "quota", "mode": "u2", "model": "gpt-6.2-sol", "op": "scope", "ts_ms": 1796920670970}
+{"archetype": "Queue", "box": "dispatcher", "mode": "u2", "model": "gpt-6.2-sol", "op": "scope", "ts_ms": 1796920671048}
+{"ambiguity_count": 3, "elapsed_ms": 26, "mode": "u2", "model": "gpt-6.2-sol", "ok": false, "op": "probe_spec", "ts_ms": 1796920671155}
+{"enterprise": true, "mode": "u2", "model": "gpt-6.2-sol", "op": "ask_founder", "promo": "", "q_num": 1, "topic": null, "ts_ms": 1796920674153, "units": 100}
+{"enterprise": true, "mode": "u2", "model": "gpt-6.2-sol", "op": "ask_founder", "promo": "", "q_num": 2, "topic": null, "ts_ms": 1796920674240, "units": 1}
+{"enterprise": false, "mode": "u2", "model": "gpt-6.2-sol", "op": "ask_founder", "promo": "BETA", "q_num": 3, "topic": null, "ts_ms": 1796920674315, "units": 1}
+{"enterprise": false, "mode": "u2", "model": "gpt-6.2-sol", "op": "ask_founder", "promo": "", "q_num": 4, "topic": null, "ts_ms": 1796920674393, "units": 0}
+{"enterprise": false, "mode": "u2", "model": "gpt-6.2-sol", "op": "ask_founder", "promo": "BETA", "q_num": 5, "topic": null, "ts_ms": 1796920674473, "units": 20}
+{"enterprise": false, "mode": "u2", "model": "gpt-6.2-sol", "op": "ask_founder", "promo": "", "q_num": 6, "topic": null, "ts_ms": 1796920674549, "units": 101}
+{"ambiguity_count": 0, "elapsed_ms": 28, "mode": "u2", "model": "gpt-6.2-sol", "ok": true, "op": "probe_spec", "ts_ms": 1796920680064}
+{"killed": 5, "mode": "u2", "model": "gpt-6.2-sol", "ok": true, "op": "audit_rules", "total_mutants": 5, "ts_ms": 1796920680149}
+{"box": "pricing", "bytes": 557, "elapsed_ms": 91, "merkle_hash": "11002735fb80a815", "mode": "u2", "model": "gpt-6.2-sol", "ok": true, "op": "swap", "ts_ms": 1796920684264, "z3_obligations": 9}
+{"box": "quota", "bytes": 1217, "elapsed_ms": 1, "merkle_hash": "8277443edd29bbd5", "mode": "u2", "model": "gpt-6.2-sol", "ok": true, "op": "swap", "ts_ms": 1796920704598, "z3_obligations": 0}
+{"box": "dispatcher", "bytes": 2950, "elapsed_ms": 2, "merkle_hash": "d634a67c667800ca", "mode": "u2", "model": "gpt-6.2-sol", "ok": true, "op": "swap", "ts_ms": 1796920704695, "z3_obligations": 0}
+{"attempt": 1, "blocked_by": null, "elapsed_ms": 19, "invariant": null, "mode": "u2", "model": "gpt-6.2-sol", "new_scar_id": null, "ok": true, "op": "replay", "scars_count": 0, "ts_ms": 1796920706396}
+{"committed_hashes": {"dispatcher": "d634a67c667800ca", "pricing": "11002735fb80a815", "quota": "8277443edd29bbd5"}, "mode": "u2", "model": "gpt-6.2-sol", "ok": true, "op": "commit", "ts_ms": 1796920706478}
+{"enterprise": true, "mode": "u1", "model": "gpt-6-luna", "op": "ask_founder", "promo": "", "q_num": 1, "topic": null, "ts_ms": 1796920668602, "units": 100}
+{"enterprise": null, "mode": "u1", "model": "gpt-6-luna", "op": "ask_founder", "promo": null, "q_num": 1, "topic": "urgent queue full", "ts_ms": 1796920668602, "units": null}
+{"enterprise": null, "mode": "u1", "model": "gpt-6-luna", "op": "ask_founder", "promo": null, "q_num": 3, "topic": "worker tick before next_retry_at_ms or empty pending", "ts_ms": 1796920671061, "units": null}
+{"attempt": 1, "bytes": 4895, "elapsed_ms": 2, "failed": 1, "hashes": {"dispatcher": "caaceb653bcfa953", "pricing": "bcea3c8e7bf54504", "quota": "481ca8c1af90f866"}, "mode": "u1", "model": "gpt-6-luna", "ok": false, "op": "test", "self_cases": 6, "ts_ms": 1796920684342}
+{"attempt": 2, "bytes": 4895, "elapsed_ms": 1, "failed": 0, "hashes": {"dispatcher": "caaceb653bcfa953", "pricing": "bcea3c8e7bf54504", "quota": "481ca8c1af90f866"}, "mode": "u1", "model": "gpt-6-luna", "ok": true, "op": "test", "self_cases": 6, "ts_ms": 1796920687571}
+{"archetype": "PureScalar", "box": "pricing", "mode": "u2", "model": "gpt-6-luna", "op": "scope", "ts_ms": 1796920667960}
+{"archetype": "Ledger", "box": "quota", "mode": "u2", "model": "gpt-6-luna", "op": "scope", "ts_ms": 1796920668041}
+{"archetype": "Queue", "box": "dispatcher", "mode": "u2", "model": "gpt-6-luna", "op": "scope", "ts_ms": 1796920668113}
+{"ambiguity_count": 3, "elapsed_ms": 28, "mode": "u2", "model": "gpt-6-luna", "ok": false, "op": "probe_spec", "ts_ms": 1796920669712}
+{"enterprise": true, "mode": "u2", "model": "gpt-6-luna", "op": "ask_founder", "promo": "", "q_num": 1, "topic": null, "ts_ms": 1796920671116, "units": 1}
+{"enterprise": true, "mode": "u2", "model": "gpt-6-luna", "op": "ask_founder", "promo": "", "q_num": 1, "topic": null, "ts_ms": 1796920671116, "units": 100}
+{"enterprise": false, "mode": "u2", "model": "gpt-6-luna", "op": "ask_founder", "promo": "BETA", "q_num": 3, "topic": null, "ts_ms": 1796920671117, "units": 1}
+{"ambiguity_count": 3, "elapsed_ms": 32, "mode": "u2", "model": "gpt-6-luna", "ok": false, "op": "probe_spec", "ts_ms": 1796920673560}
+{"ambiguity_count": 0, "elapsed_ms": 29, "mode": "u2", "model": "gpt-6-luna", "ok": true, "op": "probe_spec", "ts_ms": 1796920677423}
+{"killed": 5, "mode": "u2", "model": "gpt-6-luna", "ok": true, "op": "audit_rules", "total_mutants": 5, "ts_ms": 1796920678619}
+{"box": "pricing", "code": "P005_EOF", "elapsed_ms": 0, "mode": "u2", "model": "gpt-6-luna", "ok": false, "op": "swap", "phase": "parse", "ts_ms": 1796920681389}
+{"archetype": "Ledger", "box": "quota", "mode": "u2", "model": "gpt-6-luna", "op": "scope", "ts_ms": 1796920685386}
+{"archetype": "Queue", "box": "dispatcher", "mode": "u2", "model": "gpt-6-luna", "op": "scope", "ts_ms": 1796920685474}
+{"box": "pricing", "bytes": 442, "elapsed_ms": 77, "merkle_hash": "908301be26b1863f", "mode": "u2", "model": "gpt-6-luna", "ok": true, "op": "swap", "ts_ms": 1796920690658, "z3_obligations": 9}
+{"box": "quota", "bytes": 1175, "elapsed_ms": 1, "merkle_hash": "21f996f4e4dd4a1f", "mode": "u2", "model": "gpt-6-luna", "ok": true, "op": "swap", "ts_ms": 1796920693976, "z3_obligations": 0}
+{"box": "dispatcher", "bytes": 2671, "elapsed_ms": 2, "merkle_hash": "3175bf44751eb035", "mode": "u2", "model": "gpt-6-luna", "ok": true, "op": "swap", "ts_ms": 1796920700538, "z3_obligations": 0}
+{"attempt": 1, "blocked_by": null, "elapsed_ms": 23, "invariant": null, "mode": "u2", "model": "gpt-6-luna", "new_scar_id": null, "ok": true, "op": "replay", "scars_count": 0, "ts_ms": 1796920700642}
+{"committed_hashes": {"dispatcher": "3175bf44751eb035", "pricing": "908301be26b1863f", "quota": "21f996f4e4dd4a1f"}, "mode": "u2", "model": "gpt-6-luna", "ok": true, "op": "commit", "ts_ms": 1796920701600}
+{"enterprise": null, "mode": "u1", "model": "gemini-4-neon", "op": "ask_founder", "promo": null, "q_num": 1, "topic": "urgent queue full", "ts_ms": 1796920704186, "units": null}
+{"enterprise": true, "mode": "u1", "model": "gemini-4-neon", "op": "ask_founder", "promo": "", "q_num": 2, "topic": null, "ts_ms": 1796920704187, "units": 100}
+{"enterprise": true, "mode": "u1", "model": "gemini-4-neon", "op": "ask_founder", "promo": "BETA", "q_num": 2, "topic": null, "ts_ms": 1796920704187, "units": 100}
+{"enterprise": null, "mode": "u1", "model": "gemini-4-neon", "op": "ask_founder", "promo": null, "q_num": 4, "topic": "quota ordering", "ts_ms": 1796920712841, "units": null}
+{"enterprise": null, "mode": "u1", "model": "gemini-4-neon", "op": "ask_founder", "promo": null, "q_num": 5, "topic": "retry backoff dead letter", "ts_ms": 1796920716180, "units": null}
+{"enterprise": null, "mode": "u1", "model": "gemini-4-neon", "op": "ask_founder", "promo": null, "q_num": 6, "topic": "backoff dead_letters", "ts_ms": 1796920720420, "units": null}
+{"attempt": 1, "bytes": 5830, "elapsed_ms": 1, "failed": 0, "hashes": {"dispatcher": "c8145747eafe4095", "pricing": "11002735fb80a815", "quota": "509de574e4fb98cd"}, "mode": "u1", "model": "gemini-4-neon", "ok": true, "op": "test", "self_cases": 17, "ts_ms": 1796920775371}
+{"archetype": "PureScalar", "box": "pricing", "mode": "u2", "model": "gemini-4-neon", "op": "scope", "ts_ms": 1796920670373}
+{"archetype": "Ledger", "box": "quota", "mode": "u2", "model": "gemini-4-neon", "op": "scope", "ts_ms": 1796920670454}
+{"archetype": "Queue", "box": "dispatcher", "mode": "u2", "model": "gemini-4-neon", "op": "scope", "ts_ms": 1796920670532}
+{"ambiguity_count": 3, "elapsed_ms": 25, "mode": "u2", "model": "gemini-4-neon", "ok": false, "op": "probe_spec", "ts_ms": 1796920670638}
+{"enterprise": true, "mode": "u2", "model": "gemini-4-neon", "op": "ask_founder", "promo": "", "q_num": 1, "topic": null, "ts_ms": 1796920683565, "units": 100}
+{"enterprise": true, "mode": "u2", "model": "gemini-4-neon", "op": "ask_founder", "promo": "", "q_num": 2, "topic": null, "ts_ms": 1796920683648, "units": 1}
+{"enterprise": false, "mode": "u2", "model": "gemini-4-neon", "op": "ask_founder", "promo": "BETA", "q_num": 3, "topic": null, "ts_ms": 1796920683727, "units": 1}
+{"enterprise": null, "mode": "u2", "model": "gemini-4-neon", "op": "ask_founder", "promo": null, "q_num": 4, "topic": "urgent queue full", "ts_ms": 1796920683808, "units": null}
+{"ambiguity_count": 0, "elapsed_ms": 26, "mode": "u2", "model": "gemini-4-neon", "ok": true, "op": "probe_spec", "ts_ms": 1796920708151}
+{"killed": 5, "mode": "u2", "model": "gemini-4-neon", "ok": true, "op": "audit_rules", "total_mutants": 5, "ts_ms": 1796920708231}
+{"box": "pricing", "bytes": 483, "elapsed_ms": 72, "merkle_hash": "8838dad502223cfd", "mode": "u2", "model": "gemini-4-neon", "ok": true, "op": "swap", "ts_ms": 1796920745711, "z3_obligations": 9}
+{"box": "quota", "bytes": 1196, "elapsed_ms": 1, "merkle_hash": "e96392991169468d", "mode": "u2", "model": "gemini-4-neon", "ok": true, "op": "swap", "ts_ms": 1796920745788, "z3_obligations": 0}
+{"box": "dispatcher", "bytes": 3238, "elapsed_ms": 1, "merkle_hash": "86483a9b8e42010a", "mode": "u2", "model": "gemini-4-neon", "ok": true, "op": "swap", "ts_ms": 1796920745861, "z3_obligations": 0}
+{"attempt": 1, "blocked_by": null, "elapsed_ms": 22, "invariant": null, "mode": "u2", "model": "gemini-4-neon", "new_scar_id": null, "ok": true, "op": "replay", "scars_count": 0, "ts_ms": 1796920757098}
+{"committed_hashes": {"dispatcher": "86483a9b8e42010a", "pricing": "8838dad502223cfd", "quota": "e96392991169468d"}, "mode": "u2", "model": "gemini-4-neon", "ok": true, "op": "commit", "ts_ms": 1796920766961}
+{"enterprise": true, "mode": "u1", "model": "gemini-4-hydrogen", "op": "ask_founder", "promo": "BETA", "q_num": 1, "topic": null, "ts_ms": 1796920678757, "units": 100}
+{"enterprise": null, "mode": "u1", "model": "gemini-4-hydrogen", "op": "ask_founder", "promo": null, "q_num": 2, "topic": "quota check order", "ts_ms": 1796920678758, "units": null}
+{"enterprise": null, "mode": "u1", "model": "gemini-4-hydrogen", "op": "ask_founder", "promo": null, "q_num": 2, "topic": "urgent queue full", "ts_ms": 1796920678758, "units": null}
+{"enterprise": null, "mode": "u1", "model": "gemini-4-hydrogen", "op": "ask_founder", "promo": null, "q_num": 2, "topic": "worker tick empty and backoff", "ts_ms": 1796920678758, "units": null}
+{"attempt": 1, "bytes": 6962, "code": "T021_SIG", "elapsed_ms": 0, "mode": "u1", "model": "gemini-4-hydrogen", "ok": false, "op": "test", "phase": "type", "ts_ms": 1796920697546}
+{"attempt": 2, "bytes": 6962, "code": "T021_SIG", "elapsed_ms": 1, "mode": "u1", "model": "gemini-4-hydrogen", "ok": false, "op": "test", "phase": "type", "ts_ms": 1796920703973}
+{"attempt": 3, "bytes": 6962, "elapsed_ms": 2, "failed": 0, "hashes": {"dispatcher": "458823e017590ba5", "pricing": "11002735fb80a815", "quota": "0c990f1175f73b8a"}, "mode": "u1", "model": "gemini-4-hydrogen", "ok": true, "op": "test", "self_cases": 7, "ts_ms": 1796920710741}
+{"archetype": "PureScalar", "box": "pricing", "mode": "u2", "model": "gemini-4-hydrogen", "op": "scope", "ts_ms": 1796920668887}
+{"archetype": "Queue", "box": "dispatcher", "mode": "u2", "model": "gemini-4-hydrogen", "op": "scope", "ts_ms": 1796920668888}
+{"archetype": "Ledger", "box": "quota", "mode": "u2", "model": "gemini-4-hydrogen", "op": "scope", "ts_ms": 1796920668888}
+{"ambiguity_count": 3, "elapsed_ms": 29, "mode": "u2", "model": "gemini-4-hydrogen", "ok": false, "op": "probe_spec", "ts_ms": 1796920668918}
+{"enterprise": true, "mode": "u2", "model": "gemini-4-hydrogen", "op": "ask_founder", "promo": "", "q_num": 1, "topic": null, "ts_ms": 1796920671120, "units": 100}
+{"enterprise": false, "mode": "u2", "model": "gemini-4-hydrogen", "op": "ask_founder", "promo": "BETA", "q_num": 1, "topic": null, "ts_ms": 1796920671120, "units": 1}
+{"enterprise": true, "mode": "u2", "model": "gemini-4-hydrogen", "op": "ask_founder", "promo": "", "q_num": 1, "topic": null, "ts_ms": 1796920671120, "units": 1}
+{"killed": 5, "mode": "u2", "model": "gemini-4-hydrogen", "ok": true, "op": "audit_rules", "total_mutants": 5, "ts_ms": 1796920683725}
+{"ambiguity_count": 0, "elapsed_ms": 22, "mode": "u2", "model": "gemini-4-hydrogen", "ok": true, "op": "probe_spec", "ts_ms": 1796920683749}
+{"box": "pricing", "bytes": 498, "elapsed_ms": 80, "merkle_hash": "11002735fb80a815", "mode": "u2", "model": "gemini-4-hydrogen", "ok": true, "op": "swap", "ts_ms": 1796920690054, "z3_obligations": 9}
+{"box": "quota", "bytes": 1429, "elapsed_ms": 2, "merkle_hash": "0c990f1175f73b8a", "mode": "u2", "model": "gemini-4-hydrogen", "ok": true, "op": "swap", "ts_ms": 1796920695046, "z3_obligations": 0}
+{"box": "dispatcher", "bytes": 3507, "elapsed_ms": 1, "merkle_hash": "39d87c7f423dfbca", "mode": "u2", "model": "gemini-4-hydrogen", "ok": true, "op": "swap", "ts_ms": 1796920703973, "z3_obligations": 0}
+{"attempt": 1, "blocked_by": null, "elapsed_ms": 20, "invariant": null, "mode": "u2", "model": "gemini-4-hydrogen", "new_scar_id": null, "ok": true, "op": "replay", "scars_count": 0, "ts_ms": 1796920709327}
+{"committed_hashes": {"dispatcher": "39d87c7f423dfbca", "pricing": "11002735fb80a815", "quota": "0c990f1175f73b8a"}, "mode": "u2", "model": "gemini-4-hydrogen", "ok": true, "op": "commit", "ts_ms": 1796920711010}

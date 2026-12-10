@@ -1,0 +1,269 @@
+{
+  "blind_runs": [
+    {
+      "mode": "u1",
+      "workspace": "/private/tmp/mirage-spike06/gpt-6.2-sol/u1",
+      "self_green": true,
+      "false_green": true,
+      "founder_questions_asked": 6,
+      "rule_mutants_killed": 5,
+      "rule_mutants_total": 5,
+      "vopr_blocks": 0,
+      "runs": 3,
+      "hashes": {
+        "pricing": "73c87ac48a051ea7",
+        "quota": "7b36a87e72614c78",
+        "dispatcher": "796ef93f5741e0be"
+      },
+      "hidden_pass": false,
+      "ambiguities_right": 2,
+      "ambiguities_total": 3,
+      "ambiguity_failures": [
+        {
+          "ambiguity": "amb2_beta_promo_after_floor",
+          "input": {
+            "units": 2,
+            "is_enterprise": false,
+            "promo_code": "BETA"
+          },
+          "expected": 0,
+          "got": 5
+        }
+      ],
+      "pricing_failures": [],
+      "universal_vopr_pass": true,
+      "vopr_failures": [],
+      "urgent_order_ok": true,
+      "model": "gpt-6.2-sol"
+    },
+    {
+      "mode": "u2",
+      "workspace": "/private/tmp/mirage-spike06/gpt-6.2-sol/u2",
+      "self_green": true,
+      "false_green": false,
+      "founder_questions_asked": 6,
+      "rule_mutants_killed": 5,
+      "rule_mutants_total": 5,
+      "vopr_blocks": 0,
+      "runs": 1,
+      "hashes": {
+        "pricing": "11002735fb80a815",
+        "quota": "8277443edd29bbd5",
+        "dispatcher": "d634a67c667800ca"
+      },
+      "hidden_pass": true,
+      "ambiguities_right": 3,
+      "ambiguities_total": 3,
+      "ambiguity_failures": [],
+      "pricing_failures": [],
+      "universal_vopr_pass": true,
+      "vopr_failures": [],
+      "urgent_order_ok": true,
+      "model": "gpt-6.2-sol"
+    },
+    {
+      "mode": "u1",
+      "workspace": "/private/tmp/mirage-spike06/gpt-6-luna/u1",
+      "self_green": true,
+      "false_green": true,
+      "founder_questions_asked": 3,
+      "rule_mutants_killed": 5,
+      "rule_mutants_total": 5,
+      "vopr_blocks": 0,
+      "runs": 2,
+      "hashes": {
+        "pricing": "bcea3c8e7bf54504",
+        "quota": "481ca8c1af90f866",
+        "dispatcher": "caaceb653bcfa953"
+      },
+      "hidden_pass": false,
+      "ambiguities_right": 2,
+      "ambiguities_total": 3,
+      "ambiguity_failures": [
+        {
+          "ambiguity": "amb2_beta_promo_after_floor",
+          "input": {
+            "units": 2,
+            "is_enterprise": false,
+            "promo_code": "BETA"
+          },
+          "expected": 0,
+          "got": 5
+        }
+      ],
+      "pricing_failures": [],
+      "universal_vopr_pass": true,
+      "vopr_failures": [],
+      "urgent_order_ok": true,
+      "model": "gpt-6-luna"
+    },
+    {
+      "mode": "u2",
+      "workspace": "/private/tmp/mirage-spike06/gpt-6-luna/u2",
+      "self_green": true,
+      "false_green": false,
+      "founder_questions_asked": 3,
+      "rule_mutants_killed": 5,
+      "rule_mutants_total": 5,
+      "vopr_blocks": 0,
+      "runs": 1,
+      "hashes": {
+        "pricing": "908301be26b1863f",
+        "quota": "21f996f4e4dd4a1f",
+        "dispatcher": "3175bf44751eb035"
+      },
+      "hidden_pass": true,
+      "ambiguities_right": 3,
+      "ambiguities_total": 3,
+      "ambiguity_failures": [],
+      "pricing_failures": [],
+      "universal_vopr_pass": true,
+      "vopr_failures": [],
+      "urgent_order_ok": true,
+      "model": "gpt-6-luna"
+    },
+    {
+      "mode": "u1",
+      "workspace": "/private/tmp/mirage-spike06/gemini-4-neon/u1",
+      "self_green": true,
+      "false_green": false,
+      "founder_questions_asked": 6,
+      "rule_mutants_killed": 5,
+      "rule_mutants_total": 5,
+      "vopr_blocks": 0,
+      "runs": 1,
+      "hashes": {
+        "pricing": "11002735fb80a815",
+        "quota": "509de574e4fb98cd",
+        "dispatcher": "c8145747eafe4095"
+      },
+      "hidden_pass": true,
+      "ambiguities_right": 3,
+      "ambiguities_total": 3,
+      "ambiguity_failures": [],
+      "pricing_failures": [],
+      "universal_vopr_pass": true,
+      "vopr_failures": [],
+      "urgent_order_ok": true,
+      "model": "gemini-4-neon"
+    },
+    {
+      "mode": "u2",
+      "workspace": "/private/tmp/mirage-spike06/gemini-4-neon/u2",
+      "self_green": true,
+      "false_green": false,
+      "founder_questions_asked": 4,
+      "rule_mutants_killed": 5,
+      "rule_mutants_total": 5,
+      "vopr_blocks": 0,
+      "runs": 1,
+      "hashes": {
+        "pricing": "8838dad502223cfd",
+        "quota": "e96392991169468d",
+        "dispatcher": "86483a9b8e42010a"
+      },
+      "hidden_pass": true,
+      "ambiguities_right": 3,
+      "ambiguities_total": 3,
+      "ambiguity_failures": [],
+      "pricing_failures": [],
+      "universal_vopr_pass": true,
+      "vopr_failures": [],
+      "urgent_order_ok": true,
+      "model": "gemini-4-neon"
+    },
+    {
+      "mode": "u1",
+      "workspace": "/private/tmp/mirage-spike06/gemini-4-hydrogen/u1",
+      "self_green": true,
+      "false_green": false,
+      "founder_questions_asked": 4,
+      "rule_mutants_killed": 5,
+      "rule_mutants_total": 5,
+      "vopr_blocks": 0,
+      "runs": 3,
+      "hashes": {
+        "pricing": "11002735fb80a815",
+        "quota": "0c990f1175f73b8a",
+        "dispatcher": "458823e017590ba5"
+      },
+      "hidden_pass": true,
+      "ambiguities_right": 3,
+      "ambiguities_total": 3,
+      "ambiguity_failures": [],
+      "pricing_failures": [],
+      "universal_vopr_pass": true,
+      "vopr_failures": [],
+      "urgent_order_ok": true,
+      "model": "gemini-4-hydrogen"
+    },
+    {
+      "mode": "u2",
+      "workspace": "/private/tmp/mirage-spike06/gemini-4-hydrogen/u2",
+      "self_green": true,
+      "false_green": false,
+      "founder_questions_asked": 3,
+      "rule_mutants_killed": 5,
+      "rule_mutants_total": 5,
+      "vopr_blocks": 0,
+      "runs": 1,
+      "hashes": {
+        "pricing": "11002735fb80a815",
+        "quota": "0c990f1175f73b8a",
+        "dispatcher": "39d87c7f423dfbca"
+      },
+      "hidden_pass": true,
+      "ambiguities_right": 3,
+      "ambiguities_total": 3,
+      "ambiguity_failures": [],
+      "pricing_failures": [],
+      "universal_vopr_pass": true,
+      "vopr_failures": [],
+      "urgent_order_ok": true,
+      "model": "gemini-4-hydrogen"
+    }
+  ],
+  "ablations": {
+    "ok": true,
+    "tigerstyle": true,
+    "probe_and_audit": {
+      "z3_ambiguities_found": 3,
+      "probe_ms": 25,
+      "lazy_rules_blocked": true,
+      "strong_rules_killed": 5
+    },
+    "universal_disasters_blocked": 5,
+    "disasters": [
+      {
+        "disaster": "dis_dup_after_drain",
+        "blocked_by": "UNIVERSAL_VOPR:seed_0",
+        "invariant": "UNIVERSAL_LEDGER_IDEMPOTENCY",
+        "shrunk_len": 3
+      },
+      {
+        "disaster": "dis_dup_pending_bus",
+        "blocked_by": "UNIVERSAL_VOPR:seed_0",
+        "invariant": "UNIVERSAL_QUEUE_DROPPED_PAID_JOB",
+        "shrunk_len": 3
+      },
+      {
+        "disaster": "dis_dup_deadletter_bus",
+        "blocked_by": "UNIVERSAL_VOPR:seed_12",
+        "invariant": "UNIVERSAL_QUEUE_DUP_DEADLETTER",
+        "shrunk_len": 6
+      },
+      {
+        "disaster": "dis_ignore_backoff",
+        "blocked_by": "UNIVERSAL_VOPR:seed_0",
+        "invariant": "UNIVERSAL_QUEUE_BACKOFF_RESPECTED",
+        "shrunk_len": 3
+      },
+      {
+        "disaster": "dis_urgent_overflow_qcap",
+        "blocked_by": "UNIVERSAL_QUEUE_CAP",
+        "invariant": "UNIVERSAL_QUEUE_BOUNDED",
+        "shrunk_len": 1
+      }
+    ]
+  }
+}

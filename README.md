@@ -1,6 +1,6 @@
 # Mirage
 
-> **Status: Phase-0 Empirical Spike Lab COMPLETE (`5/5` Spikes Passed — Ready for Phase 1).** All five falsifiable spikes have been run blind across frontier and compact models from two vendor families (`187` programs/evolutions + `25` formal/mutant/exploit/Z3 ablations); the Ring-0 kernel and 3-layer hybrid verification architecture are locked from hard telemetry.
+> **Status: Phase-0 Empirical Spike Lab COMPLETE (`6/6` Spikes Passed — Ready for Phase 1).** All six falsifiable spikes have been run blind across frontier and compact models from two vendor families (`195` runs / `307` bricks + `35` formal/mutant/exploit/Z3 ablations); the Ring-0 kernel, Universal Archetype Laws, and 3-layer hybrid verification architecture are locked from hard telemetry.
 
 **What does a programming language become when AI agents—not humans—are the primary authors, and the language itself acts as the security, verification, and deployment harness?**
 
