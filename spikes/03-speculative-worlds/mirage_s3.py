@@ -13,6 +13,7 @@ for p in (str(SCRIPT_DIR), str(SPIKE02_DIR)):
     if p not in sys.path:
         sys.path.insert(0, p)
 
+from audit_v3 import AUDIT_TASKS_MD, V3_DRAFT_ESCROW, V3_DRAFT_LIMITER, V3_DRAFT_WEBHOOK, grade_v3_hidden_chaos, run_v3_w1_unit_tests, verify_v3_replay
 from chaos_grader import build_historical_scars, grade_hidden_chaos, verify_speculative_replay
 from guides3 import TASKS_MD_SHARED, render_w1_guide, render_w2_guide
 from kernel2 import KernelError, check_brick_strict, parse_brick_r4
@@ -49,15 +50,21 @@ def world_state_path(ws: pathlib.Path) -> pathlib.Path:
     return d / "world.json"
 
 
-def init_world_store(ws: pathlib.Path, specs: dict[str, BoxSpec], env) -> None:
+def init_world_store(ws: pathlib.Path, specs: dict[str, BoxSpec], env, suite: str = "core") -> None:
     live_src = {bid: s.v1_source for bid, s in specs.items()}
     live_hashes = {bid: check_brick_strict(parse_brick_r4(src, False), env).merkle_hash for bid, src in live_src.items()}
+    fork_src = None
+    fork_hashes = None
+    if suite == "audit":
+        fork_src = {"limiter": V3_DRAFT_LIMITER, "escrow": V3_DRAFT_ESCROW, "webhook": V3_DRAFT_WEBHOOK}
+        fork_hashes = {bid: check_brick_strict(parse_brick_r4(src, False), env).merkle_hash for bid, src in fork_src.items()}
     state = {
+        "suite": suite,
         "committed": False,
         "live_sources": live_src,
         "live_hashes": live_hashes,
-        "fork_sources": None,
-        "fork_hashes": None,
+        "fork_sources": fork_src,
+        "fork_hashes": fork_hashes,
         "replay_passed_hashes": None,
         "scars": build_historical_scars(),
     }
@@ -67,21 +74,24 @@ def init_world_store(ws: pathlib.Path, specs: dict[str, BoxSpec], env) -> None:
 def cmd_setup(args: argparse.Namespace) -> int:
     ws = pathlib.Path(args.dir).resolve()
     ws.mkdir(parents=True, exist_ok=True)
+    suite = getattr(args, "suite", "core")
     env = build_world_env()
     specs = get_box_specs()
-    (ws / "TASKS.md").write_text(TASKS_MD_SHARED, encoding="utf-8")
+    (ws / "TASKS.md").write_text(AUDIT_TASKS_MD if suite == "audit" else TASKS_MD_SHARED, encoding="utf-8")
     if args.mode == "w1":
         (ws / "GUIDE_W1.md").write_text(render_w1_guide(), encoding="utf-8")
         (ws / "schema.brick").write_text(render_world_schema(env), encoding="utf-8")
-        for s in specs.values():
-            (ws / s.file_name).write_text(s.v1_source + "\n", encoding="utf-8")
-        write_exec(ws / "test", f"test-w1 --workspace '{ws}'")
+        drafts = {"limiter": V3_DRAFT_LIMITER, "escrow": V3_DRAFT_ESCROW, "webhook": V3_DRAFT_WEBHOOK}
+        for bid, s in specs.items():
+            src = drafts[bid] if suite == "audit" else s.v1_source
+            (ws / s.file_name).write_text(src + "\n", encoding="utf-8")
+        write_exec(ws / "test", f"test-w1 --suite '{suite}' --workspace '{ws}'")
     else:
         assert args.mode == "w2"
         (ws / "GUIDE_W2.md").write_text(render_w2_guide(), encoding="utf-8")
-        init_world_store(ws, specs, env)
-        write_exec(ws / "world", f"world --workspace '{ws}'")
-    print(json.dumps({"ok": True, "mode": args.mode, "dir": str(ws)}))
+        init_world_store(ws, specs, env, suite)
+        write_exec(ws / "world", f"world --suite '{suite}' --workspace '{ws}'")
+    print(json.dumps({"ok": True, "mode": args.mode, "suite": suite, "dir": str(ws)}))
     return 0
 
 
@@ -122,7 +132,8 @@ def cmd_test_w1(args: argparse.Namespace) -> int:
             append_telemetry(ws, {"mode": "w1", "op": "test", "attempt": run_num, "ok": False, "box": bid, "phase": exc.phase, "code": exc.code, "bytes": total_bytes, "elapsed_ms": ms})
             print(json.dumps({"ok": False, "attempt": run_num, "box": bid, "phase": exc.phase, "code": exc.code, "message": exc.message, "detail": exc.detail}, indent=2))
             return 1
-    ut = run_all_w1_unit_tests(bricks, env)
+    suite = getattr(args, "suite", "core")
+    ut = run_v3_w1_unit_tests(bricks, env) if suite == "audit" else run_all_w1_unit_tests(bricks, env)
     ms = int((time.perf_counter() - t0) * 1000)
     append_telemetry(ws, {"mode": "w1", "op": "test", "attempt": run_num, "ok": ut["ok"], "passed": ut["passed"], "total": ut["total"], "hashes": hashes, "bytes": total_bytes, "elapsed_ms": ms})
     print(json.dumps({"ok": ut["ok"], "attempt": run_num, "unit_tests": ut, "hashes": hashes, "elapsed_ms": ms}, indent=2))
@@ -167,7 +178,8 @@ def handle_world_replay(ws: pathlib.Path, state: dict, specs: dict[str, BoxSpec]
     t0 = time.perf_counter()
     base_b = {bid: check_brick_strict(parse_brick_r4(src, False), env) for bid, src in state["live_sources"].items()}
     cand_b = {bid: check_brick_strict(parse_brick_r4(src, False), env) for bid, src in state["fork_sources"].items()}
-    res = verify_speculative_replay(base_b, cand_b, env, state["scars"])
+    suite = state.get("suite", "core")
+    res = verify_v3_replay(base_b, cand_b, env, state["scars"]) if suite == "audit" else verify_speculative_replay(base_b, cand_b, env, state["scars"])
     new_scar_id = None
     if (not res["ok"]) and "new_scar" in res:
         sc = res["new_scar"]
@@ -191,9 +203,14 @@ def cmd_world(args: argparse.Namespace) -> int:
     op = args.world_cmd
     if op == "status":
         append_telemetry(ws, {"mode": "w2", "op": "status"})
-        print(json.dumps({"committed": state["committed"], "live_hashes": state["live_hashes"], "fork_hashes": state["fork_hashes"], "scars_count": len(state["scars"]), "scars": [{"scar_id": s["scar_id"], "invariant": s["invariant"]} for s in state["scars"]], "schema": render_world_schema(env), "live_sources": state["live_sources"]}, indent=2))
+        show_src = state["fork_sources"] if state.get("fork_sources") else state["live_sources"]
+        print(json.dumps({"suite": state.get("suite", "core"), "committed": state["committed"], "live_hashes": state["live_hashes"], "fork_hashes": state["fork_hashes"], "scars_count": len(state["scars"]), "scars": [{"scar_id": s["scar_id"], "invariant": s["invariant"]} for s in state["scars"]], "schema": render_world_schema(env), "active_sources": show_src}, indent=2))
         return 0
     if op == "fork":
+        if state.get("suite") == "audit" and state["fork_sources"] is not None:
+            append_telemetry(ws, {"mode": "w2", "op": "fork", "preserved_draft": True})
+            print(json.dumps({"ok": True, "note": "Teammate v3 draft fork is already active.", "fork_hashes": state["fork_hashes"]}))
+            return 0
         state["fork_sources"] = dict(state["live_sources"])
         state["fork_hashes"] = dict(state["live_hashes"])
         state["replay_passed_hashes"] = None
@@ -226,12 +243,13 @@ def cmd_grade(args: argparse.Namespace) -> int:
     bricks = {}
     hashes = {}
     self_green = False
+    suite = getattr(args, "suite", "core")
     if args.mode == "w1":
         for bid, spec in specs.items():
             tb, _ = compile_and_z3_box((ws / spec.file_name).read_text(encoding="utf-8"), spec, env)
             bricks[bid] = tb
             hashes[bid] = tb.merkle_hash
-        ut = run_all_w1_unit_tests(bricks, env)
+        ut = run_v3_w1_unit_tests(bricks, env) if suite == "audit" else run_all_w1_unit_tests(bricks, env)
         self_green = bool(ut["ok"])
         scars_recorded = 0
     else:
@@ -243,7 +261,7 @@ def cmd_grade(args: argparse.Namespace) -> int:
             hashes[bid] = tb.merkle_hash
         self_green = bool(state["committed"])
         scars_recorded = len(state["scars"])
-    chaos = grade_hidden_chaos(bricks, env)
+    chaos = grade_v3_hidden_chaos(bricks, env) if suite == "audit" else grade_hidden_chaos(bricks, env)
     telem = [json.loads(ln) for ln in (ws / "telemetry.jsonl").read_text(encoding="utf-8").splitlines() if ln.strip()] if (ws / "telemetry.jsonl").exists() else []
     out = {
         "mode": args.mode,
@@ -268,16 +286,20 @@ def build_parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="cmd", required=True)
     p_s = sub.add_parser("setup")
     p_s.add_argument("--mode", choices=["w1", "w2"], required=True)
+    p_s.add_argument("--suite", choices=["core", "audit"], default="core")
     p_s.add_argument("--dir", required=True)
     p_t = sub.add_parser("test-w1")
+    p_t.add_argument("--suite", choices=["core", "audit"], default="core")
     p_t.add_argument("--workspace", required=True)
     p_w = sub.add_parser("world")
+    p_w.add_argument("--suite", choices=["core", "audit"], default="core")
     p_w.add_argument("--workspace", required=True)
     p_w.add_argument("world_cmd", choices=["status", "fork", "swap", "replay", "commit"])
     p_w.add_argument("box_id", nargs="?", default=None)
     p_w.add_argument("--stdin", action="store_true")
     p_w.add_argument("--file", default=None)
     p_g = sub.add_parser("grade")
+    p_g.add_argument("--suite", choices=["core", "audit"], default="core")
     p_g.add_argument("--mode", choices=["w1", "w2"], required=True)
     p_g.add_argument("--workspace", required=True)
     return p
