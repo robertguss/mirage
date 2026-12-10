@@ -1,14 +1,15 @@
 # Mirage Hypothesis Register & Future Spike Lab
 
-> **Current Phase: Phase-0 Complete (`8/8` Spikes Archived) · Entering Phase-0.5 Organism & External Red-Team Lab (`H31`–`H34`).** All Ring-0 hypotheses carry archived empirical verdicts below; `H9` (Human Lenses) is deferred to Ring 1.
+> **Current Phase: Phase-0 Complete (`8/8` Spikes Archived) · Entering Phase-0.5 Organism & External Red-Team Lab (`H31`–`H34`).** All Ring-0 hypotheses carry archived empirical verdicts below; `H9` (Human Lenses) is deferred to Ring 1.  
+> **Vocabulary:** Active and Phase-0.5+ hypotheses use Mirage's canonical Organism terminology (**`Organism`**, **`Cell`**, **`Pure Fn`**, **`Channel`**, **`Membrane`**, **`Scar`**) defined in [`docs/glossary.md`](glossary.md); archived Phase-0 verdicts retain verbatim historical filenames and CLI tokens (`.brick`, `./world`, `Box`, `Cable`) matching `spikes/01..08`.
 
 ---
 
-## Falsifiable Central Thesis (Calibrated After Spikes 01–03)
+## Falsifiable Central Thesis (Calibrated After Phase-0 Spikes 01–08)
 
-> Combining a **familiar zero-sugar Rust-subset wire surface (`R4-E2`) over a Content-Addressed Canonical Merkle Graph + Compiler-Pushed Local Scope (`H20`) + Surgical Partial-Acceptance Repair (`H2`) + Static Capability/Taint/Budget Safety (`H17`/`H18`) + Millisecond Deterministic World-Replay Diffing with Auto-Shrunk Causal Scars (`H4`/`H12`)** yields higher verified system reliability, zero cross-service False Greens, and lower context/repair cost across both frontier and compact models—relative to plain-text files, isolated unit tests, and external agent harnesses.
+> Combining a **familiar zero-sugar Rust-subset wire surface (`R4-E2`) over a Content-Addressed Canonical Merkle Graph of Pure Fns + Compiler-Pushed Per-Cell Scope (`H20`) + Surgical Partial-Acceptance Repair (`H2`) + Static Membrane Safety (`Trusted`/`Untrusted`, `Pii`, Linear `Budget` — `H17`/`H18`) + Millisecond Deterministic Shadow-Clone Replay with Auto-Shrunk Causal Scars (`H4`/`H12`) + Continuous Independent External Red-Teaming (`H31`–`H33`)** yields higher verified system reliability, zero cross-Cell False Greens, and compounding regression immunity across both frontier and compact models—relative to plain-text files, isolated unit tests, and external agent harnesses.
 >
-> *(Updated from initial thesis: Spike 01 falsified alien post-human syntax in favor of pretraining-aligned `R4-E2`; Spike 02 narrowed typed holes from greenfield authoring to surgical repair/migration; Spikes 04–05 remain required to test genuinely unfamiliar security types, collections/loops, modular Z3, and randomized VOPR.)*
+> *(Updated from initial thesis: Spike 01 falsified alien post-human syntax in favor of pretraining-aligned `R4-E2`; Spike 02 narrowed typed holes from greenfield authoring to surgical repair/migration; Spikes 04–08 confirmed static security membranes, native collections, modular Z3, messy-brief Loose-Spec probing, live disk migration + HTTP Channel replay, and 10-Cell scale.)*
 
 ---
 
@@ -16,118 +17,119 @@
 
 ### H1 — Wire Representation Shootout (Untrained-Model Authoring Surface) — **FALSIFIED (Alien Syntax) / LOCKED `R4`**
 - **Verdict ([Spike 01](../spikes/01-wire-and-explicitness/REPORT.md), `N = 96`):** Alien/structured authoring formats lost decisively. `R4` (minimal zero-sugar Rust-subset text) swept `24/24` (`100%`) Attempt-1, `0` parse errors, `4.08×` smaller than JSON (`R3`). On compact `gpt-6-luna`, Attempt-1 collapsed from `6/6` (`R4`) → `4/6` (`R1` SSA) → `1/6` (`R2` S-expr) → `0/6` (`R3` JSON).
-- **Honest caveat:** `R4` succeeded largely by riding Rust expression pretraining priors on scalar tasks, not by overcoming an unfamiliar language. **Decision:** Use `R4` as the authoring wire projection; keep canonical typed IR in the Merkle store.
+- **Honest caveat:** `R4` succeeded largely by riding Rust expression pretraining priors on scalar tasks, not by overcoming an unfamiliar language. **Decision:** Use `R4` as the authoring wire projection for Pure Fns; keep canonical typed IR in the Merkle store.
 
 ### H2 — Authoring Loop & Verifier Feedback Granularity — **PARTIALLY CONFIRMED / REFRAMED**
 - **Verdict ([Spike 02](../spikes/02-magnetic-holes-and-ambiguity/REPORT.md), `N = 40`):**
   - *Greenfield (`Part A`, `N = 24`):* `F1` and `F3` tied at `12/12` (`100%`), and **0 models used top-down `?hole` decomposition** (`2.83` ops in `F3` vs. `1.00` in `F1`).
   - *Compound migration (`stress1`, `N = 8`):* `4/4` tie; `F3` cut authored bytes by **`51.7%`** via `--batch` hole fills + Z3 leaf shrinking, but needed `2` turns vs. `1` because committed `let` bindings lacked `reopen`/`replace`.
   - *Large greenfield (`stress2`, `N = 8`):* `F3` **lost `3/4` vs. `4/4`** when a `5s` Z3 nonlinear-inlining timeout wiped the AST to a root hole.
-- **Decision:** Keep whole-function `R4-E2` for greenfield writes; narrow typed holes to **surgical repair/migration** (`reopen`/`replace` + `--batch` fills; NEVER shrink solver `timeout`/`unknown`).
+- **Decision:** Keep whole-function `R4-E2` for greenfield Pure Fn writes; narrow typed holes to **surgical repair/migration** (`reopen`/`replace` + `--batch` fills; NEVER shrink solver `timeout`/`unknown`).
 
 ### H3 — Explicitness vs. Compiler Materialization (Testing Rack 2026) — **CONFIRMED (`E2` Wire → `E1` Store)**
 - **Verdict ([Spike 01](../spikes/01-wire-and-explicitness/REPORT.md), `N = 96`):** `0` type-annotation errors across all 96 tasks (`E1` `40/48` vs. `E2` `41/48` Attempt-1). On `R4`, `r4_e2` tied `r4_e1` at `12/12` (`100%`) while cutting bytes `26%` (`1,051 B` vs. `1,423 B`) and compiling to the exact same canonical typed hash.
 - **Decision:** Boundary types (`E2`) on the authoring wire; compiler materializes full explicit types (`E1`) into the canonical Merkle store.
 
 ### H4 — Living World Evolution vs. Traditional Unit Testing — **CONFIRMED (Spikes 03 & 05 — Randomized VOPR + Native Collections)**
-- **Verdict ([Spike 03](../spikes/03-speculative-worlds/REPORT.md) + [Spike 05](../spikes/05-collections-modular-vopr/REPORT.md), `N = 32` blind runs + `12` mutants):** Traditional unit tests produced `6/6` (Spike 03) and `6/6` (Spike 05) mutant False Greens and shipped live production bugs on `gpt-6-luna` in both spikes. Mirage's `fork → swap → replay → commit` with **80-seed automated randomized VOPR** over native `List`/`Map`/`Str` state (`14–15 ms`) blocked `12/12` mutants, caught live dead-letter dedup bugs missed by *both* compact models (`VOPR:seed_5`), achieved **`0/16` False Greens**, and sped up frontier PR audits **`1.64×–2.26×`** (`49 s` vs `111 s` on `gpt-6.2-sol`; `75 s` vs `123 s` on `gemini-4-neon`).
+- **Verdict ([Spike 03](../spikes/03-speculative-worlds/REPORT.md) + [Spike 05](../spikes/05-collections-modular-vopr/REPORT.md), `N = 32` blind runs + `12` mutants):** Traditional unit tests produced `6/6` (Spike 03) and `6/6` (Spike 05) mutant False Greens and shipped live production bugs on `gpt-6-luna` in both spikes. Mirage's `clone → swap → replay → commit` with **80-seed automated randomized VOPR** over native `List`/`Map`/`Str` Cell state (`14–15 ms`) blocked `12/12` mutants, caught live dead-letter dedup bugs missed by *both* compact models (`VOPR:seed_5`), achieved **`0/16` False Greens**, and sped up frontier PR audits **`1.64×–2.26×`** (`49 s` vs `111 s` on `gpt-6.2-sol`; `75 s` vs `123 s` on `gemini-4-neon`).
 
-### H5 — Proof-Carrying Optimization & E-Class Superposition Bricks (Option 2 Bridge)
-- **Question:** Can an untrained agent replace a simple reference Pure Brick with a faster implementation—or propose an e-graph rewrite rule (Cornell *Cedar* style)—while Z3 automatically proves behavioral equivalence (`∀ x, fast(x) == slow(x)`) so the runtime can auto-dispatch across an E-Class without touching contracts or callers?
+### H5 — Proof-Carrying Optimization & E-Class Superposition Pure Fns
+- **Question:** Can an untrained agent replace a simple reference **Pure Fn** with a faster implementation—or propose an e-graph rewrite rule (Cornell *Cedar* style)—while Z3 + bounded replay proves behavioral equivalence (`∀ x, fast(x) == slow(x)`) so the Organism runtime can auto-dispatch across an E-Class without touching contracts or callers? *(Tested directly in Phase-0.5 Spike 12 alongside `H34`.)*
 - **Variants:**
-  - `O1`: Reference Pure Brick vs. agent-proposed fast Pure Brick verified equivalent by Z3 + runtime auto-dispatch micro-benchmark.
+  - `O1`: Reference Pure Fn vs. agent-proposed fast Pure Fn verified equivalent by Z3 + runtime auto-dispatch benchmark.
 
 ### H6 — Live Crystallizing Holes (Probabilistic → Deterministic Solidification)
-- **Question:** Can a running World safely ship with sealed-contract open typed holes (`?edge`) and automatically crystallize deterministic, Z3-proved Pure Bricks on demand when novel inputs arrive—converting expensive `Probabilistic/LLM` paths into `$0` deterministic execution without ever risking capability escalation?
+- **Question:** Can a running **Organism** safely ship with sealed-contract **Liquid Cells / Holes** (`?edge`) and automatically crystallize deterministic, Z3-proved **Pure Fns** on demand as traffic stabilizes—converting expensive `Probabilistic/LLM` paths into `$0` deterministic execution without ever risking capability escalation? *(Tested directly in Phase-0.5 Spike 10 alongside `H32`.)*
 
 ### H7 — Multiplayer Swarm Holes & Multi-Model Proof Auctions
-- **Question:** Does decomposing a multi-brick specification into sealed independent typed holes allow `N` concurrent heterogeneous models to build and verify a system in parallel with zero merge conflicts—and does racing 2–3 models on hard holes (letting Z3 + fuel meter select the winner) strictly beat single-model iteration?
+- **Question:** Does decomposing a multi-Cell / multi-Fn specification into sealed independent typed interfaces allow `N` concurrent heterogeneous models to build and verify an Organism in parallel with zero merge conflicts—and does racing `3+` vendor models inside an E-Class (letting equivalence proofs + IR `fuel_used` select the winner) strictly beat single-model iteration? *(Tested in Phase-0.5 Spike 12 alongside `H34`.)*
 
 ### H8 — 5-Axis Semantic Type Burden vs. Safety Yield
-- **Question:** When an untrained model authors code inside a 5-axis semantic type lattice (Shape/Refinement + Privacy Taint + Epistemic `Deterministic`/`Probabilistic` Grade + Fuel Bound + Capability Blast Radius), how much can the compiler infer/propagate automatically versus require explicitly—and does the epistemic boundary catch real LLM-to-deterministic firewall bugs?
+- **Question:** When an untrained model authors Pure Fns inside a 5-axis semantic type lattice (Shape/Refinement + Privacy Taint + Epistemic `Deterministic`/`Probabilistic` Grade + Fuel Bound + Channel Capability Blast Radius), how much can the compiler infer/propagate automatically versus require explicitly—and does the epistemic boundary catch real LLM-to-deterministic firewall bugs?
 
 ### H9 — Deterministic Mirage Lenses vs. Raw Code Review for Human Auditing — **DEFERRED TO RING 1 (Minimize Human Review Loop)**
-- **Status:** Intentionally deferred past Phase 0. Humans are slow and miss CVEs at AI authoring speeds; Mirage prioritizes autonomous machine-verifying-machine guarantees first, revisiting human lenses later strictly for sensitive / mission-critical approval gates.
+- **Status:** Intentionally deferred past Phase 0 / 0.5. Humans are slow and miss CVEs at AI authoring speeds; Mirage prioritizes autonomous machine-verifying-machine guarantees first, revisiting human lenses later strictly for sensitive / mission-critical approval gates.
 
 ---
 
-## Planned Experimental Protocol (When We Shift Into Spike Mode)
+## Experimental Protocol Laws
 
-To prevent self-deception and ensure publishable rigor:
-1. **Dual-tier blind model testing:** Every spike runs cold on **at least one frontier model and one compact/fast model** (because *CODESTRUCT* ACL 2026 showed small models expose design friction that frontier models brute-force past).
-2. **Three fixed, diverse workloads across spikes:**
-   - *Workload 1 (Compute/Bounds):* Binary frame parser or saturating ring-buffer step.
-   - *Workload 2 (Stateful Invariants):* Financial/escrow ledger with balance conservation and fee rules.
-   - *Workload 3 (Live Evolution):* Multi-box pipeline (`RateLimiter → Ledger → WebhookOut`) with an injected edge-case bug plus a live behavior change.
-3. **Append-only JSONL telemetry:** Every single tool call, compile attempt, error code, token count, Z3 verdict, and hidden-test result logged verbatim without cherry-picking.
+To prevent self-deception and ensure publishable rigor across Phase 0 and Phase 0.5:
+1. **Dual-tier blind model testing + independent external red-teaming:** Every spike runs cold on **at least one frontier model and one compact/fast model**, and Phase-0.5 adversarial spikes enforce **strict builder vs. open-weight attacker separation** (`MIRAGE_ATTACKER_MODEL` + `Strix` / `Shannon` / `Promptfoo`) alongside **`A0` (`Idiomatic Rust + proptest`, `k = 5`)** controls.
+2. **Diverse workloads spanning financial and non-financial domains:**
+   - *Compute/Bounds:* Binary frame parser + keyed MAC or saturating token bucket.
+   - *Stateful Conservation:* Multi-currency escrow ledger & bounded retry queue.
+   - *Non-Financial Authorization & Agents (Phase 0.5):* Multi-tenant RBAC / capability graph, autonomous tool-routing gateway, and Liquid-to-Solid policy triage.
+3. **Append-only JSONL telemetry:** Every single tool call, compile attempt, error code, token count, Z3 verdict, shrunk Scar, and red-team PoC logged verbatim without cherry-picking.
 4. **Strict anti-premature-lock rule:** No hypothesis becomes a locked Mirage Pillar until its spike produces hard comparative numbers.
 
+---
 
-### H10 — Bidirectional / Invertible Pure Bricks
-- **Question:** For what subset of the Pure Kernel can Z3/inversion cleanly synthesize or verify inverse transforms (`serialize` from `parse`, rollback from migration, input-finding from output predicates) fast enough to be a first-class authoring primitive?
+### H10 — Bidirectional / Invertible Pure Fns
+- **Question:** For what subset of the Pure Kernel can Z3/inversion cleanly synthesize or verify inverse Pure Fn transforms (`serialize` from `parse`, rollback from migration, input-finding from output predicates) fast enough to be a first-class authoring primitive?
 
-### H11 — Proof-Carrying Wire Boundaries
-- **Question:** What is the verification latency and byte overhead of exchanging `(payload, #type_hash, #proof_cert)` between two isolated Mirage Worlds vs. redundant schema re-validation—and does it eliminate whole classes of boundary-parsing bugs?
+### H11 — Proof-Carrying Cross-Organism Wire Boundaries
+- **Question:** What is the verification latency and byte overhead of exchanging `(payload, #type_hash, #proof_cert)` over external **Channels** between two isolated Mirage **Organisms** vs. redundant schema re-validation—and does it eliminate whole classes of boundary-parsing bugs?
 
 ### H12 — Counterexample Scars & Dead-End Graveyards — **CONFIRMED (Spikes 03 & 05 — Live Multi-Generation Proof)**
-- **Verdict ([Spike 03](../spikes/03-speculative-worlds/REPORT.md) + [Spike 05](../spikes/05-collections-modular-vopr/REPORT.md)):** Newly caught VOPR/chaos bugs auto-shrink to **2–4 deterministic events** (`2.5` avg) with per-tick causal cable traces. In Spike 05's multi-generation `v2 → v3` audit, pre-existing v2 Scars fired live on **`4/4` models (`5` `SCAR` blocks in `0 ms`)**, blocking `gpt-6-luna` from re-introducing a v2 `INV_NO_DOUBLE_DEBIT` outage that slipped past `V1`'s `16/16` unit tests (`FALSE GREEN`). Unifying per-tick causal traces across *all* replay failures lifted compact-model repair to `100%` (`4/4` models committed cleanly).
+- **Verdict ([Spike 03](../spikes/03-speculative-worlds/REPORT.md) + [Spike 05](../spikes/05-collections-modular-vopr/REPORT.md)):** Newly caught VOPR/chaos bugs auto-shrink to **2–4 deterministic events** (`2.5` avg) with per-tick causal Cell/Channel traces. In Spike 05's multi-generation `v2 → v3` audit, pre-existing v2 Scars fired live on **`4/4` models (`5` `SCAR` blocks in `0 ms`)**, blocking `gpt-6-luna` from re-introducing a v2 `INV_NO_DOUBLE_DEBIT` outage that slipped past `V1`'s `16/16` unit tests (`FALSE GREEN`). Unifying per-tick causal traces across *all* replay failures lifted compact-model repair to `100%` (`4/4` models committed cleanly).
 
-### H13 — Resumable Merkle Continuations Across World Upgrades
-- **Question:** Can a suspended algebraic-effect continuation frozen as a Merkle hash safely migrate and resume after the owning Box's Pure Brick hash is upgraded via `commit_world` (verified by a typed continuation migration contract)?
+### H13 — Resumable Merkle Continuations Across Organism Upgrades
+- **Question:** Can a suspended algebraic-effect continuation frozen as a Merkle hash safely migrate and resume after the owning **Cell**'s entry **Pure Fn** hash is upgraded (verified by a typed continuation migration contract)?
 
 ### H14 — Agent-Extensible Compiler Passes Under a Tiny Verified Checker
 - **Question:** Given a tiny Lean-verified Kernel Checker, can an AI agent invent a domain-specific shorthand or custom optimization pass whose lowered Pure Kernel output passes automated equivalence verification (`∀ x, pass(p)(x) == p(x)`) without ever expanding the Trusted Computing Base?
 
 ### H15 — Active Ambiguity Interrogation (Z3 Edge-Case Interviewer) — **CONFIRMED WITH SPEC=IMPL CAVEAT / REFRAMED**
 - **Verdict ([Spike 02](../spikes/02-magnetic-holes-and-ambiguity/REPORT.md), `5` formal cases + `3` causal retests):** Caught `5/5` underspecified specs as `AMBIGUOUS (sat)` in `22–39 ms`, proved `5/5` pinned specs `UNAMBIGUOUS (unsat)` (+ realizability `sat`) in `21–41 ms`, and eliminated `3/3` (`100% → 0%`) silent Z3-passing hidden-test bugs on `gpt-6-luna`.
-- **Critical caveat:** Achieving full `unsat` unambiguity required encoding the entire branching implementation in SMT (`ambiguity.py:95-107`). **Decision:** Keep `H15` as an **optional interactive edge-case interviewer** during spec authoring, not a mandatory `unsat` compiler gate per brick.
+- **Critical caveat:** Achieving full `unsat` unambiguity required encoding the entire branching implementation in SMT (`ambiguity.py:95-107`). **Decision:** Keep `H15` as an **optional interactive edge-case interviewer** during spec authoring, not a mandatory `unsat` compiler gate per Pure Fn.
 
 ### H16 — Single-Graph Choreography & CALM Monotonicity
-- **Question:** Can an untrained model author a single location-tagged World choreography (`@client` / `@server` / `@worker`) with fewer protocol-mismatch and race bugs than authoring separate client and server programs—and what fraction of real application Boxes can Z3 automatically classify as coordination-free monotonic?
+- **Question:** Can an untrained model author a single location-tagged **Organism** choreography (`@client` / `@server` / `@worker` **Cells**) with fewer protocol-mismatch and race bugs than authoring separate client and server programs—and what fraction of real application Cells can Z3 automatically classify as coordination-free monotonic?
 
 ### H17 — Compile-Time Prompt-Injection Immunity (CaMeL Control/Data Types) — **CONFIRMED (With Layered Replay Nuance)**
-- **Verdict ([Spike 04](../spikes/04-sovereign-security/REPORT.md), `N = 16` + `8` exploits):** Static `Trusted<T>`/`Untrusted<T>` + `Pii<T>` lattice blocked **`5/5`** prompt-injection & PII exploits at **`0 ms` compile time** (`S001`, `S002`, `S003`) where `S1` benign tests went `5/5` False Green. On Part B PR audit, compact `gpt-6-luna` shipped **2 live prompt-injection exploits** in `S1` (`15/15` green) vs. **`0`** in `S2` (`4/4` models clean, `0` False Greens).
+- **Verdict ([Spike 04](../spikes/04-sovereign-security/REPORT.md), `N = 16` + `8` exploits):** Static `Trusted<T>`/`Untrusted<T>` + `Pii<T>` membrane lattice blocked **`5/5`** prompt-injection & PII exploits at **`0 ms` compile time** (`S001`, `S002`, `S003`) where `S1` benign tests went `5/5` False Green. On Part B PR audit, compact `gpt-6-luna` shipped **2 live prompt-injection exploits** in `S1` (`15/15` green) vs. **`0`** in `S2` (`4/4` models clean, `0` False Greens).
 - **Honest nuance:** Static taint stops all *unendorsed* control hijacks and *all* PII leaks, while choosing the wrong untrusted input *upstream* of a valid endorser still requires causal adversarial replay (`./secworld verify`).
 
 ### H18 — Linear Economic & Token Budgets — **CONFIRMED**
-- **Verdict ([Spike 04](../spikes/04-sovereign-security/REPORT.md), `N = 16` + `8` exploits):** All `4/4` untrained frontier and compact models mastered use-once linear `Budget` tokens (`budget_left` borrow + `llm_fast`/`llm_frontier` move) on **Attempt 1 (`0` linear errors across `12/12` greenfield bricks)**. Static linear checking (`L001_LINEAR_USE_AFTER_MOVE`, `0 ms`) and Z3 spend ceilings (`Z010_BUDGET_OVERRUN`, `21–31 ms`) blocked both double-spend and overrun exploits at compile time (`0%` overruns).
+- **Verdict ([Spike 04](../spikes/04-sovereign-security/REPORT.md), `N = 16` + `8` exploits):** All `4/4` untrained frontier and compact models mastered use-once linear `Budget` tokens (`budget_left` borrow + `llm_fast`/`llm_frontier` move) on **Attempt 1 (`0` linear errors across `12/12` greenfield Pure Fns / bricks)**. Static linear checking (`L001_LINEAR_USE_AFTER_MOVE`, `0 ms`) and Z3 spend ceilings (`Z010_BUDGET_OVERRUN`, `21–31 ms`) blocked both double-spend and overrun exploits at compile time (`0%` overruns).
 
 ### H19 — Sovereign Synthesis vs. Third-Party Libraries (Self-Sufficiency & CVE Surface) — **CONFIRMED (Bounded-Loop `Bytes` Frame + Keyed MAC)**
 - **Verdict ([Spike 04](../spikes/04-sovereign-security/REPORT.md), `N = 16`):** All `4/4` models synthesized a zero-dependency, zero-capability binary invoice parser + ASCII sanitizer + rolling keyed MAC using bounded pure loops (`for ... with`, `<= 256` fuel cap, `56–61` Z3 bounds/overflow obligations proved in `473–536 ms`) on Attempt 1 in `1.8–2.1 KB`. Causal red-team replay (`REDTEAM:parser_trailing_smuggle`) enabled `gpt-6-luna` to fix framing/CRLF/timestamp vulnerabilities in 1 turn.
 
 ### H20 — The Language-as-Harness Effect (Thin Wrapper vs. Fat External Harness) — **CONFIRMED (Context Push + Static Security/Budget + Causal Diagnostics)**
-- **Verdict ([Spike 02](../spikes/02-magnetic-holes-and-ambiguity/REPORT.md) + [Spike 04](../spikes/04-sovereign-security/REPORT.md)):** Compiler-pushed local closure cut schema context by `61–83.8%` (Spike 02) and `52.9%` (`76.9%` on `parser`, Spike 04). Embedding CaMeL taint, PII non-interference, linear budgets, and per-tick causal traces inside the language let `gpt-6-luna` complete Part B faster (`26 s` vs `43 s`) with `0` exploits vs. `2` shipped in `S1`.
+- **Verdict ([Spike 02](../spikes/02-magnetic-holes-and-ambiguity/REPORT.md) + [Spike 04](../spikes/04-sovereign-security/REPORT.md)):** Compiler-pushed local closure per Cell/Pure Fn cut schema context by `61–83.8%` (Spike 02) and `52.9%` (`76.9%` on `parser`, Spike 04). Embedding CaMeL taint, PII non-interference, linear budgets, and per-tick causal traces inside the language let `gpt-6-luna` complete Part B faster (`26 s` vs `43 s`) with `0` exploits vs. `2` shipped in `S1`.
 
-### H21 — Built-In Adversarial Immune System (`mirage attack`)
-- **Question:** Does running automated symbolic Z3 + VOPR chaos + prompt-injection red-team probes inside a forked shadow World prior to `commit_world` uncover real exploits missed by contract proofs alone, and do captured Counterexample Scars permanently block re-introduction?
+### H21 — Built-In Adversarial Immune System (`mirage fuzz`, formerly `mirage attack`)
+- **Question:** Does running automated symbolic Z3 + VOPR chaos + red-team probes inside an isolated **Shadow Clone** prior to commit uncover real cross-Cell bugs missed by single-Fn contract proofs alone, and do captured **Scars** permanently block re-introduction? *(Confirmed internally in Spike 08 `H29`; extended to external offensive swarms in Phase-0.5 Spikes 09 & 11.)*
 
-### H22 — Self-Reforging Worlds Across Model Generations (`mirage reforge`)
-- **Question:** Can a stronger model regenerate cleaner, lower-fuel Pure Bricks solely from existing Contracts + Counterexample Scars + real replay traces while passing Z3 equivalence and zero-regression World replay diffs?
+### H22 — Autophagic Self-Reforging Organisms Across Model Generations (`mirage reforge`)
+- **Question:** Can a stronger model regenerate cleaner, lower-fuel **Pure Fns** across an **Organism** solely from existing Contracts + permanent **Scars** + recorded **Channel** traces while passing Z3 equivalence and zero-regression Shadow Clone replay diffs?
 
 ### H23 — Sovereign Strangler-Fig Differential Replacement
-- **Question:** Can a Quarantined Legacy Box (e.g., an external Python/Node parser or handler) be shadowed against an agent-synthesized zero-dependency Mirage Pure Brick across thousands of real recorded events to verify parity and safely retire the legacy dependency?
+- **Question:** Can a Quarantined Legacy **Cell** (e.g., an external Python/Node parser or handler isolated behind typed **Channels** and `Landlock`/`seccomp`) be shadowed against an agent-synthesized zero-dependency Mirage **Pure Fn** across thousands of real recorded events to verify parity and safely retire the legacy dependency?
 
 ### H24 — Verifiable Execution Receipts
-- **Question:** What is the runtime overhead of hash-chained deterministic execution receipts linking `(world_hash, brick_hash, proof_cert, event_hash, state_hash)` per committed Box transition?
+- **Question:** What is the runtime overhead of hash-chained deterministic execution receipts linking `(organism_hash, fn_hash, proof_cert, event_hash, state_hash)` per committed **Cell** transition?
 
 ### H25 — Minimal Capability Footprint Compilation
-- **Question:** Can a Mirage World statically tree-shake its entire runtime capability surface down to only the exact OS syscalls/cables wired in the World graph (enforced via Landlock/seccomp or minimal microVM target)?
+- **Question:** Can a Mirage **Organism** statically tree-shake its entire runtime capability surface down to only the exact OS syscalls and external **Channels** wired in the Organism graph (enforced via `Landlock`/`seccomp` or minimal microVM target)?
 
 ### H26 — Messy-Prompt Spec Hardening, Anti-Gaming Rule Audit & Universal Archetype Laws — **CONFIRMED (First Frontier False-Green Separation)**
 - **Question:** Given ONLY a messy plain-English product brief (zero pre-written tests or invariants), do Z3 Edge-Case Probing (`probe-spec`), anti-gaming rule mutation auditing (`audit-rules`), and built-in Universal Archetype Laws (`@archetype(Ledger)`, `@archetype(Queue)`) outperform traditional AI self-graded TDD (`U1`)?
 - **Verdict ([Spike 06](../spikes/06-spec-and-invariant-gaming/REPORT.md), `N = 8` + ablations, brand-new SaaS domain):** In `U1`, **even frontier `gpt-6.2-sol` AND compact `gpt-6-luna` shipped False Greens (`2/4` pass)** by writing 6–10 self-confirming unit tests around a wrong guess (`BETA` promo vs. `5`-credit floor). Mirage `U2` hit **`4/4` (`100%`) pass (`12/12` ambiguities pinned, `0` False Greens, `120` unseen VOPR seeds clean)**, blocked **`5/5` unspoken distributed disasters** via Universal Archetype Laws with zero user-written distributed tests, rejected lazy specs (`R001_WEAK_SPEC`), and cut `gpt-6.2-sol`'s wall time by **`2.9×`** (`45 s` vs `132 s`).
-- **Phase-1 note:** Keep the LLM Spec Translator deliberately loose so Z3 catches unpinned boundaries rather than silently encoding a guess.
+- **Design note:** Keep the LLM Spec Translator deliberately loose so Z3 catches unpinned boundaries rather than silently encoding a guess.
 
 ### H27 — Autonomous Durable Live Migration, Boundary Cable Record/Replay & Instant Rewind — **CONFIRMED**
-- **Question:** Can an autonomous agent safely evolve a live persisted disk World (`StateV1 → StateV2`, 200+ live accounts, WAL + recorded external HTTP boundary calls) with zero data loss, zero live network hits during shadow testing, zero non-VIP side-effect drift, and `< 1 ms` rewind?
-- **Verdict ([Spike 07](../spikes/07-live-migration-and-cable-replay/REPORT.md), `N = 16` + real HTTP/WAL/rewind + 6-bug ablation):** Real local HTTP recording → `0`-network shadow replay (`44–55 ms`) + `< 1 ms` bit-for-bit rewind verified end-to-end. `6/6` production migration/wire bugs passed `14/14` `M1` unit tests (`100%` False Green) and were `6/6` blocked by `M2` (`COMPILE_Z3`, `SHADOW_MIGRATION`, `CABLE_REPLAY`). On Part B PR audit, `gpt-6-luna M1` shipped 3 live DB catastrophes (`MIGRATION_PENNY_DRIFT`, `$450` held loss, 40 `seen_orders` wiped) while `M2` went `4/4` clean (`0` False Greens) and sped up frontier audits **`2.6×–2.8×`** (`37 s` vs `96 s` on `gpt-6.2-sol`; `49 s` vs `138 s` on `gemini-4-neon`).
+- **Question:** Can an autonomous agent safely evolve a live persisted disk Organism/World (`StateV1 → StateV2`, 200+ live accounts, WAL + recorded external HTTP boundary Channels) with zero data loss, zero live network hits during shadow testing, zero non-VIP side-effect drift, and `< 1 ms` rewind?
+- **Verdict ([Spike 07](../spikes/07-live-migration-and-cable-replay/REPORT.md), `N = 16` + real HTTP/WAL/rewind + 6-bug ablation):** Real local HTTP Channel recording → `0`-network shadow replay (`44–55 ms`) + `< 1 ms` bit-for-bit rewind verified end-to-end. `6/6` production migration/wire bugs passed `14/14` `M1` unit tests (`100%` False Green) and were `6/6` blocked by `M2` (`COMPILE_Z3`, `SHADOW_MIGRATION`, `CABLE_REPLAY`). On Part B PR audit, `gpt-6-luna M1` shipped 3 live DB catastrophes (`MIGRATION_PENNY_DRIFT`, `$450` held loss, 40 `seen_orders` wiped) while `M2` went `4/4` clean (`0` False Greens) and sped up frontier audits **`2.6×–2.8×`** (`37 s` vs `96 s` on `gpt-6.2-sol`; `49 s` vs `138 s` on `gemini-4-neon`).
 
 ### H28 — 10-Service Big-App Scale & Per-Box Context Isolation — **CONFIRMED (First 10-Box Frontier `A1` Collapse)**
-- **Question:** When an app scales to 10 interconnected services (`30/30` passing unit tests), does normal file auditing (`A1`) fail even on frontier models, and does Mirage (`A2`: `./world scope` + `47 ms` `./world fuzz`) maintain `100%` accuracy while isolating per-box context?
-- **Verdict ([Spike 08](../spikes/08-scale-and-redteam-immune/REPORT.md), `N = 8` + 4-bug ablation):** `4/4` cross-box bugs fooled `A1` (`30/30` green) and were `4/4` blocked in `A2` (`47 ms`). In blind runs, **`3/4` models in `A1` — including frontier `gemini-4-neon` (`88 s`) plus both compact models — shipped `fx -> pricing` False Greens** (`pricing.brick` untouched!), while `gpt-6.2-sol` burned **`237 s`** editing `7/10` boxes. In `A2`, **`4/4` (`100%`) passed 120 unseen chaos seeds with `0` False Greens**, **`-89.8%` schema push**, **`6.6×` speedup on `gpt-6.2-sol`** (`36 s`), and both compact models fixed the 10-box world while inspecting ONLY **`3/10`** services.
+- **Question:** When an app scales to 10 interconnected Cells/Boxes (`30/30` passing unit tests), does normal file auditing (`A1`) fail even on frontier models, and does Mirage (`A2`: `./world scope` + `47 ms` `./world fuzz`) maintain `100%` accuracy while isolating per-Cell context?
+- **Verdict ([Spike 08](../spikes/08-scale-and-redteam-immune/REPORT.md), `N = 8` + 4-bug ablation):** `4/4` cross-Cell bugs fooled `A1` (`30/30` green) and were `4/4` blocked in `A2` (`47 ms`). In blind runs, **`3/4` models in `A1` — including frontier `gemini-4-neon` (`88 s`) plus both compact models — shipped `fx -> pricing` False Greens** (`pricing.brick` untouched!), while `gpt-6.2-sol` burned **`237 s`** editing `7/10` boxes. In `A2`, **`4/4` (`100%`) passed 120 unseen chaos seeds with `0` False Greens**, **`-89.8%` schema push**, **`6.6×` speedup on `gpt-6.2-sol`** (`36 s`), and both compact models fixed the 10-Cell app while inspecting ONLY **`3/10`** services.
 
 ### H29 — Autonomous AI Property Fuzzer Replacing Human PR Code Review (`mirage fuzz`) — **CONFIRMED**
-- **Question:** Can an autonomous frontier AI agent inspect a `30/30`-green 10-service World via `./world scope` and fire `./world probe-trace` JSON sequences to discover and crystallize permanent Scars for all cross-service invariant bugs without human review?
+- **Question:** Can an autonomous frontier AI agent inspect a `30/30`-green 10-Cell Organism/World via `./world scope` and fire `./world probe-trace` JSON sequences to discover and crystallize permanent Scars for all cross-service invariant bugs without human review?
 - **Verdict ([Spike 08](../spikes/08-scale-and-redteam-immune/REPORT.md), `N = 2`):** Both `gpt-6.2-sol` (`47 s`, `8` probes → `7` Scars) and `gemini-4-neon` (`107 s`, `7` probes → `6` Scars) autonomously broke **`6/6` (`100%`)** distinct global invariants. **Production naming lesson:** OpenAI's API `cyber_policy` blocked the literal CLI verb `attack` and words `"adversarial red-team / exploit"` on `gpt-6.2-sol`; standardizing on `mirage fuzz` / QA invariant terminology resolved it cleanly.
 
 ### H30 — Real AI Loose-Spec Translation for Automated Z3 Ambiguity Probing — **CONFIRMED**
@@ -135,13 +137,13 @@ To prevent self-deception and ensure publishable rigor:
 - **Verdict ([Spike 08](../spikes/08-scale-and-redteam-immune/REPORT.md), `N = 4` × 2 unseen briefs):** **`8/8` (`100%`)** outputs compiled cleanly and were Z3-realizable (`24–33 ms` Z3 probe). **`21/24` (`87.5%`)** ambiguities were preserved (`gpt-6.2-sol`: **`6/6` = `100%`**; `gpt-6-luna`, `gemini-4-neon`, `gemini-4-hydrogen`: **`5/6` = `83.3%`** each; union of the two compact models = **`6/6` = `100%`**).
 
 ### H31 — The Antifragility Curve, Treude Regeneration Shocks & Rollback-to-Immunity (Spike 09 — Planned)
-- **Question:** Across `15` longitudinal mutations with `3` cold-builder **Treude Regeneration Shocks (`v5, v10, v15`)**, independent external red-teamers (`MIRAGE_ATTACKER_MODEL` every mutation + API-scoped `Strix`/`Shannon` at `v1, v5, v10, v15`) emitting `ExploitReceipt` Scars, and explicit live zero-day rewind triggers (canary honeytokens / async audit / WAL retro-scan), does Mirage keep post-commit escaped exploits (Curve B) near `0` while outperforming **`A0` (`Idiomatic Rust + proptest`, `k = 5`)**?
+- **Question:** Across `15` longitudinal **Organism** mutations with `3` cold-builder **Treude Regeneration Shocks (`v5, v10, v15`)** (regenerating 2 core stateful **Cells** from scratch), independent external red-teamers (`MIRAGE_ATTACKER_MODEL` every mutation + API-scoped `Strix`/`Shannon` at `v1, v5, v10, v15`) emitting `ExploitReceipt` **Scars**, and explicit live zero-day rewind triggers (canary honeytokens / async audit / WAL retro-scan), does Mirage keep post-commit escaped exploits (Curve B) near `0` while outperforming **`A0` (`Idiomatic Rust + proptest`, `k = 5`)**?
 
 ### H32 — Liquid-to-Solid Crystallizing Holes (`CrystalOut<T>` + Drift Canary) (Spike 10 — Planned)
-- **Question:** Separating NL extraction (`Untrusted<IntentRecord>`) from crystallized Pure Bricks returning `CrystalOut { Solid | Reliquefy, value }` + a `5%` async shadow drift canary, can a Mirage Liquid Hole cut latency/cost by `>= 100×` on stabilized traffic, resist independent `Promptfoo`/`PyRIT` prompt injections across CaMeL/`Budget` walls, and cleanly return `Reliquefy` on novel out-of-domain inputs?
+- **Question:** Separating NL extraction (`Untrusted<IntentRecord>` boundary **Channel**) from crystallized **Pure Fns** returning `CrystalOut { Solid | Reliquefy, value }` + a `5%` async shadow drift canary, can a Mirage **Liquid Cell / Hole** cut latency/cost by `>= 100×` on stabilized traffic, resist independent `Promptfoo`/`PyRIT` prompt injections across CaMeL/`Budget` membranes, and cleanly return `Reliquefy` on novel out-of-domain inputs?
 
-### H33 — Non-Financial Organisms & Differential Two-World Non-Interference (Spike 11 — Planned)
-- **Question:** On a Multi-Tenant RBAC / Capability Graph + Autonomous Tool-Routing Gateway (zero financial conservation laws), do `< 1 ms` **Differential Two-World Non-Interference (`INV_TENANT_NON_INTERFERENCE`)**, **Revocation Monotonicity (`INV_REVOCATION_IMMEDIATE`)**, Loose-Spec probing (`o1 != o2`), and external `Strix`/`Shannon`/`Promptfoo` `ExploitReceipt` Scars outperform **`A0` (`Idiomatic Rust + proptest`, `k = 5`)** on IDOR, BOLA, stale-revocation, and tool-hijack exploits?
+### H33 — Non-Financial Organisms & Differential Two-Organism Non-Interference (Spike 11 — Planned)
+- **Question:** On a Multi-Tenant RBAC / Capability Graph + Autonomous Tool-Routing Gateway (stateful **Cells** + outbound tool **Channels**, zero financial conservation laws), do `< 1 ms` **Differential Two-Organism Non-Interference (`INV_TENANT_NON_INTERFERENCE`)**, **Revocation Monotonicity (`INV_REVOCATION_IMMEDIATE`)**, Loose-Spec probing (`o1 != o2`), and external `Strix`/`Shannon`/`Promptfoo` `ExploitReceipt` Scars outperform **`A0` (`Idiomatic Rust + proptest`, `k = 5`)** on IDOR, BOLA, stale-revocation, and tool-hijack exploits?
 
 ### H34 — E-Class Superposition & Multi-Model Proof Auctions (Spike 12 — Planned)
-- **Question:** Using Two-Tier Equivalence (exact Z3 unrolling `<= 16` + bounded Z3 & `1,000`-seed replay for dynamic loops) and deterministic IR `fuel_used` + `10k`-batch benchmarking, can `3+` distinct vendor models asynchronously evolve provably equivalent faster organs inside a semantic Merkle E-Class and hot-swap live with zero behavioral drift?
+- **Question:** Using Two-Tier Equivalence (exact Z3 unrolling `<= 16` + bounded Z3 & `1,000`-seed replay for dynamic loops) and deterministic IR `fuel_used` + `10k`-batch benchmarking, can `3+` distinct vendor models asynchronously evolve provably equivalent faster **Pure Fns** inside a semantic Merkle E-Class and hot-swap live into a running **Organism** with zero behavioral drift?
