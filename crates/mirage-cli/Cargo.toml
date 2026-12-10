@@ -1,0 +1,16 @@
+[package]
+name = "mirage-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "mirage"
+path = "src/main.rs"
+
+[dependencies]
+mirage-core = { path = "../mirage-core" }
+mirage-ir = { path = "../mirage-ir" }
+mirage-lang = { path = "../mirage-lang" }
+mirage-z3 = { path = "../mirage-z3" }
+mirage-world = { path = "../mirage-world" }

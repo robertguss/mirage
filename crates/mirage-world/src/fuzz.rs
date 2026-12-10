@@ -1,0 +1,208 @@
+use mirage_core::bounds::{SCAR_SHRINK_ITERS_MAX, VOPR_EVENTS_PER_SEED_MAX, VOPR_SEEDS_DEFAULT};
+use mirage_core::json::JsonVal;
+use mirage_core::sha256::domain_hash_hex;
+use std::time::Instant;
+
+#[derive(Debug, Clone)]
+pub struct TraceStep {
+    pub step: usize,
+    pub box_id: String,
+    pub input: JsonVal,
+    pub output: JsonVal,
+}
+
+impl TraceStep {
+    pub fn to_json(&self) -> JsonVal {
+        JsonVal::obj(vec![
+            ("step", JsonVal::Int(self.step as i64)),
+            ("box", JsonVal::Str(self.box_id.clone())),
+            ("input", self.input.clone()),
+            ("output", self.output.clone()),
+        ])
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct TraceRunOutcome {
+    pub ok: bool,
+    pub invariant: Option<String>,
+    pub causal_trace: Vec<TraceStep>,
+}
+
+#[derive(Debug, Clone)]
+pub struct FuzzReport {
+    pub ok: bool,
+    pub blocked_by: Option<String>,
+    pub invariant: Option<String>,
+    pub scars_checked: usize,
+    pub seeds_run: usize,
+    pub events_replayed: usize,
+    pub elapsed_ms: i64,
+    pub new_scar: Option<JsonVal>,
+    pub causal_trace: Vec<JsonVal>,
+}
+
+impl FuzzReport {
+    pub fn to_json(&self) -> JsonVal {
+        JsonVal::obj(vec![
+            ("ok", JsonVal::Bool(self.ok)),
+            (
+                "blocked_by",
+                match &self.blocked_by {
+                    Some(b) => JsonVal::Str(b.clone()),
+                    None => JsonVal::Null,
+                },
+            ),
+            (
+                "invariant",
+                match &self.invariant {
+                    Some(i) => JsonVal::Str(i.clone()),
+                    None => JsonVal::Null,
+                },
+            ),
+            ("scars_checked", JsonVal::Int(self.scars_checked as i64)),
+            ("seeds_run", JsonVal::Int(self.seeds_run as i64)),
+            ("events_replayed", JsonVal::Int(self.events_replayed as i64)),
+            ("elapsed_ms", JsonVal::Int(self.elapsed_ms)),
+            (
+                "new_scar",
+                match &self.new_scar {
+                    Some(s) => s.clone(),
+                    None => JsonVal::Null,
+                },
+            ),
+            ("causal_trace", JsonVal::Arr(self.causal_trace.clone())),
+        ])
+    }
+}
+
+pub struct SplitMix64 {
+    state: u64,
+}
+
+impl SplitMix64 {
+    pub fn new(seed: u64) -> Self {
+        Self { state: seed.wrapping_add(0x9e3779b97f4a7c15) }
+    }
+
+    pub fn next_u64(&mut self) -> u64 {
+        self.state = self.state.wrapping_add(0x9e3779b97f4a7c15);
+        let mut z = self.state;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d049bb133111eb);
+        z ^ (z >> 31)
+    }
+
+    pub fn next_range(&mut self, lo: i64, hi_inclusive: i64) -> i64 {
+        assert!(hi_inclusive >= lo);
+        let span = (hi_inclusive - lo) as u64 + 1;
+        lo + (self.next_u64() % span) as i64
+    }
+}
+
+pub fn shrink_to_scar<F>(events: &[JsonVal], target_inv: &str, mut runner: F) -> (JsonVal, Vec<TraceStep>)
+where
+    F: FnMut(&[JsonVal]) -> TraceRunOutcome,
+{
+    let mut cur: Vec<JsonVal> = events.to_vec();
+    let mut best_trace = runner(&cur).causal_trace;
+    let mut iters = 0usize;
+    let mut changed = true;
+    while changed && cur.len() > 1 && iters < SCAR_SHRINK_ITERS_MAX {
+        changed = false;
+        let mut i = 0;
+        while i < cur.len() && iters < SCAR_SHRINK_ITERS_MAX {
+            iters += 1;
+            let mut cand = cur.clone();
+            cand.remove(i);
+            let out = runner(&cand);
+            if !out.ok && out.invariant.as_deref() == Some(target_inv) {
+                cur = cand;
+                best_trace = out.causal_trace;
+                changed = true;
+                break;
+            }
+            i += 1;
+        }
+    }
+    let payload = JsonVal::obj(vec![
+        ("invariant", JsonVal::Str(target_inv.to_string())),
+        ("events", JsonVal::Arr(cur.clone())),
+    ]);
+    let hash = domain_hash_hex("mirage.scar.v1", payload.to_compact_string().as_bytes());
+    let scar_id = format!("scar_{}", &hash[..12]);
+    let scar = JsonVal::obj(vec![
+        ("scar_id", JsonVal::Str(scar_id)),
+        ("invariant", JsonVal::Str(target_inv.to_string())),
+        ("original_len", JsonVal::Int(events.len() as i64)),
+        ("shrunk_len", JsonVal::Int(cur.len() as i64)),
+        ("events", JsonVal::Arr(cur)),
+    ]);
+    (scar, best_trace)
+}
+
+pub fn run_vopr_fuzz<G, R>(
+    scars: &[JsonVal],
+    seeds: Option<usize>,
+    mut gen_seed_events: G,
+    mut runner: R,
+) -> FuzzReport
+where
+    G: FnMut(u64, usize) -> Vec<JsonVal>,
+    R: FnMut(&[JsonVal]) -> TraceRunOutcome,
+{
+    let t0 = Instant::now();
+    let seed_count = seeds.unwrap_or(VOPR_SEEDS_DEFAULT);
+    assert!(seed_count >= 1 && seed_count <= 1_000);
+    let mut total_events = 0usize;
+    for scar in scars {
+        let Some(evs) = scar.get("events").and_then(|v| v.as_arr()) else { continue; };
+        total_events += evs.len();
+        let out = runner(evs);
+        if !out.ok {
+            let sid = scar.get("scar_id").and_then(|v| v.as_str()).unwrap_or("scar_unknown");
+            return FuzzReport {
+                ok: false,
+                blocked_by: Some(format!("SCAR:{sid}")),
+                invariant: out.invariant,
+                scars_checked: scars.len(),
+                seeds_run: 0,
+                events_replayed: total_events,
+                elapsed_ms: t0.elapsed().as_millis() as i64,
+                new_scar: None,
+                causal_trace: out.causal_trace.iter().map(TraceStep::to_json).collect(),
+            };
+        }
+    }
+    for s in 1..=seed_count {
+        let evs = gen_seed_events(s as u64, VOPR_EVENTS_PER_SEED_MAX);
+        total_events += evs.len();
+        let out = runner(&evs);
+        if !out.ok {
+            let inv = out.invariant.unwrap_or_else(|| "INV_UNKNOWN".to_string());
+            let (scar, shrunk_trace) = shrink_to_scar(&evs, &inv, &mut runner);
+            return FuzzReport {
+                ok: false,
+                blocked_by: Some(format!("VOPR:seed_{s}")),
+                invariant: Some(inv),
+                scars_checked: scars.len(),
+                seeds_run: s,
+                events_replayed: total_events,
+                elapsed_ms: t0.elapsed().as_millis() as i64,
+                new_scar: Some(scar),
+                causal_trace: shrunk_trace.iter().map(TraceStep::to_json).collect(),
+            };
+        }
+    }
+    FuzzReport {
+        ok: true,
+        blocked_by: None,
+        invariant: None,
+        scars_checked: scars.len(),
+        seeds_run: seed_count,
+        events_replayed: total_events,
+        elapsed_ms: t0.elapsed().as_millis() as i64,
+        new_scar: None,
+        causal_trace: Vec::new(),
+    }
+}

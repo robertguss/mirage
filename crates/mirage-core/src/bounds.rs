@@ -1,0 +1,16 @@
+pub const SOURCE_BYTES_MAX: usize = 262_144;
+pub const TOKENS_MAX: usize = 16_384;
+pub const EXPR_DEPTH_MAX: usize = 64;
+pub const AST_NODES_MAX: usize = 4_096;
+pub const LOOP_FUEL_DEFAULT_MAX: i64 = 256;
+pub const LOOP_FUEL_HARD_MAX: i64 = 1_024;
+pub const PARAMS_MAX: usize = 16;
+pub const FIELDS_MAX: usize = 32;
+pub const VARIANTS_MAX: usize = 32;
+pub const ARMS_MAX: usize = 32;
+pub const JSON_DEPTH_MAX: usize = 64;
+pub const JSON_BYTES_MAX: usize = 4_194_304;
+pub const Z3_TIMEOUT_MS_DEFAULT: u64 = 2_000;
+pub const VOPR_SEEDS_DEFAULT: usize = 80;
+pub const VOPR_EVENTS_PER_SEED_MAX: usize = 64;
+pub const SCAR_SHRINK_ITERS_MAX: usize = 64;
