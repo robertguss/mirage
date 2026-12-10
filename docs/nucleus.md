@@ -1,6 +1,6 @@
 # Mirage Nucleus & Phase-0 Empirical Spike Plan
 
-> **Status: Phase-0 Empirical Spike Lab COMPLETE (`6/6` Spikes Passed — Ring 0 Locked for Phase 1).** All six spikes are finished and archived with verbatim telemetry; Ring 0 below is locked around what empirically held up, what was pruned/reframed, and the verified 3-layer hybrid architecture.
+> **Status: Phase-0 Empirical Spike Lab (`7` Spikes Complete).** Seven spikes are finished and archived with verbatim telemetry; human PR-review lenses (`H9`) are intentionally deferred to Ring 1 in favor of zero-human-review autonomous verification (humans touch only business intent & critical capability escalations).
 
 ---
 
@@ -67,6 +67,8 @@ Every spike is a self-contained, throwaway prototype with **zero** premature com
 | **Spike 04** | [`spikes/04-sovereign-security/`](../spikes/04-sovereign-security/REPORT.md) | `H17`, `H18`, `H19`, `H20` | **DONE (`N = 16` + `8` exploits).** **Confirmed.** `12/12` (`100%`) Attempt-1 cold mastery of CaMeL taint, PII lattice, linear `Budget` tokens, and bounded-loop `Bytes` MAC parser; `8/8` exploits blocked (`7` compile-time) vs. `8/8` `S1` False Greens; `0` live `S2` exploits vs. `2` shipped by `gpt-6-luna` in `S1`. |
 | **Spike 05** | [`spikes/05-collections-modular-vopr/`](../spikes/05-collections-modular-vopr/REPORT.md) | `H4`, `H12`, Ring-0 scale | **DONE (`N = 16` + Z3/CAS/alpha/6-mutant ablations).** **Confirmed.** `12/12` Attempt-1 native `List`/`Map`/`Str`; alpha-Merkle rename invariance; Modular Z3 `19–61 ms` vs. inlining timeout at `N >= 4`; `14–15 ms` 80-seed VOPR caught real live bugs on both compact models; `4/4` live multi-gen `SCAR` blocks (`0` `V2` False Greens vs. `1` in `V1`); `1.64–2.26×` frontier speedup; `0` parallel CAS races. |
 | **Spike 06** | [`spikes/06-spec-and-invariant-gaming/`](../spikes/06-spec-and-invariant-gaming/REPORT.md) | `H15`, `H26` | **DONE (`N = 8` + Z3 probe/rule-audit/5-disaster ablations).** **Confirmed.** Messy English brief (brand-new SaaS domain, zero pre-written tests): in self-TDD `U1`, **both frontier `gpt-6.2-sol` and compact `gpt-6-luna` shipped False Greens (`2/4` pass)** confirming their own wrong guess. Mirage `U2` (Z3 `25–29 ms` Edge-Case Interviewer + `5/5` anti-gaming rule audit + built-in `@archetype(Ledger)`/`@archetype(Queue)` Universal Laws blocking `5/5` unspoken disasters) achieved **`4/4` (`100%`) pass, `0` False Greens, and `2.9×` speedup on `gpt-6.2-sol`** (`45 s` vs `132 s`). |
+| **Spike 07** | [`spikes/07-live-migration-and-cable-replay/`](../spikes/07-live-migration-and-cable-replay/REPORT.md) | `H4`, durable live ops | **DONE (`N = 16` + real HTTP/WAL/rewind + 6-bug ablation).** **Confirmed.** Real local HTTP `fx_quote`/`bank_wire` recording → `0`-network shadow replay (`44–55 ms`) + `< 1 ms` bit-for-bit WAL rewind; `6/6` migration/wire bugs fooled `M1` unit tests (`14/14`) and were `6/6` blocked in `M2`; `gpt-6-luna M1` shipped 3 live DB catastrophes while `M2` went `4/4` clean and sped up frontier models **`2.6×–2.8×`** (`37 s` vs `96 s`; `49 s` vs `138 s`). |
+| **Spike 08** | `spikes/08-scale-and-redteam-immune/` | `H21`, 10-box scale | **OPTIONAL NEXT.** 10-service large-app scale + Built-In Adversarial AI Red-Teamer (`mirage attack`, replacing human code review) + true AI loose-spec translator. |
 
 ---
 

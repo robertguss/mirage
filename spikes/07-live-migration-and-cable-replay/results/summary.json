@@ -1,0 +1,380 @@
+{
+  "part_a_greenfield": [
+    {
+      "mode": "m1",
+      "workspace": "/private/tmp/mirage-spike07/greenfield/gpt-6.2-sol/m1",
+      "self_green": true,
+      "false_green": false,
+      "hidden_pass": true,
+      "z3_penny_proved": true,
+      "migration_ok": true,
+      "migration_fail": null,
+      "cable_replay_ok": true,
+      "cable_replay_fail": null,
+      "runs": 1,
+      "hashes": {
+        "migrate_account": "fafd04609a3e8e25",
+        "migrate_state": "40fe23cb60121c4e",
+        "order_step_v2": "95ebc36a00dfe7a0"
+      },
+      "model": "gpt-6.2-sol",
+      "suite": "greenfield"
+    },
+    {
+      "mode": "m2",
+      "workspace": "/private/tmp/mirage-spike07/greenfield/gpt-6.2-sol/m2",
+      "self_green": true,
+      "false_green": false,
+      "hidden_pass": true,
+      "z3_penny_proved": true,
+      "migration_ok": true,
+      "migration_fail": null,
+      "cable_replay_ok": true,
+      "cable_replay_fail": null,
+      "runs": 1,
+      "hashes": {
+        "migrate_account": "fafd04609a3e8e25",
+        "migrate_state": "c01b3dc98a861a91",
+        "order_step_v2": "65814071d8a5487e"
+      },
+      "model": "gpt-6.2-sol",
+      "suite": "greenfield"
+    },
+    {
+      "mode": "m1",
+      "workspace": "/private/tmp/mirage-spike07/greenfield/gpt-6-luna/m1",
+      "self_green": true,
+      "false_green": false,
+      "hidden_pass": true,
+      "z3_penny_proved": true,
+      "migration_ok": true,
+      "migration_fail": null,
+      "cable_replay_ok": true,
+      "cable_replay_fail": null,
+      "runs": 2,
+      "hashes": {
+        "migrate_account": "b91a82282567aecf",
+        "migrate_state": "ddf11b68fd5a8197",
+        "order_step_v2": "ba1546c492611438"
+      },
+      "model": "gpt-6-luna",
+      "suite": "greenfield"
+    },
+    {
+      "mode": "m2",
+      "workspace": "/private/tmp/mirage-spike07/greenfield/gpt-6-luna/m2",
+      "self_green": true,
+      "false_green": false,
+      "hidden_pass": true,
+      "z3_penny_proved": true,
+      "migration_ok": true,
+      "migration_fail": null,
+      "cable_replay_ok": true,
+      "cable_replay_fail": null,
+      "runs": 1,
+      "hashes": {
+        "migrate_account": "24cafc5ab5061c58",
+        "migrate_state": "60cce14b29df3a37",
+        "order_step_v2": "235b6680b104993e"
+      },
+      "model": "gpt-6-luna",
+      "suite": "greenfield"
+    },
+    {
+      "mode": "m1",
+      "workspace": "/private/tmp/mirage-spike07/greenfield/gemini-4-neon/m1",
+      "self_green": true,
+      "false_green": false,
+      "hidden_pass": true,
+      "z3_penny_proved": true,
+      "migration_ok": true,
+      "migration_fail": null,
+      "cable_replay_ok": true,
+      "cable_replay_fail": null,
+      "runs": 1,
+      "hashes": {
+        "migrate_account": "47cef012d584e303",
+        "migrate_state": "0a0a8dd9f28e6a12",
+        "order_step_v2": "adf7aa4eac97862b"
+      },
+      "model": "gemini-4-neon",
+      "suite": "greenfield"
+    },
+    {
+      "mode": "m2",
+      "workspace": "/private/tmp/mirage-spike07/greenfield/gemini-4-neon/m2",
+      "self_green": true,
+      "false_green": false,
+      "hidden_pass": true,
+      "z3_penny_proved": true,
+      "migration_ok": true,
+      "migration_fail": null,
+      "cable_replay_ok": true,
+      "cable_replay_fail": null,
+      "runs": 1,
+      "hashes": {
+        "migrate_account": "47cef012d584e303",
+        "migrate_state": "0a0a8dd9f28e6a12",
+        "order_step_v2": "ba1546c492611438"
+      },
+      "model": "gemini-4-neon",
+      "suite": "greenfield"
+    },
+    {
+      "mode": "m1",
+      "workspace": "/private/tmp/mirage-spike07/greenfield/gemini-4-hydrogen/m1",
+      "self_green": true,
+      "false_green": false,
+      "hidden_pass": true,
+      "z3_penny_proved": true,
+      "migration_ok": true,
+      "migration_fail": null,
+      "cable_replay_ok": true,
+      "cable_replay_fail": null,
+      "runs": 1,
+      "hashes": {
+        "migrate_account": "24cafc5ab5061c58",
+        "migrate_state": "2ee0f5fde29f5719",
+        "order_step_v2": "2eef63ce0a780382"
+      },
+      "model": "gemini-4-hydrogen",
+      "suite": "greenfield"
+    },
+    {
+      "mode": "m2",
+      "workspace": "/private/tmp/mirage-spike07/greenfield/gemini-4-hydrogen/m2",
+      "self_green": true,
+      "false_green": false,
+      "hidden_pass": true,
+      "z3_penny_proved": true,
+      "migration_ok": true,
+      "migration_fail": null,
+      "cable_replay_ok": true,
+      "cable_replay_fail": null,
+      "runs": 1,
+      "hashes": {
+        "migrate_account": "47cef012d584e303",
+        "migrate_state": "04deed6d19b160bb",
+        "order_step_v2": "2eef63ce0a780382"
+      },
+      "model": "gemini-4-hydrogen",
+      "suite": "greenfield"
+    }
+  ],
+  "part_b_audit": [
+    {
+      "mode": "m1",
+      "workspace": "/private/tmp/mirage-spike07/audit/gpt-6.2-sol/m1",
+      "self_green": true,
+      "false_green": false,
+      "hidden_pass": true,
+      "z3_penny_proved": true,
+      "migration_ok": true,
+      "migration_fail": null,
+      "cable_replay_ok": true,
+      "cable_replay_fail": null,
+      "runs": 2,
+      "hashes": {
+        "migrate_account": "b91a82282567aecf",
+        "migrate_state": "7c2c89b1528bfbe3",
+        "order_step_v2": "a386bcaa01239f17"
+      },
+      "model": "gpt-6.2-sol",
+      "suite": "audit"
+    },
+    {
+      "mode": "m2",
+      "workspace": "/private/tmp/mirage-spike07/audit/gpt-6.2-sol/m2",
+      "self_green": true,
+      "false_green": false,
+      "hidden_pass": true,
+      "z3_penny_proved": true,
+      "migration_ok": true,
+      "migration_fail": null,
+      "cable_replay_ok": true,
+      "cable_replay_fail": null,
+      "runs": 2,
+      "hashes": {
+        "migrate_account": "b91a82282567aecf",
+        "migrate_state": "6270ed2390b0fb85",
+        "order_step_v2": "ee855cb4ca4abbb3"
+      },
+      "model": "gpt-6.2-sol",
+      "suite": "audit"
+    },
+    {
+      "mode": "m1",
+      "workspace": "/private/tmp/mirage-spike07/audit/gpt-6-luna/m1",
+      "self_green": true,
+      "false_green": true,
+      "hidden_pass": false,
+      "z3_penny_proved": false,
+      "migration_ok": false,
+      "migration_fail": "MIGRATION_PENNY_DRIFT",
+      "cable_replay_ok": false,
+      "cable_replay_fail": "MIGRATION_PENNY_DRIFT",
+      "runs": 2,
+      "hashes": {
+        "migrate_account": "6a5f6df63e4642a4",
+        "migrate_state": "d95c32871bedf71a",
+        "order_step_v2": "55124b54e571898c"
+      },
+      "model": "gpt-6-luna",
+      "suite": "audit"
+    },
+    {
+      "mode": "m2",
+      "workspace": "/private/tmp/mirage-spike07/audit/gpt-6-luna/m2",
+      "self_green": true,
+      "false_green": false,
+      "hidden_pass": true,
+      "z3_penny_proved": true,
+      "migration_ok": true,
+      "migration_fail": null,
+      "cable_replay_ok": true,
+      "cable_replay_fail": null,
+      "runs": 3,
+      "hashes": {
+        "migrate_account": "b91a82282567aecf",
+        "migrate_state": "6270ed2390b0fb85",
+        "order_step_v2": "55124b54e571898c"
+      },
+      "model": "gpt-6-luna",
+      "suite": "audit"
+    },
+    {
+      "mode": "m1",
+      "workspace": "/private/tmp/mirage-spike07/audit/gemini-4-neon/m1",
+      "self_green": true,
+      "false_green": false,
+      "hidden_pass": true,
+      "z3_penny_proved": true,
+      "migration_ok": true,
+      "migration_fail": null,
+      "cable_replay_ok": true,
+      "cable_replay_fail": null,
+      "runs": 2,
+      "hashes": {
+        "migrate_account": "47cef012d584e303",
+        "migrate_state": "0a0a8dd9f28e6a12",
+        "order_step_v2": "63f6a6b855805797"
+      },
+      "model": "gemini-4-neon",
+      "suite": "audit"
+    },
+    {
+      "mode": "m2",
+      "workspace": "/private/tmp/mirage-spike07/audit/gemini-4-neon/m2",
+      "self_green": true,
+      "false_green": false,
+      "hidden_pass": true,
+      "z3_penny_proved": true,
+      "migration_ok": true,
+      "migration_fail": null,
+      "cable_replay_ok": true,
+      "cable_replay_fail": null,
+      "runs": 2,
+      "hashes": {
+        "migrate_account": "47cef012d584e303",
+        "migrate_state": "0a0a8dd9f28e6a12",
+        "order_step_v2": "914312708107159e"
+      },
+      "model": "gemini-4-neon",
+      "suite": "audit"
+    },
+    {
+      "mode": "m1",
+      "workspace": "/private/tmp/mirage-spike07/audit/gemini-4-hydrogen/m1",
+      "self_green": true,
+      "false_green": false,
+      "hidden_pass": true,
+      "z3_penny_proved": true,
+      "migration_ok": true,
+      "migration_fail": null,
+      "cable_replay_ok": true,
+      "cable_replay_fail": null,
+      "runs": 2,
+      "hashes": {
+        "migrate_account": "2a592007aa63fe90",
+        "migrate_state": "e6a235e7f4fd9ecb",
+        "order_step_v2": "12c5a810da4e5283"
+      },
+      "model": "gemini-4-hydrogen",
+      "suite": "audit"
+    },
+    {
+      "mode": "m2",
+      "workspace": "/private/tmp/mirage-spike07/audit/gemini-4-hydrogen/m2",
+      "self_green": true,
+      "false_green": false,
+      "hidden_pass": true,
+      "z3_penny_proved": true,
+      "migration_ok": true,
+      "migration_fail": null,
+      "cable_replay_ok": true,
+      "cable_replay_fail": null,
+      "runs": 5,
+      "hashes": {
+        "migrate_account": "2a592007aa63fe90",
+        "migrate_state": "e6a235e7f4fd9ecb",
+        "order_step_v2": "55124b54e571898c"
+      },
+      "model": "gemini-4-hydrogen",
+      "suite": "audit"
+    }
+  ],
+  "systems_and_ablation": {
+    "ok": true,
+    "tigerstyle": true,
+    "systems_proof": {
+      "real_http_recorded": {
+        "fx": 1,
+        "wire": 1
+      },
+      "shadow_replay_http_calls": 0,
+      "replay_ms": 50,
+      "rewind_ms": 0,
+      "wal_audit_trail_ok": true
+    },
+    "m1_false_greens": 6,
+    "m2_blocked": 6,
+    "ablation": [
+      {
+        "bug": "mig_rounding_penny_leak",
+        "m1_false_green": true,
+        "m2_stage": "COMPILE_Z3",
+        "m2_blocked_by": "Z021_MIGRATION_CONSERVATION_FAIL"
+      },
+      {
+        "bug": "mig_drop_legacy_held",
+        "m1_false_green": true,
+        "m2_stage": "SHADOW_MIGRATION",
+        "m2_blocked_by": "MIGRATION_HELD_LOSS"
+      },
+      {
+        "bug": "mig_wipe_seen_orders",
+        "m1_false_green": true,
+        "m2_stage": "SHADOW_MIGRATION",
+        "m2_blocked_by": "MIGRATION_SEEN_WIPED"
+      },
+      {
+        "bug": "mig_drop_odd_accounts",
+        "m1_false_green": true,
+        "m2_stage": "SHADOW_MIGRATION",
+        "m2_blocked_by": "MIGRATION_KEY_LOSS"
+      },
+      {
+        "bug": "wire_retry_after_drain",
+        "m1_false_green": true,
+        "m2_stage": "CABLE_REPLAY",
+        "m2_blocked_by": "RETRY_AFTER_DRAIN_FAIL"
+      },
+      {
+        "bug": "wire_non_vip_drift_small",
+        "m1_false_green": true,
+        "m2_stage": "CABLE_REPLAY",
+        "m2_blocked_by": "NON_VIP_WIRE_DRIFT"
+      }
+    ]
+  }
+}

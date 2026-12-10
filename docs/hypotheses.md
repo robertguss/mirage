@@ -1,6 +1,6 @@
 # Mirage Hypothesis Register & Future Spike Lab
 
-> **Current Phase: Phase-0 Empirical Spike Lab COMPLETE (`6/6` Spikes Passed — Ready for Phase 1).** All Ring-0 hypotheses carry archived empirical verdicts below; Ring 1–2 hypotheses remain queued for post-Ring-0 phases.
+> **Current Phase: Phase-0 Empirical Spike Lab (`7` Spikes Complete).** All Ring-0 hypotheses carry archived empirical verdicts below; `H9` (Human Lenses) is intentionally deferred to Ring 1 so Phase 1 prioritizes maximum autonomous machine-verifying-machine reliability.
 
 ---
 
@@ -46,8 +46,8 @@
 ### H8 — 5-Axis Semantic Type Burden vs. Safety Yield
 - **Question:** When an untrained model authors code inside a 5-axis semantic type lattice (Shape/Refinement + Privacy Taint + Epistemic `Deterministic`/`Probabilistic` Grade + Fuel Bound + Capability Blast Radius), how much can the compiler infer/propagate automatically versus require explicitly—and does the epistemic boundary catch real LLM-to-deterministic firewall bugs?
 
-### H9 — Deterministic Mirage Lenses vs. Raw Code Review for Human Auditing
-- **Question:** Can humans audit unfamiliar software *faster and more accurately* (catching planted privacy leaks, capability escalations, and logic bugs) using generated deterministic Mirage lenses (security slices, what-if traces, contract projections) than by reading traditional human-formatted source code?
+### H9 — Deterministic Mirage Lenses vs. Raw Code Review for Human Auditing — **DEFERRED TO RING 1 (Minimize Human Review Loop)**
+- **Status:** Intentionally deferred past Phase 0. Humans are slow and miss CVEs at AI authoring speeds; Mirage prioritizes autonomous machine-verifying-machine guarantees first, revisiting human lenses later strictly for sensitive / mission-critical approval gates.
 
 ---
 
@@ -117,3 +117,7 @@ To prevent self-deception and ensure publishable rigor:
 - **Question:** Given ONLY a messy plain-English product brief (zero pre-written tests or invariants), do Z3 Edge-Case Probing (`probe-spec`), anti-gaming rule mutation auditing (`audit-rules`), and built-in Universal Archetype Laws (`@archetype(Ledger)`, `@archetype(Queue)`) outperform traditional AI self-graded TDD (`U1`)?
 - **Verdict ([Spike 06](../spikes/06-spec-and-invariant-gaming/REPORT.md), `N = 8` + ablations, brand-new SaaS domain):** In `U1`, **even frontier `gpt-6.2-sol` AND compact `gpt-6-luna` shipped False Greens (`2/4` pass)** by writing 6–10 self-confirming unit tests around a wrong guess (`BETA` promo vs. `5`-credit floor). Mirage `U2` hit **`4/4` (`100%`) pass (`12/12` ambiguities pinned, `0` False Greens, `120` unseen VOPR seeds clean)**, blocked **`5/5` unspoken distributed disasters** via Universal Archetype Laws with zero user-written distributed tests, rejected lazy specs (`R001_WEAK_SPEC`), and cut `gpt-6.2-sol`'s wall time by **`2.9×`** (`45 s` vs `132 s`).
 - **Phase-1 note:** Keep the LLM Spec Translator deliberately loose so Z3 catches unpinned boundaries rather than silently encoding a guess.
+
+### H27 — Autonomous Durable Live Migration, Boundary Cable Record/Replay & Instant Rewind — **CONFIRMED**
+- **Question:** Can an autonomous agent safely evolve a live persisted disk World (`StateV1 → StateV2`, 200+ live accounts, WAL + recorded external HTTP boundary calls) with zero data loss, zero live network hits during shadow testing, zero non-VIP side-effect drift, and `< 1 ms` rewind?
+- **Verdict ([Spike 07](../spikes/07-live-migration-and-cable-replay/REPORT.md), `N = 16` + real HTTP/WAL/rewind + 6-bug ablation):** Real local HTTP recording → `0`-network shadow replay (`44–55 ms`) + `< 1 ms` bit-for-bit rewind verified end-to-end. `6/6` production migration/wire bugs passed `14/14` `M1` unit tests (`100%` False Green) and were `6/6` blocked by `M2` (`COMPILE_Z3`, `SHADOW_MIGRATION`, `CABLE_REPLAY`). On Part B PR audit, `gpt-6-luna M1` shipped 3 live DB catastrophes (`MIGRATION_PENNY_DRIFT`, `$450` held loss, 40 `seen_orders` wiped) while `M2` went `4/4` clean (`0` False Greens) and sped up frontier audits **`2.6×–2.8×`** (`37 s` vs `96 s` on `gpt-6.2-sol`; `49 s` vs `138 s` on `gemini-4-neon`).
