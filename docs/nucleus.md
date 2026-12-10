@@ -1,6 +1,6 @@
 # Mirage Nucleus & Phase-0 Empirical Spike Plan
 
-> **Status: Phase-0 Active Calibration (`4/5` Spikes Complete).** Spikes 01–04 are finished and archived; Ring 0 below reflects empirical results from all four spikes. **No production compiler code begins until Spike 05 clears the final Phase-0 expressiveness & modular-verification gate.**
+> **Status: Phase-0 Empirical Spike Lab COMPLETE (`5/5` Spikes Passed — Ring 0 Locked for Phase 1).** All five spikes are finished and archived with verbatim telemetry; Ring 0 below is locked around what empirically held up, what was pruned/reframed, and the verified 3-layer hybrid architecture.
 
 ---
 
@@ -14,28 +14,28 @@ Mirage replaces plain-text source files, brittle external harnesses, third-party
 
 ## 2. The Three Concentric Rings
 
-### Ring 0 — The Irreducible Nucleus (Calibrated After Spikes 01–03)
+### Ring 0 — The Irreducible Nucleus (Locked After Phase-0 Spikes 01–05)
 If any pillar in Ring 0 fails empirically on untrained frontier or compact models, nothing built above it stands.
 
-1. **Familiar Wire Surface → Canonical Explicit Merkle IR (`H1` + `H3` — Locked in Spike 01; Alpha-Equivalence Deferred to Spike 05):**
+1. **Familiar Wire Surface → Canonical Alpha-Equivalent Merkle IR (`H1` + `H3` — Locked in Spike 01; Alpha-Equivalence Confirmed in Spike 05):**
    - **Locked:** Zero-sugar Rust-subset expression text (`R4-E2`, boundary-typed) on the authoring wire (`24/24` first-shot, `0` parse errors, `4.8×` smaller than JSON), compiled into a canonical, 100%-explicit typed Merkle IR (`E1`-equivalent for verifiers).
    - **Pruned:** Alien LLM authoring formats (`R1` SSA, `R2` S-expr, `R3` JSON ASTs) are rejected for authoring; `R1` remains optional internal compiler IR only.
-   - **Unverified Gap:** Spike 01–03 hashes still include local/callee string names rather than de Bruijn / callee-hash alpha-equivalence; must be implemented and tested in Spike 05.
+   - **Confirmed (Spike 05):** True alpha-equivalent Merkle hashing (de Bruijn variable/param erasure + callee `#hash` substitution) is verified invariant under full variable, parameter, and callee-brick renames, with cross-vendor hash convergence observed in live blind runs.
 2. **Compiler-Pushed Scope, Surgical Repair & Optional Spec Interrogation (`H20` Confirmed; `H2` & `H15` Reframed in Spike 02):**
    - **Locked (`H20`):** Compiler computes and pushes the minimal transitive type + brick closure (`-83.8%` context in a 55-record world) with zero repo grepping.
    - **Reframed (`H2`):** Do **not** force top-down typed-hole decomposition for greenfield functions (0/24 models decomposed via `?holes`; whole-function `R4-E2` tied or beat `F3` on turns). Retain partial-acceptance typed holes strictly as a **surgical compiler-guided repair & migration protocol** (`--batch` fills + addressable `reopen`/`replace` for committed type-valid bindings). **Hard law:** NEVER shrink a solver `timeout`/`unknown` into a hole — shrink only type errors or concrete `sat` counterexamples.
    - **Reframed (`H15`):** Use Z3 Active Ambiguity Interrogation (`o1 != o2`, `21–41 ms`) as an **optional requirements-clarification interviewer** on critical decision boundaries, **NOT** a mandatory `unsat` compiler gate per brick (forcing `unsat` unambiguity turns the contract into a duplicate SMT implementation).
-3. **Deterministic Speculative Living Worlds & Causal Scars (`H4` + `H12` — Strongly Supported in Spike 03; Scaled in Spike 05):**
+3. **Deterministic Speculative Living Worlds & Causal Scars (`H4` + `H12` — Confirmed Across Spikes 03 & 05):**
    - **Locked:** Pure stateful Boxes wired by explicit capability cables inside a deterministic World runtime; mandatory `fork → swap → replay(live + chaos + Scars) → commit` gate (`4–5 ms`, `0/8` blind False Greens, `6/6` mutants blocked where `W1` unit tests went `6/6` False Green).
    - **Locked Phase-1 Upgrade:** **Every** replay failure — invariants, feature checks, and liveness checks alike — must emit an auto-shrunk **per-tick causal cable trace** (in Spike 03, `gpt-6-luna` fixed `3/3` bugs given shrunk Scar traces and stalled on `0/1` given bare prose).
-   - **Unverified Gap (Spike 05):** Replace hand-authored fault scenarios with **automated randomized VOPR fault schedule search**, and test **multi-generation Scar immunity** (fresh AI evolving `v3 → v4` against `v3` Scars; `scar_blocks` was `0` in Spike 03's single-hop live runs).
+   - **Confirmed (Spike 05):** Automated **80-seed randomized VOPR** replayed `1,760` native `List`/`Map`/`Str` events in `14–15 ms`, caught real dead-letter dedup bugs missed by *both* compact models (`VOPR:seed_5`, auto-shrunk to `scar_d9800f3117f5`), and pre-existing v2 Scars fired live on **`4/4` models (`5` `SCAR` blocks in `0 ms`)** while `gpt-6-luna` shipped a v2 False Green regression in `V1`.
 4. **Sovereign Security Core (`H17` + `H18` + `H19` — Confirmed in Spike 04, Language-Justification Gate Passed):**
    - **Locked:** Compile-time `Trusted<T>`/`Untrusted<T>` CaMeL integrity (`S001`/`S002`), `Pii<T>` non-interference (`S003`), linear use-once `Budget` tokens (`L001`–`L003`) + Z3 spend ceilings (`Z010`), and zero-dependency, zero-capability bounded-loop `Bytes` bricks (`for ... with`, `<= 256` static fuel cap + inductive Z3 bounds proof).
    - **Empirical proof:** All 4 untrained models (`gpt-6.2-sol`, `gpt-6-luna`, `gemini-4-neon`, `gemini-4-hydrogen`) mastered these unfamiliar static rules on Attempt 1 (`12/12` bricks, `0` errors); `S2` blocked `8/8` (`7` compile-time) exploits that went `8/8` False Green in `S1`, and prevented `2` live prompt-injection exploits shipped by `gpt-6-luna` in `S1` Part B (`0/8` False Greens in `S2`).
-   - **Locked Phase-1 Systems Law (from `gemini-4-hydrogen` Part B):** World stores must use **atomic CAS / per-box ref locks**, never unlocked read-modify-write on a shared JSON file, because coding agents issue parallel brick swaps.
-5. **Real Expressiveness & Verification Boundary (`Spike 05` — Added Phase-0 Exit Gate):**
-   - Spikes 01–03 exercised only straight-line scalar/Bytes expressions with Python-hosted state collections and callee-inlining Z3 (which already hit `5s` NIA timeouts on 4 chained `safe_bps_mul` calls in Spike 02 `stress2`).
-   - Before Phase 1, Spike 05 must prove bounded loops, native `List`/`Map`/strings, alpha-equivalent Merkle hashing, and determine the clean split between **modular Z3 proofs** (no inlining; scalar/policy/security invariants) and **randomized VOPR simulation + Scars** (complex stateful/collection behavior).
+   - **Confirmed (Spike 05):** CAS blob storage + `fcntl.flock` atomic root commits eliminated concurrent swap races (`3/3` parallel subprocess swaps preserved; `gemini-4-hydrogen` parallel swaps `1 ms` apart had `0` lost updates).
+5. **Real Expressiveness & 3-Layer Hybrid Verification Split (`Spike 05` — Confirmed, Phase-0 Exit Gate Passed):**
+   - **Locked Expressiveness:** Native immutable `List<T>`, `Map<K, V>`, `Str`, `Bytes`, and bounded pure `for ... with` loops (`12/12` Attempt-1 cold mastery across frontier and compact models).
+   - **Locked 3-Layer Verification Split:** (1) `0 ms` static types + CaMeL taint + PII non-interference + linear `Budget` + capabilities; (2) `~20–60 ms` **Modular-Contract Z3 (NO callee inlining)** for scalar/overflow/fuel/budget proofs (`19 → 61 ms` at `N = 2..8` vs. inlining Z3 timeouts at `N >= 4`); (3) `~15 ms` **Historical Scars + Randomized VOPR + Per-Tick Causal Traces** for cross-box stateful `List`/`Map`/`Str` invariants.
 
 ### Ring 1 — Second-Order Superpowers (Phase 2–3, After Ring 0 Locks)
 - **E-Class Superposition Bricks & Z3-Proved Speed Plans** (Cow 2 / `H5` — unlocks high-performance native compute alongside living services)
@@ -65,11 +65,11 @@ Every spike is a self-contained, throwaway prototype with **zero** premature com
 | **Spike 02** | [`spikes/02-magnetic-holes-and-ambiguity/`](../spikes/02-magnetic-holes-and-ambiguity/REPORT.md) | `H2`, `H15`, `H20` | **DONE (`N = 43` + `5` benchmarks).** Confirmed `H20` (`-83.8%` context); reframed `H2` from greenfield holes to surgical repair (`reopen`/`replace`, never shrink timeouts); reframed `H15` to optional edge-case interviewer (avoiding spec=impl duplication). |
 | **Spike 03** | [`spikes/03-speculative-worlds/`](../spikes/03-speculative-worlds/REPORT.md) | `H4`, `H12` | **DONE (`N = 16` + `6` mutants).** `W1` unit tests gave `6/6` mutant False Greens + `3` live `gpt-6-luna` outages; `W2` blocked `100%` in `4–5 ms` with `2–3` event Scars. Locked mandatory per-tick causal cable traces on all failures. |
 | **Spike 04** | [`spikes/04-sovereign-security/`](../spikes/04-sovereign-security/REPORT.md) | `H17`, `H18`, `H19`, `H20` | **DONE (`N = 16` + `8` exploits).** **Confirmed.** `12/12` (`100%`) Attempt-1 cold mastery of CaMeL taint, PII lattice, linear `Budget` tokens, and bounded-loop `Bytes` MAC parser; `8/8` exploits blocked (`7` compile-time) vs. `8/8` `S1` False Greens; `0` live `S2` exploits vs. `2` shipped by `gpt-6-luna` in `S1`. |
-| **Spike 05** | `spikes/05-collections-modular-vopr/` | `H4`, `H12`, Ring-0 scale | **NEXT (Final Phase-0 Exit Gate).** Break out of scalar/fixed-byte kernel: native `List`/`Map`, strings, alpha-equivalent Merkle hashes, modular Z3 (no inlining) vs. randomized VOPR fault search, and multi-gen (`v3 → v4`) live AI Scar immunity. |
+| **Spike 05** | [`spikes/05-collections-modular-vopr/`](../spikes/05-collections-modular-vopr/REPORT.md) | `H4`, `H12`, Ring-0 scale | **DONE (`N = 16` + Z3/CAS/alpha/6-mutant ablations).** **Confirmed.** `12/12` Attempt-1 native `List`/`Map`/`Str`; alpha-Merkle rename invariance; Modular Z3 `19–61 ms` vs. inlining timeout at `N >= 4`; `14–15 ms` 80-seed VOPR caught real live bugs on both compact models; `4/4` live multi-gen `SCAR` blocks (`0` `V2` False Greens vs. `1` in `V1`); `1.64–2.26×` frontier speedup; `0` parallel CAS races. |
 
 ---
 
 ## 4. What We Intentionally Leave Out of Phase 0
 - Production compiler packaging, CLI polish, IDE/LSP plugins, or custom visual UIs.
 - Mechanized Lean 4 proofs (deferred until Phase 1 locks the winning Pure Kernel calculus after Spike 05).
-- All Ring 1 and Ring 2 features (`docs/sacred-cows.md`) — frozen until Spikes 04–05 pass.
+- All Ring 1 and Ring 2 features (`docs/sacred-cows.md`) — frozen until Ring-0 Phase 1 ships.

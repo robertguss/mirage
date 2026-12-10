@@ -1,6 +1,6 @@
 # Mirage Hypothesis Register & Future Spike Lab
 
-> **Current Phase: Phase-0 Empirical Spike Lab (`4/5` Spikes Complete).** Hypotheses below carry empirical verdicts as spikes finish, including falsifications, reframings, and open caveats. Untested hypotheses remain open candidates.
+> **Current Phase: Phase-0 Empirical Spike Lab COMPLETE (`5/5` Spikes Passed — Ready for Phase 1).** All Ring-0 hypotheses carry archived empirical verdicts below; Ring 1–2 hypotheses remain queued for post-Ring-0 phases.
 
 ---
 
@@ -29,9 +29,8 @@
 - **Verdict ([Spike 01](../spikes/01-wire-and-explicitness/REPORT.md), `N = 96`):** `0` type-annotation errors across all 96 tasks (`E1` `40/48` vs. `E2` `41/48` Attempt-1). On `R4`, `r4_e2` tied `r4_e1` at `12/12` (`100%`) while cutting bytes `26%` (`1,051 B` vs. `1,423 B`) and compiling to the exact same canonical typed hash.
 - **Decision:** Boundary types (`E2`) on the authoring wire; compiler materializes full explicit types (`E1`) into the canonical Merkle store.
 
-### H4 — Living World Evolution vs. Traditional Unit Testing — **STRONGLY SUPPORTED (Needs VOPR Fuzzing & Native Collections in Spike 05)**
-- **Verdict ([Spike 03](../spikes/03-speculative-worlds/REPORT.md), `N = 16` + `6` mutants):** `W1` isolated unit tests + local Z3 produced **`6/6` (`100%`) False Greens** on realistic distributed mutants and allowed compact `gpt-6-luna` to ship **3 live outages** on a teammate v3 PR (`19/19` green). `W2` (`fork → swap → replay → commit`) blocked **`6/6` mutants and `100%` of unsafe AI runs (`0/8` False Greens)** in **`4–5 ms`** with zero greenfield workflow friction (`4/4` commit on replay 1).
-- **Open caveats for Spike 05:** `W2`'s 5 fault scripts closely mirrored the hidden grader (needs automated randomized VOPR fault generation), and stateful collections (`seen_txs`, `pending_queue`) lived in Python rather than Mirage.
+### H4 — Living World Evolution vs. Traditional Unit Testing — **CONFIRMED (Spikes 03 & 05 — Randomized VOPR + Native Collections)**
+- **Verdict ([Spike 03](../spikes/03-speculative-worlds/REPORT.md) + [Spike 05](../spikes/05-collections-modular-vopr/REPORT.md), `N = 32` blind runs + `12` mutants):** Traditional unit tests produced `6/6` (Spike 03) and `6/6` (Spike 05) mutant False Greens and shipped live production bugs on `gpt-6-luna` in both spikes. Mirage's `fork → swap → replay → commit` with **80-seed automated randomized VOPR** over native `List`/`Map`/`Str` state (`14–15 ms`) blocked `12/12` mutants, caught live dead-letter dedup bugs missed by *both* compact models (`VOPR:seed_5`), achieved **`0/16` False Greens**, and sped up frontier PR audits **`1.64×–2.26×`** (`49 s` vs `111 s` on `gpt-6.2-sol`; `75 s` vs `123 s` on `gemini-4-neon`).
 
 ### H5 — Proof-Carrying Optimization & E-Class Superposition Bricks (Option 2 Bridge)
 - **Question:** Can an untrained agent replace a simple reference Pure Brick with a faster implementation—or propose an e-graph rewrite rule (Cornell *Cedar* style)—while Z3 automatically proves behavioral equivalence (`∀ x, fast(x) == slow(x)`) so the runtime can auto-dispatch across an E-Class without touching contracts or callers?
@@ -70,9 +69,8 @@ To prevent self-deception and ensure publishable rigor:
 ### H11 — Proof-Carrying Wire Boundaries
 - **Question:** What is the verification latency and byte overhead of exchanging `(payload, #type_hash, #proof_cert)` between two isolated Mirage Worlds vs. redundant schema re-validation—and does it eliminate whole classes of boundary-parsing bugs?
 
-### H12 — Counterexample Scars & Dead-End Graveyards — **MECHANICALLY SUPPORTED + KEY TRACE FINDING (Multi-Gen AI Retest in Spike 05)**
-- **Verdict ([Spike 03](../spikes/03-speculative-worlds/REPORT.md)):** Every newly discovered bug auto-shrank to **2–3 deterministic events** (`2.5` avg) and blocked mutants on step 1 upon re-replay. Crucially, `gpt-6-luna` fixed **`3/3` (`100%`)** bugs when given shrunk Scar traces, yet stalled (`0/1`) on Bug #4 when `FEATURE_CHECK` emitted bare prose without a per-tick cable trace.
-- **Open caveats for Spike 05:** `scar_blocks` was `0` across all 16 single-hop live AI runs (multi-generation `v3 → v4` Scar non-regression by a fresh agent is not yet empirically tested); unify *all* replay failures under per-tick causal cable traces.
+### H12 — Counterexample Scars & Dead-End Graveyards — **CONFIRMED (Spikes 03 & 05 — Live Multi-Generation Proof)**
+- **Verdict ([Spike 03](../spikes/03-speculative-worlds/REPORT.md) + [Spike 05](../spikes/05-collections-modular-vopr/REPORT.md)):** Newly caught VOPR/chaos bugs auto-shrink to **2–4 deterministic events** (`2.5` avg) with per-tick causal cable traces. In Spike 05's multi-generation `v2 → v3` audit, pre-existing v2 Scars fired live on **`4/4` models (`5` `SCAR` blocks in `0 ms`)**, blocking `gpt-6-luna` from re-introducing a v2 `INV_NO_DOUBLE_DEBIT` outage that slipped past `V1`'s `16/16` unit tests (`FALSE GREEN`). Unifying per-tick causal traces across *all* replay failures lifted compact-model repair to `100%` (`4/4` models committed cleanly).
 
 ### H13 — Resumable Merkle Continuations Across World Upgrades
 - **Question:** Can a suspended algebraic-effect continuation frozen as a Merkle hash safely migrate and resume after the owning Box's Pure Brick hash is upgraded via `commit_world` (verified by a typed continuation migration contract)?

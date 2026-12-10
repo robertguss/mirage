@@ -1,6 +1,6 @@
 # Mirage
 
-> **Status: Phase-0 Empirical Spike Lab (`4/5` Spikes Complete).** No production compiler code yet. Spikes 01–04 have been run blind across frontier and compact models from two vendor families (`171` programs/evolutions + formal ablations); Ring 0 is calibrated around that evidence with only Spike 05 remaining before Phase 1.
+> **Status: Phase-0 Empirical Spike Lab COMPLETE (`5/5` Spikes Passed — Ready for Phase 1).** All five falsifiable spikes have been run blind across frontier and compact models from two vendor families (`187` programs/evolutions + `25` formal/mutant/exploit/Z3 ablations); the Ring-0 kernel and 3-layer hybrid verification architecture are locked from hard telemetry.
 
 **What does a programming language become when AI agents—not humans—are the primary authors, and the language itself acts as the security, verification, and deployment harness?**
 
@@ -20,8 +20,8 @@ Mirage tests whether four Ring-0 pillars combine into one minimal substrate that
    Pure Bricks plug into stateful **Boxes** wired by explicit **capability cables** inside a deterministic **World**. Instead of trusting isolated unit tests (which produced `6/6` mutant False Greens and shipped `3` live outages on a compact model in Spike 03), agents `fork → swap → replay(traffic + chaos + Scars)` in **4–5 ms** and cannot commit while any cross-box rule or permanent 2–3 event **Scar** fails.
 3. **Static Security & Economic Boundaries (Spike 04 — Confirmed):**
    Enforcing purity, zero ambient capabilities, compile-time `Trusted`/`Untrusted` CaMeL separation, `Pii` non-interference, and linear use-once `Budget` tokens + Z3 spend ceilings achieved **`100%` (`12/12`) Attempt-1 cold mastery** across frontier and compact models, blocked **`8/8` (`7` compile-time) exploits** that passed `15/15` unit tests, and eliminated live compact-model prompt-injection False Greens (`0` exploits vs. `2` shipped in `S1`).
-4. **Real Data Structures & Modular Verification Boundary (Spike 05 — Phase-0 Exit Gate):**
-   Before Phase 1 starts, Mirage must break out of Spike 01–03's scalar straight-line kernel to test bounded loops, `List`/`Map`, strings, modular Z3 (no inlining), randomized VOPR fault search, and multi-generation Scar immunity.
+4. **Native Collections, Alpha-Merkle Identity & Hybrid Verification Split (Spike 05 — Confirmed):**
+   Moving `List`/`Map`/`Str` state natively into Mirage achieved `12/12` (`100%`) Attempt-1 cold authoring, bit-for-bit alpha-equivalent Merkle hashes across param/local/callee renames, **`19–61 ms` linear Modular-Contract Z3** (vs. `Z009` timeouts for inlining Z3 at `N >= 4`), **`14–15 ms` 80-seed randomized VOPR chaos replay**, CAS-atomic concurrent swaps, and **live multi-generation Scar immunity (`4/4` models blocked on v2 Scars in `0 ms`; `0` False Greens in `V2` vs. `gpt-6-luna` regressing v2 in `V1`)**.
 
 ---
 
