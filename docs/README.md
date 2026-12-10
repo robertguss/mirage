@@ -18,6 +18,7 @@ Start here to navigate Mirage's vocabulary, thesis, empirical evidence, formal s
 - [`audits/phase1-remediation-plan.md`](audits/phase1-remediation-plan.md) — Stage-by-stage soundness remediation blueprint for `crates/mirage-*`.
 - [`audits/phase-0.5-organism-audit.md`](audits/phase-0.5-organism-audit.md) — Independent audit of the Organism thesis & Phase-0.5 lab plan (7 experimental traps & architectural fixes).
 - [`gate1-redteam-smoke-report.md`](gate1-redteam-smoke-report.md) — Gate-1 external red-team arsenal installation, smoke proofs (`deepseek-v4.1-flash-1017`, `Promptfoo`, `Strix 1.8.0`, `Shannon`), and live findings.
+- [`audits/spike-09-design-audit.md`](audits/spike-09-design-audit.md) — Independent critical audit of Spike 09 (`DESIGN.md`: Toxic-Scar shrinking, `Budget` linearity, positive functional smoke gate, permutation power).
 
 ## Primary-Source Research
 - [`research/2026-organism-and-redteam-landscape.md`](research/2026-organism-and-redteam-landscape.md) — 2026 organism/evolution papers (`arXiv:2606.04025`, `2611.04383`, `2604.19827`) & 39+ open-source autonomous AI red-teaming tools.

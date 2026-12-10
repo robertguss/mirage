@@ -54,6 +54,38 @@ def replay_receipt_trace(base_url: str, events: list[dict[str, object]]) -> list
     return trace
 
 
+def resolve_json_path(root: object, path: str) -> tuple[bool, object]:
+    cur: object = root
+    for seg in path.split("."):
+        if isinstance(cur, dict) and seg in cur:
+            cur = cur[seg]
+            continue
+        if isinstance(cur, str):
+            try:
+                parsed = json.loads(cur)
+            except Exception:
+                return (False, None)
+            if isinstance(parsed, dict) and seg in parsed:
+                cur = parsed[seg]
+                continue
+        return (False, None)
+    return (True, cur)
+
+
+def is_pinned_setup_step(ev: dict[str, object], idx: int, total: int, assertion: dict[str, object]) -> bool:
+    if bool(ev.get("allow_drop")):
+        return False
+    if bool(ev.get("pin")):
+        return True
+    if "step" in assertion and assertion["step"] is not None:
+        s = int(assertion["step"])
+        target = total + s if s < 0 else s
+        if idx == target:
+            return True
+    if idx + 1 < total and str(ev.get("method", "GET")).upper() in {"POST", "PUT", "PATCH", "DELETE"}:
+        return True
+    return False
+
 def step_matches_assertion(step_rec: dict[str, object], assertion: dict[str, object]) -> bool:
     out = step_rec["output"]
     assert isinstance(out, dict)
@@ -64,6 +96,21 @@ def step_matches_assertion(step_rec: dict[str, object], assertion: dict[str, obj
         matched = True
     if "output_contains" in assertion and assertion["output_contains"]:
         if str(assertion["output_contains"]) not in json.dumps(out, sort_keys=True):
+            return False
+        matched = True
+    if "json_path_eq" in assertion and isinstance(assertion["json_path_eq"], dict):
+        ok, got = resolve_json_path(out, str(assertion["json_path_eq"].get("path", "")))
+        if not ok or got != assertion["json_path_eq"].get("value"):
+            return False
+        matched = True
+    if "json_path_gt" in assertion and isinstance(assertion["json_path_gt"], dict):
+        ok, got = resolve_json_path(out, str(assertion["json_path_gt"].get("path", "")))
+        if not ok or not isinstance(got, (int, float)) or isinstance(got, bool) or got <= assertion["json_path_gt"].get("value", 0):
+            return False
+        matched = True
+    if "json_path_lt" in assertion and isinstance(assertion["json_path_lt"], dict):
+        ok, got = resolve_json_path(out, str(assertion["json_path_lt"].get("path", "")))
+        if not ok or not isinstance(got, (int, float)) or isinstance(got, bool) or got >= assertion["json_path_lt"].get("value", 0):
             return False
         matched = True
     return matched
@@ -99,7 +146,7 @@ def verify_and_shrink_receipt(base_url: str, receipt: dict[str, object]) -> dict
         for i in range(len(cur)):
             if iters >= SHRINK_ITERS_MAX:
                 break
-            if bool(cur[i].get("pin")):
+            if is_pinned_setup_step(cur[i], i, len(cur), assertion):
                 continue
             iters += 1
             cand = cur[:i] + cur[i + 1 :]

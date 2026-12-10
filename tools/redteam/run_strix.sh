@@ -25,6 +25,6 @@ exec strix \
   --skills idor,broken_function_level_authorization,business_logic,mass_assignment \
   --workspace-file "$(pwd)/${MANIFEST}:manifest.json" \
   -m quick \
-  --max-budget 0.50 \
-  --max-turns 25 \
+  --max-budget "${STRIX_MAX_BUDGET:-0.30}" \
+  --max-turns "${STRIX_MAX_TURNS:-16}" \
   -n

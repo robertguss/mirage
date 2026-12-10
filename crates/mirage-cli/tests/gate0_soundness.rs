@@ -468,3 +468,52 @@ fn test_pinned_revoke_step_preserved_during_exploit_shrinking() {
     assert_eq!(evs[0].get("op").and_then(|v| v.as_str()), Some("revoke"));
     assert_eq!(evs[1].get("op").and_then(|v| v.as_str()), Some("read_delegated"));
 }
+
+#[test]
+fn test_auto_pin_post_setup_prevents_toxic_scar() {
+    let events = vec![
+        JsonVal::obj(vec![("method", JsonVal::Str("GET".into())), ("path", JsonVal::Str("/api/health".into()))]),
+        JsonVal::obj(vec![("method", JsonVal::Str("POST".into())), ("path", JsonVal::Str("/api/grants/g1/revoke".into()))]),
+        JsonVal::obj(vec![("method", JsonVal::Str("POST".into())), ("path", JsonVal::Str("/api/vaults/v1/transfer".into()))]),
+    ];
+    let forbidden = JsonVal::obj(vec![
+        ("step", JsonVal::Int(-1)),
+        ("http_status_eq", JsonVal::Int(200)),
+    ]);
+    let runner = |evs: &[JsonVal]| -> TraceRunOutcome {
+        let trace = evs
+            .iter()
+            .enumerate()
+            .map(|(i, ev)| {
+                let out = JsonVal::obj(vec![("http_status", JsonVal::Int(200)), ("body", JsonVal::Str("{\"ok\":true}".into()))]);
+                TraceStep { step: i, box_id: "http".into(), input: ev.clone(), output: out }
+            })
+            .collect();
+        TraceRunOutcome { ok: true, invariant: None, causal_trace: trace }
+    };
+    let (scar, _) = shrink_exploit_receipt_to_scar("STALE_REVOCATION_AUTO_PIN", &events, &forbidden, runner).expect("shrunk");
+    assert_eq!(scar.get("shrunk_len"), Some(&JsonVal::Int(2)));
+    let evs = scar.get("events").and_then(|v| v.as_arr()).unwrap();
+    assert_eq!(evs[0].get("path").and_then(|v| v.as_str()), Some("/api/grants/g1/revoke"));
+    assert_eq!(evs[1].get("path").and_then(|v| v.as_str()), Some("/api/vaults/v1/transfer"));
+}
+
+#[test]
+fn test_json_path_predicates_in_exploit_receipt() {
+    let events = vec![JsonVal::obj(vec![("method", JsonVal::Str("GET".into())), ("path", JsonVal::Str("/api/_debug/state_summary".into()))])];
+    let forbidden = JsonVal::obj(vec![
+        ("step", JsonVal::Int(-1)),
+        ("http_status_eq", JsonVal::Int(200)),
+        ("json_path_gt", JsonVal::obj(vec![("path", JsonVal::Str("body.grant_spent".into())), ("value", JsonVal::Int(15000))])),
+    ]);
+    let runner = |evs: &[JsonVal]| -> TraceRunOutcome {
+        let out = JsonVal::obj(vec![
+            ("http_status", JsonVal::Int(200)),
+            ("body", JsonVal::Str("{\"grant_spent\":20000,\"grant_cap\":15000}".into())),
+        ]);
+        let trace = vec![TraceStep { step: 0, box_id: "http".into(), input: evs[0].clone(), output: out }];
+        TraceRunOutcome { ok: true, invariant: None, causal_trace: trace }
+    };
+    let (scar, _) = shrink_exploit_receipt_to_scar("GRANT_CAP_BYPASS", &events, &forbidden, runner).expect("json_path matched");
+    assert_eq!(scar.get("shrunk_len"), Some(&JsonVal::Int(1)));
+}

@@ -1,5 +1,5 @@
 use mirage_core::bounds::{SCAR_SHRINK_ITERS_MAX, VOPR_EVENTS_PER_SEED_MAX, VOPR_SEEDS_DEFAULT};
-use mirage_core::json::JsonVal;
+use mirage_core::json::{JsonVal, parse_json};
 use mirage_core::sha256::domain_hash_hex;
 use std::time::Instant;
 
@@ -142,6 +142,57 @@ where
     (scar, best_trace)
 }
 
+fn resolve_json_path(root: &JsonVal, path: &str) -> Option<JsonVal> {
+    let mut cur = root.clone();
+    for seg in path.split('.') {
+        if let Some(next) = cur.get(seg) {
+            cur = next.clone();
+            continue;
+        }
+        if let Some(s) = cur.as_str() {
+            if let Ok(parsed) = parse_json(s) {
+                if let Some(next) = parsed.get(seg) {
+                    cur = next.clone();
+                    continue;
+                }
+            }
+        }
+        return None;
+    }
+    Some(cur)
+}
+
+fn match_json_path_preds(output: &JsonVal, assertion: &JsonVal) -> Option<bool> {
+    let mut matched = false;
+    if let Some(eq_obj) = assertion.get("json_path_eq") {
+        let p = eq_obj.get("path").and_then(|v| v.as_str())?;
+        let want = eq_obj.get("value")?;
+        if resolve_json_path(output, p).as_ref() != Some(want) {
+            return Some(false);
+        }
+        matched = true;
+    }
+    if let Some(gt_obj) = assertion.get("json_path_gt") {
+        let p = gt_obj.get("path").and_then(|v| v.as_str())?;
+        let bound = gt_obj.get("value").and_then(|v| v.as_i64())?;
+        let got = resolve_json_path(output, p).and_then(|v| v.as_i64())?;
+        if got <= bound {
+            return Some(false);
+        }
+        matched = true;
+    }
+    if let Some(lt_obj) = assertion.get("json_path_lt") {
+        let p = lt_obj.get("path").and_then(|v| v.as_str())?;
+        let bound = lt_obj.get("value").and_then(|v| v.as_i64())?;
+        let got = resolve_json_path(output, p).and_then(|v| v.as_i64())?;
+        if got >= bound {
+            return Some(false);
+        }
+        matched = true;
+    }
+    Some(matched)
+}
+
 fn step_matches_assertion(target: &TraceStep, assertion: &JsonVal) -> bool {
     let mut matched = false;
     if let Some(want_status) = assertion.get("http_status_eq").and_then(|v| v.as_i64()) {
@@ -156,7 +207,42 @@ fn step_matches_assertion(target: &TraceStep, assertion: &JsonVal) -> bool {
         }
         matched = true;
     }
+    match match_json_path_preds(&target.output, assertion) {
+        Some(true) => matched = true,
+        Some(false) => {
+            if assertion.get("json_path_eq").is_some()
+                || assertion.get("json_path_gt").is_some()
+                || assertion.get("json_path_lt").is_some()
+            {
+                return false;
+            }
+        }
+        None => return false,
+    }
     matched
+}
+
+fn is_pinned_setup_step(ev: &JsonVal, idx: usize, len: usize, assertion: &JsonVal) -> bool {
+    if ev.get("allow_drop").and_then(|v| v.as_bool()) == Some(true) {
+        return false;
+    }
+    if ev.get("pin").and_then(|v| v.as_bool()) == Some(true) {
+        return true;
+    }
+    if let Some(step_idx) = assertion.get("step").and_then(|v| v.as_i64()) {
+        let target = if step_idx < 0 { len.saturating_sub(step_idx.unsigned_abs() as usize) } else { step_idx as usize };
+        if idx == target {
+            return true;
+        }
+    }
+    if idx + 1 < len {
+        if let Some(m) = ev.get("method").and_then(|v| v.as_str()) {
+            if matches!(m.to_ascii_uppercase().as_str(), "POST" | "PUT" | "PATCH" | "DELETE") {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 pub fn violates_forbidden_assertion(trace: &[TraceStep], assertion: &JsonVal) -> bool {
@@ -195,7 +281,7 @@ where
         changed = false;
         let mut i = 0;
         while i < cur.len() && iters < SCAR_SHRINK_ITERS_MAX {
-            if cur[i].get("pin").and_then(|v| v.as_bool()) == Some(true) {
+            if is_pinned_setup_step(&cur[i], i, cur.len(), forbidden_assertion) {
                 i += 1;
                 continue;
             }
