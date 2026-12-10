@@ -5,7 +5,7 @@ use mirage_core::error::{MirageError, Span};
 pub enum TokKind {
     Ident(String),
     Hole(String),
-    Int(i64),
+    Int(u64),
     Str(String),
     Bytes(Vec<u8>),
     KwRecord,
@@ -165,8 +165,10 @@ impl<'a> Lexer<'a> {
         }
         let raw = std::str::from_utf8(&self.bytes[start..self.pos]).expect("ascii int");
         let val = raw
-            .parse::<i64>()
-            .map_err(|_| MirageError::new("P002_INT_OVERFLOW", "Integer literal exceeds i64").with_span(sp.line, sp.col))?;
+            .parse::<u64>()
+            .ok()
+            .filter(|v| *v <= 9_223_372_036_854_775_808_u64)
+            .ok_or_else(|| MirageError::new("P002_INT_OVERFLOW", "Integer literal exceeds i64").with_span(sp.line, sp.col))?;
         Ok(Token { kind: TokKind::Int(val), span: sp })
     }
 

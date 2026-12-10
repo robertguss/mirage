@@ -80,11 +80,13 @@ pub enum BuiltinOp {
     SanitizeAlnum,
     SanitizeIntRange,
     RedactPii,
+    PiiWrap,
+    PiiLen,
+    PiiEq,
     BudgetRemaining,
     BudgetSpend,
     BudgetClose,
 }
-
 impl BuiltinOp {
     pub fn tag(self) -> u8 {
         match self {
@@ -115,6 +117,9 @@ impl BuiltinOp {
             Self::BudgetRemaining => 25,
             Self::BudgetSpend => 26,
             Self::BudgetClose => 27,
+            Self::PiiWrap => 28,
+            Self::PiiLen => 29,
+            Self::PiiEq => 30,
         }
     }
 }
@@ -219,6 +224,7 @@ pub struct CanonicalBrick {
     pub body: IrExpr,
     pub merkle_hash: String,
     pub canonical_bytes_len: usize,
+    pub uses_privileged_sink: bool,
 }
 
 impl CanonicalBrick {
@@ -245,7 +251,13 @@ impl CanonicalBrick {
             body,
             merkle_hash,
             canonical_bytes_len,
+            uses_privileged_sink: false,
         }
+    }
+
+    pub fn with_privileged_sink(mut self, uses_privileged_sink: bool) -> Self {
+        self.uses_privileged_sink = uses_privileged_sink;
+        self
     }
 
     pub fn short_hash(&self) -> &str {

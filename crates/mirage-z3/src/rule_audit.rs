@@ -1,7 +1,7 @@
 use crate::verify::verify_brick_z3;
 use mirage_core::error::MirageError;
 use mirage_core::json::JsonVal;
-use mirage_ir::ir::{BinOp, CanonicalBrick, IrExpr, IrKind};
+use mirage_ir::ir::{BinOp, CanonicalBrick, IrExpr, IrKind, MatchArmIr, MatchPatIr, UnOp};
 use mirage_ir::types::{Schema, Ty};
 use std::collections::BTreeMap;
 
@@ -25,61 +25,135 @@ impl RuleAuditReport {
     }
 }
 
-fn mutate_int_offset(expr: &IrExpr, delta: i64) -> IrExpr {
-    IrExpr {
-        ty: expr.ty.clone(),
-        kind: IrKind::Binary {
-            op: BinOp::Add,
-            left: Box::new(expr.clone()),
-            right: Box::new(IrExpr { ty: Ty::Int, kind: IrKind::IntLit(delta) }),
-        },
-    }
-}
-
-fn mutate_negate_bool(expr: &IrExpr) -> IrExpr {
-    IrExpr {
-        ty: Ty::Bool,
-        kind: IrKind::Unary { op: mirage_ir::ir::UnOp::Not, expr: Box::new(expr.clone()) },
-    }
-}
-
-fn build_mutants(brick: &CanonicalBrick) -> Vec<(String, CanonicalBrick)> {
+fn mutate_expr_for_ty(expr: &IrExpr, ty: &Ty, schema: &Schema, prefix: &str) -> Vec<(String, IrExpr)> {
     let mut out = Vec::new();
-    match &brick.return_ty {
+    match ty {
         Ty::Int => {
-            let m1 = CanonicalBrick::finalize(
-                brick.name.clone(),
-                brick.param_names.clone(),
-                brick.param_types.clone(),
-                brick.return_ty.clone(),
-                brick.contract.clone(),
-                mutate_int_offset(&brick.body, 1),
-            );
-            let m2 = CanonicalBrick::finalize(
-                brick.name.clone(),
-                brick.param_names.clone(),
-                brick.param_types.clone(),
-                brick.return_ty.clone(),
-                brick.contract.clone(),
-                IrExpr { ty: Ty::Int, kind: IrKind::IntLit(-999_999) },
-            );
-            out.push(("M_OFF_BY_ONE".to_string(), m1));
-            out.push(("M_CONST_NEG_HUGE".to_string(), m2));
+            let plus_one = IrExpr {
+                ty: Ty::Int,
+                kind: IrKind::Binary {
+                    op: BinOp::Add,
+                    left: Box::new(expr.clone()),
+                    right: Box::new(IrExpr { ty: Ty::Int, kind: IrKind::IntLit(1) }),
+                },
+            };
+            let neg_const = IrExpr { ty: Ty::Int, kind: IrKind::IntLit(-999_999) };
+            out.push((format!("{prefix}OFF_BY_ONE"), plus_one));
+            out.push((format!("{prefix}CONST_NEG"), neg_const));
         }
         Ty::Bool => {
-            let m1 = CanonicalBrick::finalize(
-                brick.name.clone(),
-                brick.param_names.clone(),
-                brick.param_types.clone(),
-                brick.return_ty.clone(),
-                brick.contract.clone(),
-                mutate_negate_bool(&brick.body),
-            );
-            out.push(("M_INVERT_BOOL".to_string(), m1));
+            let inv = IrExpr { ty: Ty::Bool, kind: IrKind::Unary { op: UnOp::Not, expr: Box::new(expr.clone()) } };
+            out.push((format!("{prefix}INVERT_BOOL"), inv));
         }
+        Ty::Enum(ename) => {
+            if let Some(ed) = schema.enums.get(ename) {
+                if ed.variants.len() >= 2 {
+                    for idx in 0..2 {
+                        let v = &ed.variants[idx];
+                        out.push((
+                            format!("{prefix}CONST_ENUM_{idx}"),
+                            IrExpr {
+                                ty: Ty::Enum(ename.clone()),
+                                kind: IrKind::EnumLit { enum_name: ename.clone(), variant: v.clone() },
+                            },
+                        ));
+                    }
+                }
+            }
+        }
+        Ty::Record(rname) => mutate_record_fields(expr, rname, schema, prefix, &mut out),
+        Ty::Result(ok_ty, err_ty) => mutate_result_ok(expr, ok_ty, err_ty, schema, prefix, &mut out),
         _ => {}
     }
     out
+}
+
+fn mutate_record_fields(
+    expr: &IrExpr,
+    rname: &str,
+    schema: &Schema,
+    prefix: &str,
+    out: &mut Vec<(String, IrExpr)>,
+) {
+    let Some(rdef) = schema.records.get(rname) else { return; };
+    let var0 = IrExpr { ty: Ty::Record(rname.to_string()), kind: IrKind::Var(0) };
+    for (target_name, target_ty) in &rdef.fields {
+        let base_access = IrExpr {
+            ty: target_ty.clone(),
+            kind: IrKind::FieldAccess { base: Box::new(var0.clone()), field: target_name.clone() },
+        };
+        let sub_muts = mutate_expr_for_ty(&base_access, target_ty, schema, &format!("{prefix}{target_name}_"));
+        if let Some((mname, mfield)) = sub_muts.into_iter().next() {
+            let mut fields = Vec::with_capacity(rdef.fields.len());
+            for (fname, fty) in &rdef.fields {
+                if fname == target_name {
+                    fields.push((fname.clone(), mfield.clone()));
+                } else {
+                    fields.push((
+                        fname.clone(),
+                        IrExpr {
+                            ty: fty.clone(),
+                            kind: IrKind::FieldAccess { base: Box::new(var0.clone()), field: fname.clone() },
+                        },
+                    ));
+                }
+            }
+            let rec_body = IrExpr {
+                ty: Ty::Record(rname.to_string()),
+                kind: IrKind::RecordLit { name: rname.to_string(), fields },
+            };
+            let wrapped = IrExpr {
+                ty: Ty::Record(rname.to_string()),
+                kind: IrKind::Let { value: Box::new(expr.clone()), body: Box::new(rec_body) },
+            };
+            out.push((mname, wrapped));
+        }
+    }
+}
+
+fn mutate_result_ok(
+    expr: &IrExpr,
+    ok_ty: &Ty,
+    err_ty: &Ty,
+    schema: &Schema,
+    prefix: &str,
+    out: &mut Vec<(String, IrExpr)>,
+) {
+    let res_ty = Ty::Result(Box::new(ok_ty.clone()), Box::new(err_ty.clone()));
+    let ok_var = IrExpr { ty: ok_ty.clone(), kind: IrKind::Var(0) };
+    let err_var = IrExpr { ty: err_ty.clone(), kind: IrKind::Var(0) };
+    let sub_muts = mutate_expr_for_ty(&ok_var, ok_ty, schema, &format!("{prefix}OK_"));
+    for (mname, mok) in sub_muts.into_iter().take(2) {
+        let m_expr = IrExpr {
+            ty: res_ty.clone(),
+            kind: IrKind::Match {
+                scrutinee: Box::new(expr.clone()),
+                arms: vec![
+                    MatchArmIr { pat: MatchPatIr::Ok, body: IrExpr { ty: res_ty.clone(), kind: IrKind::ResultOk(Box::new(mok)) } },
+                    MatchArmIr { pat: MatchPatIr::Err, body: IrExpr { ty: res_ty.clone(), kind: IrKind::ResultErr(Box::new(err_var.clone())) } },
+                ],
+            },
+        };
+        out.push((mname, m_expr));
+    }
+}
+
+fn build_mutants(brick: &CanonicalBrick, schema: &Schema) -> Vec<(String, CanonicalBrick)> {
+    let expr_muts = mutate_expr_for_ty(&brick.body, &brick.return_ty, schema, "M_");
+    expr_muts
+        .into_iter()
+        .map(|(mname, mbody)| {
+            let cb = CanonicalBrick::finalize(
+                brick.name.clone(),
+                brick.param_names.clone(),
+                brick.param_types.clone(),
+                brick.return_ty.clone(),
+                brick.contract.clone(),
+                mbody,
+            );
+            (mname, cb)
+        })
+        .collect()
 }
 
 pub fn audit_brick_rules(
@@ -93,7 +167,13 @@ pub fn audit_brick_rules(
             format!("Brick '{}' has zero ensures postconditions", brick.name),
         ));
     }
-    let mutants = build_mutants(brick);
+    let mutants = build_mutants(brick, schema);
+    if mutants.is_empty() {
+        return Err(MirageError::new(
+            "R001_WEAK_SPEC",
+            format!("Cannot audit rules on '{}': no mutable scalar/enum fields in return type", brick.name),
+        ));
+    }
     let mut survived = Vec::new();
     let mut killed = 0usize;
     for (mname, mbrick) in &mutants {

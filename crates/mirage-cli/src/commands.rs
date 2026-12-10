@@ -102,15 +102,12 @@ pub fn cmd_world_init(
     let mut compiled_bricks = base.bricks.clone();
     for (box_id, bsrc) in boxes {
         let checked = check_source(bsrc, Some(&base.schema), Some(&compiled_bricks), &CheckOptions { allow_holes: false })?;
-        let brick = checked
-            .bricks
-            .values()
-            .find(|b| !compiled_bricks.contains_key(&b.name))
-            .ok_or_else(|| MirageError::new("W006_NO_BRICK", format!("No brick found for box '{box_id}'")))?
-            .clone();
+        let brick = select_entry_brick(&checked, box_id)?.clone();
         active_hashes.insert(box_id.clone(), brick.merkle_hash.clone());
         active_sources.insert(box_id.clone(), bsrc.clone());
-        compiled_bricks.insert(brick.name.clone(), brick);
+        for b in checked.bricks.values() {
+            compiled_bricks.insert(b.name.clone(), b.clone());
+        }
     }
     let manifest = WorldManifest {
         schema_src: schema_src.to_string(),
@@ -148,6 +145,44 @@ pub fn cmd_world_status(dir: &Path) -> Result<JsonVal, MirageError> {
     ]))
 }
 
+fn select_entry_brick<'a>(
+    checked: &'a mirage_lang::checker::CheckedModule,
+    box_id: &str,
+) -> Result<&'a mirage_ir::ir::CanonicalBrick, MirageError> {
+    if checked.brick_order.iter().any(|n| n == box_id) {
+        if let Some(b) = checked.bricks.get(box_id) {
+            return Ok(b);
+        }
+    }
+    let last_name = checked
+        .brick_order
+        .last()
+        .ok_or_else(|| MirageError::new("W006_NO_BRICK", format!("No brick found for box '{box_id}'")))?;
+    checked
+        .bricks
+        .get(last_name)
+        .ok_or_else(|| MirageError::new("W006_NO_BRICK", format!("Missing entry brick '{last_name}'")))
+}
+
+fn compile_peer_bricks(
+    m: &WorldManifest,
+    schema: &mirage_ir::types::Schema,
+    exclude_box: &str,
+) -> BTreeMap<String, mirage_ir::ir::CanonicalBrick> {
+    let mut out = BTreeMap::new();
+    for (bid, src) in &m.candidate_sources {
+        if bid == exclude_box {
+            continue;
+        }
+        if let Ok(cm) = check_source(src, Some(schema), Some(&out), &CheckOptions { allow_holes: false }) {
+            for b in cm.bricks.values() {
+                out.insert(b.name.clone(), b.clone());
+            }
+        }
+    }
+    out
+}
+
 pub fn cmd_world_scope(dir: &Path, box_id: &str) -> Result<JsonVal, MirageError> {
     let store = WorldStore::open(dir);
     let m = store.load_manifest()?;
@@ -156,12 +191,9 @@ pub fn cmd_world_scope(dir: &Path, box_id: &str) -> Result<JsonVal, MirageError>
         .get(box_id)
         .ok_or_else(|| MirageError::new("W007_UNKNOWN_BOX", format!("Unknown box '{box_id}'")))?;
     let base = check_source(&m.schema_src, None, None, &CheckOptions { allow_holes: false })?;
-    let checked = check_source(bsrc, Some(&base.schema), None, &CheckOptions { allow_holes: false })?;
-    let brick = checked
-        .bricks
-        .values()
-        .next()
-        .ok_or_else(|| MirageError::new("W006_NO_BRICK", format!("No brick in box '{box_id}'")))?;
+    let peers = compile_peer_bricks(&m, &base.schema, box_id);
+    let checked = check_source(bsrc, Some(&base.schema), Some(&peers), &CheckOptions { allow_holes: false })?;
+    let brick = select_entry_brick(&checked, box_id)?;
     let mut roots = brick.param_types.clone();
     roots.push(brick.return_ty.clone());
     let scoped = base.schema.minimal_scope(&roots);
@@ -187,12 +219,9 @@ pub fn cmd_world_swap(dir: &Path, box_id: &str, new_src: &str, run_z3: bool) -> 
         return Err(MirageError::new("W007_UNKNOWN_BOX", format!("Unknown box '{box_id}'")));
     }
     let base = check_source(&m.schema_src, None, None, &CheckOptions { allow_holes: false })?;
-    let checked = check_source(new_src, Some(&base.schema), None, &CheckOptions { allow_holes: false })?;
-    let brick = checked
-        .bricks
-        .values()
-        .next()
-        .ok_or_else(|| MirageError::new("W006_NO_BRICK", format!("No brick found for '{box_id}'")))?;
+    let peers = compile_peer_bricks(&m, &base.schema, box_id);
+    let checked = check_source(new_src, Some(&base.schema), Some(&peers), &CheckOptions { allow_holes: false })?;
+    let brick = select_entry_brick(&checked, box_id)?;
     let mut z3_json = JsonVal::Null;
     if run_z3 {
         let zrep = verify_brick_z3(brick, &checked.schema, &checked.bricks, None)?;

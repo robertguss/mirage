@@ -123,10 +123,12 @@ impl Value {
 struct Evaluator<'a> {
     bricks_by_hash: &'a BTreeMap<String, &'a CanonicalBrick>,
     env: Vec<Value>,
+    fuel_used: u64,
 }
 
 impl<'a> Evaluator<'a> {
     fn eval(&mut self, expr: &IrExpr) -> Result<Value, MirageError> {
+        self.fuel_used = self.fuel_used.saturating_add(1);
         match &expr.kind {
             IrKind::IntLit(n) => Ok(Value::Int(*n)),
             IrKind::BoolLit(b) => Ok(Value::Bool(*b)),
@@ -179,21 +181,25 @@ impl<'a> Evaluator<'a> {
             IrKind::ResultOk(inner) => Ok(Value::ResultOk(Box::new(self.eval(inner)?))),
             IrKind::ResultErr(inner) => Ok(Value::ResultErr(Box::new(self.eval(inner)?))),
             IrKind::Builtin { op, args } => self.eval_builtin(*op, args),
-            IrKind::CallBrick { callee_hash, args, .. } => {
-                let mut vals = Vec::with_capacity(args.len());
-                for a in args {
-                    vals.push(self.eval(a)?);
-                }
-                let callee = self
-                    .bricks_by_hash
-                    .get(callee_hash)
-                    .copied()
-                    .ok_or_else(|| MirageError::new("E005_CALLEE_MISSING", format!("Missing callee hash {callee_hash}")))?;
-                let mut sub = Evaluator { bricks_by_hash: self.bricks_by_hash, env: vals };
-                sub.eval(&callee.body)
-            }
+            IrKind::CallBrick { callee_hash, args, .. } => self.eval_call_brick(callee_hash, args),
             IrKind::Hole { name } => Err(MirageError::new("H001_UNFILLED_HOLE", format!("Cannot evaluate unfilled hole ?{name}"))),
         }
+    }
+
+    fn eval_call_brick(&mut self, callee_hash: &str, args: &[IrExpr]) -> Result<Value, MirageError> {
+        let mut vals = Vec::with_capacity(args.len());
+        for a in args {
+            vals.push(self.eval(a)?);
+        }
+        let callee = self
+            .bricks_by_hash
+            .get(callee_hash)
+            .copied()
+            .ok_or_else(|| MirageError::new("E005_CALLEE_MISSING", format!("Missing callee hash {callee_hash}")))?;
+        let mut sub = Evaluator { bricks_by_hash: self.bricks_by_hash, env: vals, fuel_used: 0 };
+        let res = sub.eval(&callee.body)?;
+        self.fuel_used = self.fuel_used.saturating_add(sub.fuel_used);
+        Ok(res)
     }
 
     fn eval_binary(&mut self, op: BinOp, left: &IrExpr, right: &IrExpr) -> Result<Value, MirageError> {
@@ -304,62 +310,66 @@ impl<'a> Evaluator<'a> {
             BuiltinOp::StrContains => Ok(Value::Bool(vals[0].as_str()?.contains(vals[1].as_str()?))),
             BuiltinOp::ListEmpty | BuiltinOp::ListLen | BuiltinOp::ListGet | BuiltinOp::ListPush | BuiltinOp::ListContains
             | BuiltinOp::MapEmpty | BuiltinOp::MapLen | BuiltinOp::MapContains | BuiltinOp::MapGet | BuiltinOp::MapPut | BuiltinOp::MapKeys => {
-                eval_collection_builtin(op, vals)
+                let (res, cost) = eval_collection_builtin(op, vals)?;
+                self.fuel_used = self.fuel_used.saturating_add(cost);
+                Ok(res)
             }
             _ => eval_security_builtin(op, vals),
         }
     }
 }
 
-fn eval_collection_builtin(op: BuiltinOp, mut vals: Vec<Value>) -> Result<Value, MirageError> {
+fn eval_collection_builtin(op: BuiltinOp, mut vals: Vec<Value>) -> Result<(Value, u64), MirageError> {
     match op {
-        BuiltinOp::ListEmpty => Ok(Value::List(Vec::new())),
+        BuiltinOp::ListEmpty => Ok((Value::List(Vec::new()), 1)),
         BuiltinOp::ListLen => match &vals[0] {
-            Value::List(xs) => Ok(Value::Int(xs.len() as i64)),
+            Value::List(xs) => Ok((Value::Int(xs.len() as i64), 1)),
             _ => Err(MirageError::new("E001_RUNTIME_TYPE", "list_len requires List")),
         },
         BuiltinOp::ListGet => match &vals[0] {
             Value::List(xs) => {
                 let i = vals[1].as_i64()?;
                 let u = usize::try_from(i).ok().filter(|idx| *idx < xs.len()).ok_or_else(|| MirageError::new("E009_BOUNDS", "list_get out of bounds"))?;
-                Ok(xs[u].clone())
+                Ok((xs[u].clone(), 1))
             }
             _ => Err(MirageError::new("E001_RUNTIME_TYPE", "list_get requires List")),
         },
         BuiltinOp::ListPush => match vals.remove(0) {
             Value::List(mut xs) => {
+                let cost = xs.len() as u64 + 1;
                 xs.push(vals.remove(0));
-                Ok(Value::List(xs))
+                Ok((Value::List(xs), cost))
             }
             _ => Err(MirageError::new("E001_RUNTIME_TYPE", "list_push requires List")),
         },
         BuiltinOp::ListContains => match &vals[0] {
-            Value::List(xs) => Ok(Value::Bool(xs.contains(&vals[1]))),
+            Value::List(xs) => Ok((Value::Bool(xs.contains(&vals[1])), xs.len() as u64 + 1)),
             _ => Err(MirageError::new("E001_RUNTIME_TYPE", "list_contains requires List")),
         },
-        BuiltinOp::MapEmpty => Ok(Value::Map(BTreeMap::new())),
+        BuiltinOp::MapEmpty => Ok((Value::Map(BTreeMap::new()), 1)),
         BuiltinOp::MapLen => match &vals[0] {
-            Value::Map(m) => Ok(Value::Int(m.len() as i64)),
+            Value::Map(m) => Ok((Value::Int(m.len() as i64), 1)),
             _ => Err(MirageError::new("E001_RUNTIME_TYPE", "map_len requires Map")),
         },
         BuiltinOp::MapContains => match &vals[0] {
-            Value::Map(m) => Ok(Value::Bool(m.contains_key(&val_map_key(&vals[1])?))),
+            Value::Map(m) => Ok((Value::Bool(m.contains_key(&val_map_key(&vals[1])?)), 2)),
             _ => Err(MirageError::new("E001_RUNTIME_TYPE", "map_contains requires Map")),
         },
         BuiltinOp::MapGet => match &vals[0] {
-            Value::Map(m) => Ok(m.get(&val_map_key(&vals[1])?).cloned().unwrap_or_else(|| vals[2].clone())),
+            Value::Map(m) => Ok((m.get(&val_map_key(&vals[1])?).cloned().unwrap_or_else(|| vals[2].clone()), 2)),
             _ => Err(MirageError::new("E001_RUNTIME_TYPE", "map_get requires Map")),
         },
         BuiltinOp::MapPut => match vals.remove(0) {
             Value::Map(mut m) => {
+                let cost = m.len() as u64 + 1;
                 let k = val_map_key(&vals[0])?;
                 m.insert(k, vals[1].clone());
-                Ok(Value::Map(m))
+                Ok((Value::Map(m), cost))
             }
             _ => Err(MirageError::new("E001_RUNTIME_TYPE", "map_put requires Map")),
         },
         BuiltinOp::MapKeys => match &vals[0] {
-            Value::Map(m) => Ok(Value::List(m.keys().map(|k| Value::Str(k.clone())).collect())),
+            Value::Map(m) => Ok((Value::List(m.keys().map(|k| Value::Str(k.clone())).collect()), m.len() as u64 + 1)),
             _ => Err(MirageError::new("E001_RUNTIME_TYPE", "map_keys requires Map")),
         },
         _ => unreachable!(),
@@ -385,6 +395,13 @@ fn eval_security_builtin(op: BuiltinOp, mut vals: Vec<Value>) -> Result<Value, M
             Ok(Value::Int(v.clamp(lo, hi)))
         }
         BuiltinOp::RedactPii => Ok(Value::Str("[REDACTED]".to_string())),
+        BuiltinOp::PiiWrap => Ok(vals.remove(0)),
+        BuiltinOp::PiiLen => match &vals[0] {
+            Value::Str(s) => Ok(Value::Int(s.len() as i64)),
+            Value::Bytes(bs) => Ok(Value::Int(bs.len() as i64)),
+            _ => Err(MirageError::new("E001_RUNTIME_TYPE", "pii_len requires Pii<Str|Bytes>")),
+        },
+        BuiltinOp::PiiEq => Ok(Value::Bool(vals[0] == vals[1])),
         BuiltinOp::BudgetRemaining | BuiltinOp::BudgetClose => Ok(Value::Int(vals[0].as_i64()?)),
         BuiltinOp::BudgetSpend => {
             let rem = vals[0].as_i64()?;
@@ -406,16 +423,25 @@ fn val_map_key(v: &Value) -> Result<String, MirageError> {
     }
 }
 
-pub fn eval_brick(
+pub fn eval_brick_metered(
     brick: &CanonicalBrick,
     args: Vec<Value>,
     all_bricks: &BTreeMap<String, CanonicalBrick>,
-) -> Result<Value, MirageError> {
+) -> Result<(Value, u64), MirageError> {
     assert!(args.len() == brick.param_types.len());
     let mut by_hash = BTreeMap::new();
     for b in all_bricks.values() {
         by_hash.insert(b.merkle_hash.clone(), b);
     }
-    let mut ev = Evaluator { bricks_by_hash: &by_hash, env: args };
-    ev.eval(&brick.body)
+    let mut ev = Evaluator { bricks_by_hash: &by_hash, env: args, fuel_used: 0 };
+    let val = ev.eval(&brick.body)?;
+    Ok((val, ev.fuel_used))
+}
+
+pub fn eval_brick(
+    brick: &CanonicalBrick,
+    args: Vec<Value>,
+    all_bricks: &BTreeMap<String, CanonicalBrick>,
+) -> Result<Value, MirageError> {
+    eval_brick_metered(brick, args, all_bricks).map(|(v, _)| v)
 }

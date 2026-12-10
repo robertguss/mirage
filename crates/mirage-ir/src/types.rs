@@ -115,6 +115,32 @@ impl Ty {
         }
     }
 
+    pub fn contains_trusted(&self, schema: &Schema) -> bool {
+        let mut seen = BTreeSet::new();
+        self.contains_trusted_walk(schema, &mut seen)
+    }
+
+    fn contains_trusted_walk(&self, schema: &Schema, seen: &mut BTreeSet<String>) -> bool {
+        match self {
+            Self::Trusted(_) => true,
+            Self::Result(a, b) | Self::Map(a, b) => {
+                a.contains_trusted_walk(schema, seen) || b.contains_trusted_walk(schema, seen)
+            }
+            Self::List(a) | Self::Untrusted(a) | Self::Pii(a) => {
+                a.contains_trusted_walk(schema, seen)
+            }
+            Self::Record(name) => {
+                if !seen.insert(name.clone()) {
+                    return false;
+                }
+                schema.records.get(name).is_some_and(|r| {
+                    r.fields.iter().any(|(_, t)| t.contains_trusted_walk(schema, seen))
+                })
+            }
+            _ => false,
+        }
+    }
+
     pub fn collect_named_refs(&self, out: &mut BTreeSet<String>) {
         match self {
             Self::Record(n) | Self::Enum(n) => {

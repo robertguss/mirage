@@ -21,6 +21,12 @@ pub struct Z3Response {
     pub raw: String,
 }
 
+#[derive(Debug, Clone)]
+enum SExpr {
+    Atom(String),
+    List(Vec<SExpr>),
+}
+
 pub fn run_z3_smt2(script: &str, timeout_ms: Option<u64>) -> Result<Z3Response, MirageError> {
     assert!(!script.is_empty());
     let limit_ms = timeout_ms.unwrap_or(Z3_TIMEOUT_MS_DEFAULT);
@@ -46,9 +52,23 @@ pub fn run_z3_smt2(script: &str, timeout_ms: Option<u64>) -> Result<Z3Response, 
         .map_err(|e| MirageError::new("Z000_Z3_WAIT", format!("Failed waiting on z3: {e}")))?;
     let elapsed_ms = t0.elapsed().as_millis() as i64;
     let raw = String::from_utf8_lossy(&out.stdout).to_string();
+    let stderr_str = String::from_utf8_lossy(&out.stderr).to_string();
+    check_z3_script_errors(&raw, &stderr_str)?;
     let status = parse_z3_status(&raw);
     let model = if status == Z3Status::Sat { parse_z3_model(&raw) } else { BTreeMap::new() };
     Ok(Z3Response { status, model, elapsed_ms, raw })
+}
+
+fn check_z3_script_errors(stdout: &str, stderr: &str) -> Result<(), MirageError> {
+    for src in [stdout, stderr] {
+        for line in src.lines() {
+            let trimmed = line.trim();
+            if trimmed.starts_with("(error ") && !trimmed.contains("model is not available") {
+                return Err(MirageError::new("Z000_Z3_SCRIPT", format!("Z3 script error: {trimmed}")));
+            }
+        }
+    }
+    Ok(())
 }
 
 fn parse_z3_status(raw: &str) -> Z3Status {
@@ -67,45 +87,123 @@ fn parse_z3_status(raw: &str) -> Z3Status {
     Z3Status::Unknown
 }
 
-fn parse_z3_model(raw: &str) -> BTreeMap<String, JsonVal> {
-    let mut model = BTreeMap::new();
-    let lines: Vec<&str> = raw.lines().collect();
+fn tokenize_sexpr(raw: &str) -> Vec<String> {
+    let mut toks = Vec::new();
+    let bytes = raw.as_bytes();
     let mut i = 0;
-    while i < lines.len() {
-        let l = lines[i].trim();
-        if let Some(rest) = l.strip_prefix("(define-fun ") {
-            let parts: Vec<&str> = rest.split_whitespace().collect();
-            if parts.len() >= 3 {
-                let name = parts[0].to_string();
-                let mut val_line = String::new();
-                if i + 1 < lines.len() {
-                    val_line = lines[i + 1].trim().trim_end_matches(')').trim().to_string();
-                }
-                if let Some(jv) = parse_smt_atom(&val_line) {
-                    model.insert(name, jv);
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b.is_ascii_whitespace() {
+            i += 1;
+            continue;
+        }
+        if b == b'(' || b == b')' {
+            toks.push((b as char).to_string());
+            i += 1;
+            continue;
+        }
+        if b == b'"' {
+            let start = i;
+            i += 1;
+            while i < bytes.len() {
+                if bytes[i] == b'"' {
+                    i += 1;
+                    if i < bytes.len() && bytes[i] == b'"' {
+                        i += 1;
+                    } else {
+                        break;
+                    }
+                } else {
+                    i += 1;
                 }
             }
+            toks.push(raw[start..i].to_string());
+            continue;
         }
-        i += 1;
+        let start = i;
+        while i < bytes.len() && !bytes[i].is_ascii_whitespace() && bytes[i] != b'(' && bytes[i] != b')' {
+            i += 1;
+        }
+        toks.push(raw[start..i].to_string());
     }
-    model
+    toks
 }
 
-fn parse_smt_atom(raw: &str) -> Option<JsonVal> {
-    let s = raw.trim();
-    if s == "true" {
-        return Some(JsonVal::Bool(true));
+fn parse_sexpr_node(toks: &[String], pos: &mut usize, depth: usize) -> Option<SExpr> {
+    if depth > 64 || *pos >= toks.len() {
+        return None;
     }
-    if s == "false" {
-        return Some(JsonVal::Bool(false));
+    let tok = &toks[*pos];
+    *pos += 1;
+    if tok == "(" {
+        let mut items = Vec::new();
+        while *pos < toks.len() && toks[*pos] != ")" {
+            items.push(parse_sexpr_node(toks, pos, depth + 1)?);
+        }
+        if *pos < toks.len() && toks[*pos] == ")" {
+            *pos += 1;
+        }
+        Some(SExpr::List(items))
+    } else if tok == ")" {
+        None
+    } else {
+        Some(SExpr::Atom(tok.clone()))
     }
-    if let Ok(n) = s.parse::<i64>() {
-        return Some(JsonVal::Int(n));
+}
+
+fn sexpr_to_json(node: &SExpr) -> Option<JsonVal> {
+    match node {
+        SExpr::Atom(s) if s == "true" => Some(JsonVal::Bool(true)),
+        SExpr::Atom(s) if s == "false" => Some(JsonVal::Bool(false)),
+        SExpr::Atom(s) => s.parse::<i64>().ok().map(JsonVal::Int),
+        SExpr::List(items) if items.len() == 2 => {
+            if let (SExpr::Atom(op), SExpr::Atom(num)) = (&items[0], &items[1]) {
+                if op == "-" {
+                    if let Ok(u) = num.parse::<u64>() {
+                        if u == 9_223_372_036_854_775_808_u64 {
+                            return Some(JsonVal::Int(i64::MIN));
+                        }
+                        if let Ok(n) = i64::try_from(u) {
+                            return Some(JsonVal::Int(-n));
+                        }
+                    }
+                }
+            }
+            None
+        }
+        _ => None,
     }
-    if let Some(inner) = s.strip_prefix("(- ").and_then(|x| x.strip_suffix(')')) {
-        if let Ok(n) = inner.trim().parse::<i64>() {
-            return Some(JsonVal::Int(-n));
+}
+
+fn collect_define_funs(node: &SExpr, out: &mut BTreeMap<String, JsonVal>) {
+    let SExpr::List(items) = node else { return; };
+    if items.len() >= 5 {
+        if let (SExpr::Atom(head), SExpr::Atom(name), SExpr::List(params)) = (&items[0], &items[1], &items[2]) {
+            if head == "define-fun" && params.is_empty() {
+                if let Some(jv) = sexpr_to_json(&items[4]) {
+                    out.insert(name.clone(), jv);
+                }
+                return;
+            }
         }
     }
-    None
+    for child in items {
+        collect_define_funs(child, out);
+    }
+}
+
+pub fn parse_z3_model(raw: &str) -> BTreeMap<String, JsonVal> {
+    let mut model = BTreeMap::new();
+    let toks = tokenize_sexpr(raw);
+    let mut pos = 0;
+    while pos < toks.len() {
+        if toks[pos] == "(" {
+            if let Some(tree) = parse_sexpr_node(&toks, &mut pos, 0) {
+                collect_define_funs(&tree, &mut model);
+            }
+        } else {
+            pos += 1;
+        }
+    }
+    model
 }

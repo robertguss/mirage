@@ -1,7 +1,7 @@
 use crate::solver::{Z3Status, run_z3_smt2};
 use mirage_core::error::MirageError;
 use mirage_core::json::JsonVal;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::Instant;
 
 #[derive(Debug, Clone)]
@@ -43,7 +43,7 @@ impl LooseSpecProbeReport {
     }
 }
 
-fn compile_expr_to_smt(node: &JsonVal) -> Result<String, MirageError> {
+fn compile_expr_to_smt(node: &JsonVal, allowed_vars: &BTreeSet<String>) -> Result<String, MirageError> {
     if let Some(n) = node.as_i64() {
         return Ok(if n < 0 { format!("(- {})", -(n as i128)) } else { n.to_string() });
     }
@@ -51,7 +51,13 @@ fn compile_expr_to_smt(node: &JsonVal) -> Result<String, MirageError> {
         return Ok(if b { "true" } else { "false" }.to_string());
     }
     if let Some(s) = node.as_str() {
-        return Ok(s.to_string());
+        if !allowed_vars.contains(s) {
+            return Err(MirageError::new(
+                "LS004_UNKNOWN_VAR",
+                format!("Undeclared identifier '{s}' in Loose-Spec expression"),
+            ));
+        }
+        return Ok(format!("ls_{s}"));
     }
     let Some(obj) = node.as_obj() else {
         return Err(MirageError::new("LS001_EXPR", "Unsupported Loose-Spec expression node"));
@@ -66,7 +72,7 @@ fn compile_expr_to_smt(node: &JsonVal) -> Result<String, MirageError> {
         .ok_or_else(|| MirageError::new("LS001_EXPR", "Expression object missing 'args'"))?;
     let mut compiled = Vec::with_capacity(args.len());
     for a in args {
-        compiled.push(compile_expr_to_smt(a)?);
+        compiled.push(compile_expr_to_smt(a, allowed_vars)?);
     }
     let smt_op = match op {
         "+" | "-" | "*" | "=" | "<" | "<=" | ">" | ">=" | "and" | "or" | "not" | "ite" => op,
@@ -83,7 +89,11 @@ fn compile_expr_to_smt(node: &JsonVal) -> Result<String, MirageError> {
     Ok(format!("({smt_op} {})", compiled.join(" ")))
 }
 
-fn build_spec_pred(spec: &JsonVal, out_sym: &str) -> Result<String, MirageError> {
+fn build_spec_pred(
+    spec: &JsonVal,
+    out_sym: &str,
+    allowed_vars: &BTreeSet<String>,
+) -> Result<String, MirageError> {
     let rules = spec
         .get("rules")
         .and_then(|v| v.as_arr())
@@ -94,7 +104,7 @@ fn build_spec_pred(spec: &JsonVal, out_sym: &str) -> Result<String, MirageError>
     let mut clauses = Vec::with_capacity(rules.len());
     for rule in rules {
         let cond = match rule.get("when") {
-            Some(w) => compile_expr_to_smt(w)?,
+            Some(w) => compile_expr_to_smt(w, allowed_vars)?,
             None => "true".to_string(),
         };
         let outs = rule
@@ -106,7 +116,7 @@ fn build_spec_pred(spec: &JsonVal, out_sym: &str) -> Result<String, MirageError>
         }
         let mut eqs = Vec::with_capacity(outs.len());
         for o in outs {
-            let expr = compile_expr_to_smt(o)?;
+            let expr = compile_expr_to_smt(o, allowed_vars)?;
             eqs.push(format!("(= {out_sym} {expr})"));
         }
         let disj = if eqs.len() == 1 { eqs[0].clone() } else { format!("(or {})", eqs.join(" ")) };
@@ -115,18 +125,28 @@ fn build_spec_pred(spec: &JsonVal, out_sym: &str) -> Result<String, MirageError>
     Ok(if clauses.len() == 1 { clauses[0].clone() } else { format!("(and {})", clauses.join(" ")) })
 }
 
-fn build_header(spec: &JsonVal) -> Result<(String, Vec<(String, String)>), MirageError> {
+fn is_valid_ident(name: &str) -> bool {
+    !name.is_empty()
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        && !name.as_bytes()[0].is_ascii_digit()
+}
+
+fn build_header(spec: &JsonVal) -> Result<(String, Vec<(String, String)>, BTreeSet<String>), MirageError> {
     let inputs = spec
         .get("inputs")
         .and_then(|v| v.as_arr())
         .ok_or_else(|| MirageError::new("LS003_INPUTS", "Loose-Spec JSON requires 'inputs' array"))?;
     let mut script = String::new();
     let mut vars = Vec::new();
+    let mut allowed = BTreeSet::new();
     for inp in inputs {
         let name = inp
             .get("name")
             .and_then(|v| v.as_str())
             .ok_or_else(|| MirageError::new("LS003_INPUTS", "Input missing 'name'"))?;
+        if !is_valid_ident(name) {
+            return Err(MirageError::new("LS003_INPUTS", format!("Invalid input identifier '{name}'")));
+        }
         let ty = inp
             .get("ty")
             .and_then(|v| v.as_str())
@@ -136,16 +156,17 @@ fn build_header(spec: &JsonVal) -> Result<(String, Vec<(String, String)>), Mirag
             "Bool" => "Bool",
             _ => return Err(MirageError::new("LS003_INPUTS", format!("Unsupported input ty '{ty}'"))),
         };
-        script.push_str(&format!("(declare-const {name} {smt_ty})\n"));
+        allowed.insert(name.to_string());
+        script.push_str(&format!("(declare-const ls_{name} {smt_ty})\n"));
         vars.push((name.to_string(), smt_ty.to_string()));
     }
     if let Some(pres) = spec.get("preconditions").and_then(|v| v.as_arr()) {
         for p in pres {
-            let expr = compile_expr_to_smt(p)?;
+            let expr = compile_expr_to_smt(p, &allowed)?;
             script.push_str(&format!("(assert {expr})\n"));
         }
     }
-    Ok((script, vars))
+    Ok((script, vars, allowed))
 }
 
 pub fn merge_loose_specs(spec_a: &JsonVal, spec_b: &JsonVal) -> Result<JsonVal, MirageError> {
@@ -153,10 +174,7 @@ pub fn merge_loose_specs(spec_a: &JsonVal, spec_b: &JsonVal) -> Result<JsonVal, 
         .get("inputs")
         .ok_or_else(|| MirageError::new("LS003_INPUTS", "spec_a missing 'inputs'"))?
         .clone();
-    let preconditions = spec_a
-        .get("preconditions")
-        .cloned()
-        .unwrap_or(JsonVal::Arr(Vec::new()));
+    let preconditions = spec_a.get("preconditions").cloned().unwrap_or(JsonVal::Arr(Vec::new()));
     let mut rules = Vec::new();
     let ra = spec_a.get("rules").and_then(|v| v.as_arr()).ok_or_else(|| MirageError::new("LS002_RULES", "spec_a missing 'rules'"))?;
     let rb = spec_b.get("rules").and_then(|v| v.as_arr()).ok_or_else(|| MirageError::new("LS002_RULES", "spec_b missing 'rules'"))?;
@@ -175,10 +193,7 @@ pub fn merge_loose_specs(spec_a: &JsonVal, spec_b: &JsonVal) -> Result<JsonVal, 
                     }
                 }
             }
-            rules.push(JsonVal::obj(vec![
-                ("when", combined_when),
-                ("allowed_outputs", JsonVal::Arr(merged_outs)),
-            ]));
+            rules.push(JsonVal::obj(vec![("when", combined_when), ("allowed_outputs", JsonVal::Arr(merged_outs))]));
         }
     }
     Ok(JsonVal::obj(vec![
@@ -191,9 +206,9 @@ pub fn merge_loose_specs(spec_a: &JsonVal, spec_b: &JsonVal) -> Result<JsonVal, 
 pub fn probe_loose_spec(spec: &JsonVal, max_questions: usize) -> Result<LooseSpecProbeReport, MirageError> {
     assert!(max_questions >= 1 && max_questions <= 16);
     let t0 = Instant::now();
-    let (header, vars) = build_header(spec)?;
-    let pred_o1 = build_spec_pred(spec, "mirage_o1")?;
-    let pred_o2 = build_spec_pred(spec, "mirage_o2")?;
+    let (header, vars, allowed) = build_header(spec)?;
+    let pred_o1 = build_spec_pred(spec, "mirage_o1", &allowed)?;
+    let pred_o2 = build_spec_pred(spec, "mirage_o2", &allowed)?;
     let real_script = format!("{header}(declare-const mirage_o1 Int)\n(assert {pred_o1})\n(check-sat)\n");
     let real_resp = run_z3_smt2(&real_script, None)?;
     if real_resp.status != Z3Status::Sat {
@@ -223,7 +238,8 @@ pub fn probe_loose_spec(spec: &JsonVal, max_questions: usize) -> Result<LooseSpe
         let mut inp_map = BTreeMap::new();
         let mut neq_terms = Vec::new();
         for (vname, vty) in &vars {
-            let val = resp.model.get(vname).cloned().unwrap_or_else(|| {
+            let smt_name = format!("ls_{vname}");
+            let val = resp.model.get(&smt_name).cloned().unwrap_or_else(|| {
                 if vty == "Bool" { JsonVal::Bool(false) } else { JsonVal::Int(0) }
             });
             let smt_v = match &val {
@@ -231,7 +247,7 @@ pub fn probe_loose_spec(spec: &JsonVal, max_questions: usize) -> Result<LooseSpe
                 JsonVal::Int(n) => if *n < 0 { format!("(- {})", -(*n as i128)) } else { n.to_string() },
                 _ => "0".to_string(),
             };
-            neq_terms.push(format!("(not (= {vname} {smt_v}))"));
+            neq_terms.push(format!("(not (= {smt_name} {smt_v}))"));
             inp_map.insert(vname.clone(), val);
         }
         if !neq_terms.is_empty() {

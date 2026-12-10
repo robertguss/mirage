@@ -168,8 +168,9 @@ impl Parser {
                 TokKind::KwSpendLimit => {
                     self.bump();
                     if let TokKind::Int(n) = self.peek().kind {
+                        let lim = i64::try_from(n).map_err(|_| self.err_here("P002_INT_OVERFLOW", "spend_limit exceeds i64"))?;
                         self.bump();
-                        spend_limit = Some(n);
+                        spend_limit = Some(lim);
                     } else {
                         return Err(self.err_here("P003_PARSE", "Expected integer after spend_limit"));
                     }
@@ -315,8 +316,9 @@ impl Parser {
         let fuel_max = if self.peek().kind == TokKind::KwMax {
             self.bump();
             if let TokKind::Int(n) = self.peek().kind {
+                let lim = i64::try_from(n).map_err(|_| self.err_here("P002_INT_OVERFLOW", "max fuel exceeds i64"))?;
                 self.bump();
-                Some(n)
+                Some(lim)
             } else {
                 return Err(self.err_here("P003_PARSE", "Expected integer after max"));
             }
@@ -438,6 +440,10 @@ impl Parser {
             TokKind::Minus => {
                 let sp = self.bump().span;
                 self.count_node()?;
+                if let TokKind::Int(9_223_372_036_854_775_808_u64) = self.peek().kind {
+                    self.bump();
+                    return Ok(ExprAst { kind: ExprKind::IntLit(i64::MIN), span: sp });
+                }
                 let e = self.parse_unary(depth + 1)?;
                 Ok(ExprAst { kind: ExprKind::Unary { op: UnOp::Neg, expr: Box::new(e) }, span: sp })
             }
@@ -511,7 +517,11 @@ impl Parser {
         self.count_node()?;
         let tok = self.peek().clone();
         match tok.kind {
-            TokKind::Int(v) => { self.bump(); Ok(ExprAst { kind: ExprKind::IntLit(v), span: tok.span }) }
+            TokKind::Int(v) => {
+                let n = i64::try_from(v).map_err(|_| MirageError::new("P002_INT_OVERFLOW", "Integer literal exceeds i64::MAX").with_span(tok.span.line, tok.span.col))?;
+                self.bump();
+                Ok(ExprAst { kind: ExprKind::IntLit(n), span: tok.span })
+            }
             TokKind::KwTrue => { self.bump(); Ok(ExprAst { kind: ExprKind::BoolLit(true), span: tok.span }) }
             TokKind::KwFalse => { self.bump(); Ok(ExprAst { kind: ExprKind::BoolLit(false), span: tok.span }) }
             TokKind::Str(s) => { self.bump(); Ok(ExprAst { kind: ExprKind::StrLit(s), span: tok.span }) }

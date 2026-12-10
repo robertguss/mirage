@@ -112,6 +112,7 @@ fn test_modular_z3_contracts_rule_audit_and_scale() {
     let ok_src = r#"
 brick split_balance(old_bal: Int) -> Int
     requires old_bal >= 0
+    requires old_bal <= 1000000000
     ensures result >= 0
     ensures result <= old_bal
 {
@@ -126,6 +127,7 @@ brick split_balance(old_bal: Int) -> Int
     let buggy_src = r#"
 brick leaky_split(old_bal: Int) -> Int
     requires old_bal >= 0
+    requires old_bal <= 1000000000
     ensures result == old_bal
 {
     let avail = (old_bal * 90) / 100;
@@ -139,10 +141,11 @@ brick leaky_split(old_bal: Int) -> Int
     let weak_src = "brick weak(x: Int) -> Int ensures true { x + 1 }";
     assert_eq!(cmd_check(weak_src, true, true, false).expect_err("weak spec").code, "R001_WEAK_SPEC");
 
-    let mut chain = String::from("brick b0(x: Int) -> Int requires x >= 0 ensures result >= 1 { x + 1 }\n");
+    let mut chain = String::from("brick b0(x: Int) -> Int requires x >= 0 requires x <= 1000000 ensures result >= 1 ensures result <= 1000001 { x + 1 }\n");
     for i in 1..8 {
         chain.push_str(&format!(
-            "brick b{i}(x: Int) -> Int requires x >= 0 ensures result >= 1 {{ b{}(x) + 1 }}\n",
+            "brick b{i}(x: Int) -> Int requires x >= 0 requires x <= 1000000 ensures result >= 1 ensures result <= {} {{ b{}(x) + 1 }}\n",
+            1000001 + i,
             i - 1
         ));
     }
@@ -284,8 +287,8 @@ fn test_durable_world_real_http_cable_replay_rewind_and_mcp() {
     assert_eq!(r2.status, 200);
 
     let mut replayer = CableReplayer::from_jsonl(&journal).expect("load cables");
-    assert_eq!(replayer.replay_call("fx_api", "GET", "/fx/EUR").expect("replay 1").resp_body, "{\"rate\":10850}");
-    assert_eq!(replayer.replay_call("wire_api", "POST", "/wire").expect("replay 2").status, 200);
+    assert_eq!(replayer.replay_call("fx_api", "GET", "/fx/EUR", "").expect("replay 1").resp_body, "{\"rate\":10850}");
+    assert_eq!(replayer.replay_call("wire_api", "POST", "/wire", "{\"cents\":500}").expect("replay 2").status, 200);
     assert_eq!(replayer.replay_hits, 2);
     assert_eq!(replayer.live_network_calls, 0);
 
@@ -296,8 +299,8 @@ record UnrelatedA { a1: Int, a2: Str, a3: Bool }
 record UnrelatedB { b1: UnrelatedA, b2: Int }
 record UnrelatedC { c1: UnrelatedB, c2: Str }
 "#;
-    let box_v1 = "brick fee_step(req: FeeReq) -> Int requires req.gross >= 0 ensures result >= 0 { (req.gross * 5) / 100 }";
-    let box_v2 = "brick fee_step(req: FeeReq) -> Int requires req.gross >= 0 ensures result >= 0 { (req.gross * 3) / 100 }";
+    let box_v1 = "brick fee_step(req: FeeReq) -> Int requires req.gross >= 0 requires req.gross <= 1000000000 ensures result >= 0 { (req.gross * 5) / 100 }";
+    let box_v2 = "brick fee_step(req: FeeReq) -> Int requires req.gross >= 0 requires req.gross <= 1000000000 ensures result >= 0 { (req.gross * 3) / 100 }";
     cmd_world_init(&dir, schema, &[("pricing".to_string(), box_v1.to_string())]).expect("init");
     let scope = cmd_world_scope(&dir, "pricing").expect("scope");
     let scoped_bytes = scope.get("scoped_bytes").and_then(|v| v.as_i64()).unwrap();

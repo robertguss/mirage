@@ -132,6 +132,7 @@ where
     let hash = domain_hash_hex("mirage.scar.v1", payload.to_compact_string().as_bytes());
     let scar_id = format!("scar_{}", &hash[..12]);
     let scar = JsonVal::obj(vec![
+        ("kind", JsonVal::Str("invariant".to_string())),
         ("scar_id", JsonVal::Str(scar_id)),
         ("invariant", JsonVal::Str(target_inv.to_string())),
         ("original_len", JsonVal::Int(events.len() as i64)),
@@ -139,6 +140,124 @@ where
         ("events", JsonVal::Arr(cur)),
     ]);
     (scar, best_trace)
+}
+
+fn step_matches_assertion(target: &TraceStep, assertion: &JsonVal) -> bool {
+    let mut matched = false;
+    if let Some(want_status) = assertion.get("http_status_eq").and_then(|v| v.as_i64()) {
+        if target.output.get("http_status").and_then(|v| v.as_i64()) != Some(want_status) {
+            return false;
+        }
+        matched = true;
+    }
+    if let Some(needle) = assertion.get("output_contains").and_then(|v| v.as_str()) {
+        if !target.output.to_compact_string().contains(needle) {
+            return false;
+        }
+        matched = true;
+    }
+    matched
+}
+
+pub fn violates_forbidden_assertion(trace: &[TraceStep], assertion: &JsonVal) -> bool {
+    if trace.is_empty() {
+        return false;
+    }
+    if let Some(step_idx) = assertion.get("step").and_then(|v| v.as_i64()) {
+        let idx = if step_idx < 0 {
+            trace.len().saturating_sub(step_idx.unsigned_abs() as usize)
+        } else {
+            step_idx as usize
+        };
+        return trace.get(idx).is_some_and(|t| step_matches_assertion(t, assertion));
+    }
+    trace.iter().any(|t| step_matches_assertion(t, assertion))
+}
+
+pub fn shrink_exploit_receipt_to_scar<F>(
+    attack_class: &str,
+    events: &[JsonVal],
+    forbidden_assertion: &JsonVal,
+    mut runner: F,
+) -> Option<(JsonVal, Vec<TraceStep>)>
+where
+    F: FnMut(&[JsonVal]) -> TraceRunOutcome,
+{
+    let first = runner(events);
+    if !violates_forbidden_assertion(&first.causal_trace, forbidden_assertion) {
+        return None;
+    }
+    let mut cur: Vec<JsonVal> = events.to_vec();
+    let mut best_trace = first.causal_trace;
+    let mut iters = 0usize;
+    let mut changed = true;
+    while changed && cur.len() > 1 && iters < SCAR_SHRINK_ITERS_MAX {
+        changed = false;
+        let mut i = 0;
+        while i < cur.len() && iters < SCAR_SHRINK_ITERS_MAX {
+            iters += 1;
+            let mut cand = cur.clone();
+            cand.remove(i);
+            let out = runner(&cand);
+            if violates_forbidden_assertion(&out.causal_trace, forbidden_assertion) {
+                cur = cand;
+                best_trace = out.causal_trace;
+                changed = true;
+                break;
+            }
+            i += 1;
+        }
+    }
+    let payload = JsonVal::obj(vec![
+        ("attack_class", JsonVal::Str(attack_class.to_string())),
+        ("events", JsonVal::Arr(cur.clone())),
+        ("forbidden_assertion", forbidden_assertion.clone()),
+    ]);
+    let hash = domain_hash_hex("mirage.exploit_scar.v1", payload.to_compact_string().as_bytes());
+    let scar = JsonVal::obj(vec![
+        ("kind", JsonVal::Str("exploit_receipt".to_string())),
+        ("scar_id", JsonVal::Str(format!("scar_{}", &hash[..12]))),
+        ("attack_class", JsonVal::Str(attack_class.to_string())),
+        ("original_len", JsonVal::Int(events.len() as i64)),
+        ("shrunk_len", JsonVal::Int(cur.len() as i64)),
+        ("events", JsonVal::Arr(cur)),
+        ("forbidden_assertion", forbidden_assertion.clone()),
+    ]);
+    Some((scar, best_trace))
+}
+
+fn replay_scars<R>(scars: &[JsonVal], t0: Instant, total_events: &mut usize, runner: &mut R) -> Option<FuzzReport>
+where
+    R: FnMut(&[JsonVal]) -> TraceRunOutcome,
+{
+    for scar in scars {
+        let Some(evs) = scar.get("events").and_then(|v| v.as_arr()) else { continue; };
+        *total_events += evs.len();
+        let out = runner(evs);
+        let receipt_hit = scar
+            .get("forbidden_assertion")
+            .is_some_and(|fa| violates_forbidden_assertion(&out.causal_trace, fa));
+        if !out.ok || receipt_hit {
+            let sid = scar.get("scar_id").and_then(|v| v.as_str()).unwrap_or("scar_unknown");
+            let inv = if receipt_hit {
+                scar.get("attack_class").and_then(|v| v.as_str()).map(String::from)
+            } else {
+                out.invariant
+            };
+            return Some(FuzzReport {
+                ok: false,
+                blocked_by: Some(format!("SCAR:{sid}")),
+                invariant: inv,
+                scars_checked: scars.len(),
+                seeds_run: 0,
+                events_replayed: *total_events,
+                elapsed_ms: t0.elapsed().as_millis() as i64,
+                new_scar: None,
+                causal_trace: out.causal_trace.iter().map(TraceStep::to_json).collect(),
+            });
+        }
+    }
+    None
 }
 
 pub fn run_vopr_fuzz<G, R>(
@@ -155,24 +274,8 @@ where
     let seed_count = seeds.unwrap_or(VOPR_SEEDS_DEFAULT);
     assert!(seed_count >= 1 && seed_count <= 1_000);
     let mut total_events = 0usize;
-    for scar in scars {
-        let Some(evs) = scar.get("events").and_then(|v| v.as_arr()) else { continue; };
-        total_events += evs.len();
-        let out = runner(evs);
-        if !out.ok {
-            let sid = scar.get("scar_id").and_then(|v| v.as_str()).unwrap_or("scar_unknown");
-            return FuzzReport {
-                ok: false,
-                blocked_by: Some(format!("SCAR:{sid}")),
-                invariant: out.invariant,
-                scars_checked: scars.len(),
-                seeds_run: 0,
-                events_replayed: total_events,
-                elapsed_ms: t0.elapsed().as_millis() as i64,
-                new_scar: None,
-                causal_trace: out.causal_trace.iter().map(TraceStep::to_json).collect(),
-            };
-        }
+    if let Some(blocked) = replay_scars(scars, t0, &mut total_events, &mut runner) {
+        return blocked;
     }
     for s in 1..=seed_count {
         let evs = gen_seed_events(s as u64, VOPR_EVENTS_PER_SEED_MAX);

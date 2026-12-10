@@ -6,6 +6,15 @@ use mirage_ir::types::{Schema, Ty};
 use std::collections::BTreeMap;
 use std::time::Instant;
 
+const SMT_PRELUDE: &str = "\
+(define-const MIRAGE_I64_MIN Int (- 9223372036854775808))\n\
+(define-const MIRAGE_I64_MAX Int 9223372036854775807)\n\
+(define-fun mirage_in_i64 ((x Int)) Bool (and (>= x MIRAGE_I64_MIN) (<= x MIRAGE_I64_MAX)))\n\
+(define-fun mirage_tdiv ((a Int) (b Int)) Int (let ((q (div (abs a) (abs b)))) (ite (= (< a 0) (< b 0)) q (- q))))\n\
+(define-fun mirage_tmod ((a Int) (b Int)) Int (- a (* b (mirage_tdiv a b))))\n";
+
+const MAX_STATIC_UNROLL: i64 = 16;
+
 #[derive(Debug, Clone)]
 pub struct Obligation {
     pub code: String,
@@ -52,6 +61,7 @@ impl VerifyReport {
 #[derive(Debug, Clone)]
 enum SmtVal {
     Atom(String),
+    Seq { len_sym: String },
     Rec(BTreeMap<String, SmtVal>),
     Res { is_ok: String, ok_v: Box<SmtVal>, err_v: Box<SmtVal> },
     Opaque,
@@ -61,6 +71,13 @@ impl SmtVal {
     fn as_atom(&self) -> Option<&str> {
         match self {
             Self::Atom(s) => Some(s.as_str()),
+            _ => None,
+        }
+    }
+
+    fn as_seq_len(&self) -> Option<&str> {
+        match self {
+            Self::Seq { len_sym } => Some(len_sym.as_str()),
             _ => None,
         }
     }
@@ -75,6 +92,7 @@ struct SmtCtx<'a> {
     env: Vec<SmtVal>,
     fresh_id: usize,
     spend_terms: Vec<String>,
+    mangled_to_orig: BTreeMap<String, String>,
 }
 
 impl<'a> SmtCtx<'a> {
@@ -92,19 +110,29 @@ impl<'a> SmtCtx<'a> {
             env: Vec::new(),
             fresh_id: 0,
             spend_terms: Vec::new(),
+            mangled_to_orig: BTreeMap::new(),
         }
     }
 
     fn fresh_name(&mut self, prefix: &str) -> String {
         let id = self.fresh_id;
         self.fresh_id += 1;
-        format!("{prefix}_{id}")
+        format!("mf_{prefix}_{id}")
     }
 
-    fn declare_ty(&mut self, name: &str, ty: &Ty) -> SmtVal {
+    fn add_guarded_assume(&mut self, pc: &str, fact: String) {
+        if pc == "true" {
+            self.assumes.push(fact);
+        } else {
+            self.assumes.push(format!("(=> {pc} {fact})"));
+        }
+    }
+
+    fn declare_ty(&mut self, name: &str, ty: &Ty, pc: &str) -> SmtVal {
         match ty {
             Ty::Int => {
                 self.decls.push(format!("(declare-const {name} Int)"));
+                self.add_guarded_assume(pc, format!("(mirage_in_i64 {name})"));
                 SmtVal::Atom(name.to_string())
             }
             Ty::Bool => {
@@ -113,24 +141,30 @@ impl<'a> SmtCtx<'a> {
             }
             Ty::Budget => {
                 self.decls.push(format!("(declare-const {name} Int)"));
-                self.assumes.push(format!("(>= {name} 0)"));
+                self.add_guarded_assume(pc, format!("(and (>= {name} 0) (<= {name} MIRAGE_I64_MAX))"));
                 SmtVal::Atom(name.to_string())
             }
             Ty::Enum(ename) => {
                 self.decls.push(format!("(declare-const {name} Int)"));
                 if let Some(ed) = self.schema.enums.get(ename) {
                     let hi = ed.variants.len() as i64;
-                    self.assumes.push(format!("(and (>= {name} 0) (< {name} {hi}))"));
+                    self.add_guarded_assume(pc, format!("(and (>= {name} 0) (< {name} {hi}))"));
                 }
                 SmtVal::Atom(name.to_string())
             }
-            Ty::Trusted(inner) | Ty::Untrusted(inner) | Ty::Pii(inner) => self.declare_ty(name, inner),
+            Ty::Str | Ty::Bytes | Ty::List(_) => {
+                let len_sym = format!("{name}__len");
+                self.decls.push(format!("(declare-const {len_sym} Int)"));
+                self.add_guarded_assume(pc, format!("(and (>= {len_sym} 0) (<= {len_sym} MIRAGE_I64_MAX))"));
+                SmtVal::Seq { len_sym }
+            }
+            Ty::Trusted(inner) | Ty::Untrusted(inner) | Ty::Pii(inner) => self.declare_ty(name, inner, pc),
             Ty::Record(rname) => {
                 let mut m = BTreeMap::new();
                 if let Some(rd) = self.schema.records.get(rname) {
                     for (fname, fty) in &rd.fields {
                         let sym = format!("{name}__{fname}");
-                        m.insert(fname.clone(), self.declare_ty(&sym, fty));
+                        m.insert(fname.clone(), self.declare_ty(&sym, fty, pc));
                     }
                 }
                 SmtVal::Rec(m)
@@ -138,11 +172,11 @@ impl<'a> SmtCtx<'a> {
             Ty::Result(ok_t, err_t) => {
                 let is_ok = format!("{name}__is_ok");
                 self.decls.push(format!("(declare-const {is_ok} Bool)"));
-                let ov = self.declare_ty(&format!("{name}__ok"), ok_t);
-                let ev = self.declare_ty(&format!("{name}__err"), err_t);
+                let ov = self.declare_ty(&format!("{name}__ok"), ok_t, pc);
+                let ev = self.declare_ty(&format!("{name}__err"), err_t, pc);
                 SmtVal::Res { is_ok, ok_v: Box::new(ov), err_v: Box::new(ev) }
             }
-            Ty::Str | Ty::Bytes | Ty::List(_) | Ty::Map(_, _) => SmtVal::Opaque,
+            Ty::Map(_, _) => SmtVal::Opaque,
         }
     }
 
@@ -163,18 +197,13 @@ impl<'a> SmtCtx<'a> {
 
     fn encode(&mut self, expr: &IrExpr, pc: &str) -> SmtVal {
         match &expr.kind {
-            IrKind::IntLit(n) => SmtVal::Atom(if *n < 0 { format!("(- {})", -(*n as i128)) } else { n.to_string() }),
+            IrKind::IntLit(n) => SmtVal::Atom(smt_int(*n)),
             IrKind::BoolLit(b) => SmtVal::Atom(if *b { "true" } else { "false" }.to_string()),
+            IrKind::StrLit(s) => SmtVal::Seq { len_sym: s.len().to_string() },
+            IrKind::BytesLit(bs) => SmtVal::Seq { len_sym: bs.len().to_string() },
             IrKind::Var(idx) => self.lookup_db(*idx),
             IrKind::EnumLit { enum_name, variant } => SmtVal::Atom(self.enum_tag(enum_name, variant).to_string()),
-            IrKind::Unary { op, expr: sub } => {
-                let sv = self.encode(sub, pc);
-                let Some(a) = sv.as_atom() else { return SmtVal::Opaque; };
-                match op {
-                    UnOp::Neg => SmtVal::Atom(format!("(- {a})")),
-                    UnOp::Not => SmtVal::Atom(format!("(not {a})")),
-                }
-            }
+            IrKind::Unary { op, expr: sub } => self.encode_unary(*op, sub, pc),
             IrKind::Binary { op, left, right } => self.encode_binary(*op, left, right, pc),
             IrKind::Let { value, body } => {
                 let v = self.encode(value, pc);
@@ -185,7 +214,9 @@ impl<'a> SmtCtx<'a> {
             }
             IrKind::If { cond, then_br, else_br } => self.encode_if(cond, then_br, else_br, pc),
             IrKind::Match { scrutinee, arms } => self.encode_match(scrutinee, arms, pc),
-            IrKind::ForFold { start, end, fuel_max, init, .. } => self.encode_for(start, end, *fuel_max, init, &expr.ty, pc),
+            IrKind::ForFold { start, end, fuel_max, init, step } => {
+                self.encode_for(start, end, *fuel_max, init, step, &expr.ty, pc)
+            }
             IrKind::RecordLit { fields, .. } => {
                 let mut m = BTreeMap::new();
                 for (fname, fexpr) in fields {
@@ -193,33 +224,47 @@ impl<'a> SmtCtx<'a> {
                 }
                 SmtVal::Rec(m)
             }
-            IrKind::FieldAccess { base, field } => {
-                let bv = self.encode(base, pc);
-                match bv {
-                    SmtVal::Rec(mut m) => m.remove(field).unwrap_or(SmtVal::Opaque),
-                    _ => SmtVal::Opaque,
-                }
-            }
+            IrKind::FieldAccess { base, field } => match self.encode(base, pc) {
+                SmtVal::Rec(mut m) => m.remove(field).unwrap_or(SmtVal::Opaque),
+                _ => SmtVal::Opaque,
+            },
             IrKind::ResultOk(inner) => {
                 let ov = self.encode(inner, pc);
-                let ev = self.fresh_dummy(&expr.ty, false);
+                let ev = self.fresh_dummy(&expr.ty, false, pc);
                 SmtVal::Res { is_ok: "true".to_string(), ok_v: Box::new(ov), err_v: Box::new(ev) }
             }
             IrKind::ResultErr(inner) => {
                 let ev = self.encode(inner, pc);
-                let ov = self.fresh_dummy(&expr.ty, true);
+                let ov = self.fresh_dummy(&expr.ty, true, pc);
                 SmtVal::Res { is_ok: "false".to_string(), ok_v: Box::new(ov), err_v: Box::new(ev) }
             }
             IrKind::Builtin { op, args } => self.encode_builtin(*op, args, &expr.ty, pc),
             IrKind::CallBrick { callee_hash, args, .. } => self.encode_modular_call(callee_hash, args, &expr.ty, pc),
-            IrKind::StrLit(_) | IrKind::BytesLit(_) | IrKind::Hole { .. } => SmtVal::Opaque,
+            IrKind::Hole { .. } => SmtVal::Opaque,
         }
     }
 
-    fn fresh_dummy(&mut self, res_ty: &Ty, want_ok: bool) -> SmtVal {
+    fn fresh_dummy(&mut self, res_ty: &Ty, want_ok: bool, pc: &str) -> SmtVal {
         let Ty::Result(ok_t, err_t) = res_ty else { return SmtVal::Opaque; };
         let sym = self.fresh_name("dummy");
-        self.declare_ty(&sym, if want_ok { ok_t } else { err_t })
+        self.declare_ty(&sym, if want_ok { ok_t } else { err_t }, pc)
+    }
+
+    fn encode_unary(&mut self, op: UnOp, sub: &IrExpr, pc: &str) -> SmtVal {
+        let sv = self.encode(sub, pc);
+        let Some(a) = sv.as_atom() else { return SmtVal::Opaque; };
+        match op {
+            UnOp::Neg => {
+                self.obligations.push(Obligation {
+                    code: "Z001_INT_OVERFLOW".to_string(),
+                    desc: "Unary negation cannot negate i64::MIN".to_string(),
+                    path_cond: pc.to_string(),
+                    goal: format!("(not (= {a} MIRAGE_I64_MIN))"),
+                });
+                SmtVal::Atom(format!("(- {a})"))
+            }
+            UnOp::Not => SmtVal::Atom(format!("(not {a})")),
+        }
     }
 
     fn encode_binary(&mut self, op: BinOp, left: &IrExpr, right: &IrExpr, pc: &str) -> SmtVal {
@@ -235,13 +280,31 @@ impl<'a> SmtCtx<'a> {
                 path_cond: pc.to_string(),
                 goal: format!("(not (= {b} 0))"),
             });
+            self.obligations.push(Obligation {
+                code: "Z001_INT_OVERFLOW".to_string(),
+                desc: "Signed i64 division/modulo cannot divide i64::MIN by -1".to_string(),
+                path_cond: pc.to_string(),
+                goal: format!("(not (and (= {a} MIRAGE_I64_MIN) (= {b} (- 1))))"),
+            });
         }
         let s = match op {
-            BinOp::Add => format!("(+ {a} {b})"),
-            BinOp::Sub => format!("(- {a} {b})"),
-            BinOp::Mul => format!("(* {a} {b})"),
-            BinOp::Div => format!("(div {a} {b})"),
-            BinOp::Mod => format!("(mod {a} {b})"),
+            BinOp::Add => {
+                let expr = format!("(+ {a} {b})");
+                self.push_overflow_ob(pc, "i64 addition overflow", &expr);
+                expr
+            }
+            BinOp::Sub => {
+                let expr = format!("(- {a} {b})");
+                self.push_overflow_ob(pc, "i64 subtraction overflow", &expr);
+                expr
+            }
+            BinOp::Mul => {
+                let expr = format!("(* {a} {b})");
+                self.push_overflow_ob(pc, "i64 multiplication overflow", &expr);
+                expr
+            }
+            BinOp::Div => format!("(mirage_tdiv {a} {b})"),
+            BinOp::Mod => format!("(mirage_tmod {a} {b})"),
             BinOp::Eq => format!("(= {a} {b})"),
             BinOp::Ne => format!("(not (= {a} {b}))"),
             BinOp::Lt => format!("(< {a} {b})"),
@@ -254,11 +317,20 @@ impl<'a> SmtCtx<'a> {
         SmtVal::Atom(s)
     }
 
+    fn push_overflow_ob(&mut self, pc: &str, desc: &str, expr: &str) {
+        self.obligations.push(Obligation {
+            code: "Z001_INT_OVERFLOW".to_string(),
+            desc: desc.to_string(),
+            path_cond: pc.to_string(),
+            goal: format!("(mirage_in_i64 {expr})"),
+        });
+    }
+
     fn encode_if(&mut self, cond: &IrExpr, then_br: &IrExpr, else_br: &IrExpr, pc: &str) -> SmtVal {
         let cv = self.encode(cond, pc);
         let Some(ca) = cv.as_atom() else {
             let sym = self.fresh_name("if_opaque");
-            return self.declare_ty(&sym, &then_br.ty);
+            return self.declare_ty(&sym, &then_br.ty, pc);
         };
         let tpc = format!("(and {pc} {ca})");
         let epc = format!("(and {pc} (not {ca}))");
@@ -285,7 +357,7 @@ impl<'a> SmtCtx<'a> {
                 }
                 _ => {
                     let sym = self.fresh_name("match_opaque");
-                    return self.declare_ty(&sym, &arms[0].body.ty);
+                    return self.declare_ty(&sym, &arms[0].body.ty, pc);
                 }
             };
             let apc = format!("(and {pc} {guard})");
@@ -302,10 +374,19 @@ impl<'a> SmtCtx<'a> {
         acc
     }
 
-    fn encode_for(&mut self, start: &IrExpr, end: &IrExpr, fuel_max: i64, init: &IrExpr, ret_ty: &Ty, pc: &str) -> SmtVal {
+    fn encode_for(
+        &mut self,
+        start: &IrExpr,
+        end: &IrExpr,
+        fuel_max: i64,
+        init: &IrExpr,
+        step: &IrExpr,
+        ret_ty: &Ty,
+        pc: &str,
+    ) -> SmtVal {
         let sv = self.encode(start, pc);
         let ev = self.encode(end, pc);
-        let _ = self.encode(init, pc);
+        let init_v = self.encode(init, pc);
         if let (Some(sa), Some(ea)) = (sv.as_atom(), ev.as_atom()) {
             self.obligations.push(Obligation {
                 code: "Z003_LOOP_BOUNDS".to_string(),
@@ -313,53 +394,133 @@ impl<'a> SmtCtx<'a> {
                 path_cond: pc.to_string(),
                 goal: format!("(and (<= {sa} {ea}) (<= (- {ea} {sa}) {fuel_max}))"),
             });
+            if let (IrKind::IntLit(lo), IrKind::IntLit(hi)) = (&start.kind, &end.kind) {
+                if *lo <= *hi && (*hi - *lo) <= MAX_STATIC_UNROLL && (*hi - *lo) <= fuel_max {
+                    let mut acc = init_v;
+                    for i in *lo..*hi {
+                        self.env.push(SmtVal::Atom(smt_int(i)));
+                        self.env.push(acc);
+                        acc = self.encode(step, pc);
+                        self.env.pop();
+                        self.env.pop();
+                    }
+                    return acc;
+                }
+            }
+            let idx_sym = self.fresh_name("loop_idx");
+            self.decls.push(format!("(declare-const {idx_sym} Int)"));
+            let acc_sym = self.fresh_name("loop_acc");
+            let loop_pc = format!("(and {pc} (< {sa} {ea}) (<= {sa} {idx_sym}) (< {idx_sym} {ea}))");
+            let acc_v = self.declare_ty(&acc_sym, ret_ty, &loop_pc);
+            self.env.push(SmtVal::Atom(idx_sym));
+            self.env.push(acc_v);
+            let _ = self.encode(step, &loop_pc);
+            self.env.pop();
+            self.env.pop();
+            let out_sym = self.fresh_name("for_out");
+            let out_v = self.declare_ty(&out_sym, ret_ty, pc);
+            return ite_smt(&format!("(= {sa} {ea})"), &init_v, &out_v);
         }
-        let sym = self.fresh_name("for_out");
-        self.declare_ty(&sym, ret_ty)
+        let out_sym = self.fresh_name("for_out");
+        self.declare_ty(&out_sym, ret_ty, pc)
     }
 
     fn encode_builtin(&mut self, op: BuiltinOp, args: &[IrExpr], ret_ty: &Ty, pc: &str) -> SmtVal {
         match op {
-            BuiltinOp::BudgetRemaining | BuiltinOp::BudgetClose | BuiltinOp::TrustLiteral | BuiltinOp::UnwrapTrusted => {
-                self.encode(&args[0], pc)
-            }
-            BuiltinOp::BudgetSpend => {
-                let bv = self.encode(&args[0], pc);
-                let cv = self.encode(&args[1], pc);
-                let (Some(ba), Some(ca)) = (bv.as_atom(), cv.as_atom()) else { return SmtVal::Opaque; };
-                self.obligations.push(Obligation {
-                    code: "Z010_SPEND_LIMIT".to_string(),
-                    desc: "budget_spend requires 0 <= cost <= remaining budget".to_string(),
-                    path_cond: pc.to_string(),
-                    goal: format!("(and (>= {ca} 0) (<= {ca} {ba}))"),
-                });
-                self.spend_terms.push(format!("(ite {pc} {ca} 0)"));
-                SmtVal::Atom(format!("(- {ba} {ca})"))
-            }
-            BuiltinOp::SanitizeIntRange => {
-                let uv = self.encode(&args[0], pc);
-                let lo = self.encode(&args[1], pc);
-                let hi = self.encode(&args[2], pc);
-                if let (Some(u), Some(l), Some(h)) = (uv.as_atom(), lo.as_atom(), hi.as_atom()) {
-                    return SmtVal::Atom(format!("(ite (< {u} {l}) {l} (ite (> {u} {h}) {h} {u}))"));
+            BuiltinOp::BudgetRemaining
+            | BuiltinOp::BudgetClose
+            | BuiltinOp::TrustLiteral
+            | BuiltinOp::UnwrapTrusted
+            | BuiltinOp::PiiWrap => self.encode(&args[0], pc),
+            BuiltinOp::BytesLen | BuiltinOp::StrLen | BuiltinOp::ListLen | BuiltinOp::UntrustedLen | BuiltinOp::PiiLen => {
+                let sv = self.encode(&args[0], pc);
+                match sv.as_seq_len() {
+                    Some(l) => SmtVal::Atom(l.to_string()),
+                    None => {
+                        let sym = self.fresh_name("len");
+                        self.declare_ty(&sym, &Ty::Int, pc)
+                    }
                 }
-                SmtVal::Opaque
             }
+            BuiltinOp::ListEmpty => SmtVal::Seq { len_sym: "0".to_string() },
+            BuiltinOp::ListPush => {
+                let xs = self.encode(&args[0], pc);
+                let _ = self.encode(&args[1], pc);
+                match xs.as_seq_len() {
+                    Some(l) => SmtVal::Seq { len_sym: format!("(+ {l} 1)") },
+                    None => {
+                        let sym = self.fresh_name("list");
+                        self.declare_ty(&sym, ret_ty, pc)
+                    }
+                }
+            }
+            BuiltinOp::BytesGet | BuiltinOp::ListGet => self.encode_index_get(op, args, ret_ty, pc),
+            BuiltinOp::BudgetSpend => self.encode_budget_spend(args, pc),
+            BuiltinOp::SanitizeIntRange => self.encode_clamp(args, pc),
+            BuiltinOp::PiiEq => self.encode_binary(BinOp::Eq, &args[0], &args[1], pc),
             _ => {
                 for a in args {
                     let _ = self.encode(a, pc);
                 }
                 let sym = self.fresh_name("bi_out");
-                self.declare_ty(&sym, ret_ty)
+                self.declare_ty(&sym, ret_ty, pc)
             }
         }
+    }
+
+    fn encode_index_get(&mut self, op: BuiltinOp, args: &[IrExpr], ret_ty: &Ty, pc: &str) -> SmtVal {
+        let seq = self.encode(&args[0], pc);
+        let idx = self.encode(&args[1], pc);
+        if let (Some(l), Some(i)) = (seq.as_seq_len(), idx.as_atom()) {
+            self.obligations.push(Obligation {
+                code: "Z004_INDEX_BOUNDS".to_string(),
+                desc: "Sequence index must satisfy 0 <= idx < len".to_string(),
+                path_cond: pc.to_string(),
+                goal: format!("(and (>= {i} 0) (< {i} {l}))"),
+            });
+        }
+        let sym = self.fresh_name("elem");
+        let val = self.declare_ty(&sym, ret_ty, pc);
+        if matches!(op, BuiltinOp::BytesGet) {
+            if let Some(a) = val.as_atom() {
+                self.add_guarded_assume(pc, format!("(and (>= {a} 0) (<= {a} 255))"));
+            }
+        }
+        val
+    }
+
+    fn encode_budget_spend(&mut self, args: &[IrExpr], pc: &str) -> SmtVal {
+        let bv = self.encode(&args[0], pc);
+        let cv = self.encode(&args[1], pc);
+        let (Some(ba), Some(ca)) = (bv.as_atom(), cv.as_atom()) else { return SmtVal::Opaque; };
+        self.obligations.push(Obligation {
+            code: "Z010_SPEND_LIMIT".to_string(),
+            desc: "budget_spend requires 0 <= cost <= remaining budget".to_string(),
+            path_cond: pc.to_string(),
+            goal: format!("(and (>= {ca} 0) (<= {ca} {ba}))"),
+        });
+        self.spend_terms.push(format!("(ite {pc} {ca} 0)"));
+        SmtVal::Atom(format!("(- {ba} {ca})"))
+    }
+
+    fn encode_clamp(&mut self, args: &[IrExpr], pc: &str) -> SmtVal {
+        let uv = self.encode(&args[0], pc);
+        let lo = self.encode(&args[1], pc);
+        let hi = self.encode(&args[2], pc);
+        if let (Some(u), Some(l), Some(h)) = (uv.as_atom(), lo.as_atom(), hi.as_atom()) {
+            return SmtVal::Atom(format!("(ite (< {u} {l}) {l} (ite (> {u} {h}) {h} {u}))"));
+        }
+        SmtVal::Opaque
     }
 
     fn encode_modular_call(&mut self, callee_hash: &str, args: &[IrExpr], ret_ty: &Ty, pc: &str) -> SmtVal {
         let arg_vals: Vec<SmtVal> = args.iter().map(|a| self.encode(a, pc)).collect();
         let sym = self.fresh_name("call_ret");
-        let ret_val = self.declare_ty(&sym, ret_ty);
+        let ret_val = self.declare_ty(&sym, ret_ty, pc);
         if let Some(callee) = self.bricks_by_hash.get(callee_hash).copied() {
+            if let Some(callee_lim) = callee.contract.spend_limit {
+                self.spend_terms.push(format!("(ite {pc} {} 0)", smt_int(callee_lim)));
+            }
             let saved_env = std::mem::replace(&mut self.env, arg_vals);
             for req in &callee.contract.requires {
                 let rv = self.encode(req, pc);
@@ -374,9 +535,9 @@ impl<'a> SmtCtx<'a> {
             }
             self.env.push(ret_val.clone());
             for ens in &callee.contract.ensures {
-                let ev = self.encode(ens, "true");
+                let ev = self.encode(ens, pc);
                 if let Some(ea) = ev.as_atom() {
-                    self.assumes.push(ea.to_string());
+                    self.add_guarded_assume(pc, ea.to_string());
                 }
             }
             self.env = saved_env;
@@ -385,9 +546,28 @@ impl<'a> SmtCtx<'a> {
     }
 }
 
+fn smt_int(n: i64) -> String {
+    if n < 0 {
+        format!("(- {})", -(n as i128))
+    } else {
+        n.to_string()
+    }
+}
+
+fn mangle_param(idx: usize, name: &str) -> String {
+    let clean: String = name
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' })
+        .collect();
+    format!("mp_{idx}_{clean}")
+}
+
 fn ite_smt(cond: &str, a: &SmtVal, b: &SmtVal) -> SmtVal {
     match (a, b) {
         (SmtVal::Atom(x), SmtVal::Atom(y)) => SmtVal::Atom(format!("(ite {cond} {x} {y})")),
+        (SmtVal::Seq { len_sym: x }, SmtVal::Seq { len_sym: y }) => {
+            SmtVal::Seq { len_sym: format!("(ite {cond} {x} {y})") }
+        }
         (SmtVal::Rec(mx), SmtVal::Rec(my)) => {
             let mut out = BTreeMap::new();
             for (k, vx) in mx {
@@ -409,6 +589,25 @@ fn ite_smt(cond: &str, a: &SmtVal, b: &SmtVal) -> SmtVal {
     }
 }
 
+fn remap_model(raw: BTreeMap<String, JsonVal>, map: &BTreeMap<String, String>) -> BTreeMap<String, JsonVal> {
+    let mut out = BTreeMap::new();
+    for (k, v) in raw {
+        let mut renamed = k.clone();
+        for (mangled, orig) in map {
+            if k == *mangled {
+                renamed = orig.clone();
+                break;
+            }
+            if let Some(rest) = k.strip_prefix(&format!("{mangled}__")) {
+                renamed = format!("{orig}__{rest}");
+                break;
+            }
+        }
+        out.insert(renamed, v);
+    }
+    out
+}
+
 pub fn verify_brick_z3(
     brick: &CanonicalBrick,
     schema: &Schema,
@@ -417,8 +616,10 @@ pub fn verify_brick_z3(
 ) -> Result<VerifyReport, MirageError> {
     let t0 = Instant::now();
     let mut ctx = SmtCtx::new(schema, all_bricks);
-    for (pname, pty) in brick.param_names.iter().zip(brick.param_types.iter()) {
-        let sv = ctx.declare_ty(pname, pty);
+    for (idx, (pname, pty)) in brick.param_names.iter().zip(brick.param_types.iter()).enumerate() {
+        let sym = mangle_param(idx, pname);
+        ctx.mangled_to_orig.insert(sym.clone(), pname.clone());
+        let sv = ctx.declare_ty(&sym, pty, "true");
         ctx.env.push(sv);
     }
     for req in &brick.contract.requires {
@@ -439,7 +640,7 @@ pub fn verify_brick_z3(
                 code: "Z010_SPEND_LIMIT".to_string(),
                 desc: format!("Total budget spend must stay <= spend_limit {limit}"),
                 path_cond: "true".to_string(),
-                goal: format!("(<= {sum} {limit})"),
+                goal: format!("(<= {sum} {})", smt_int(limit)),
             });
         }
     }
@@ -464,7 +665,7 @@ pub fn verify_brick_z3(
 fn solve_obligations(ctx: &SmtCtx<'_>, t0: Instant, timeout_ms: Option<u64>) -> Result<VerifyReport, MirageError> {
     let total = ctx.obligations.len();
     for ob in &ctx.obligations {
-        let mut script = String::new();
+        let mut script = String::from(SMT_PRELUDE);
         for d in &ctx.decls {
             script.push_str(d);
             script.push('\n');
@@ -483,7 +684,7 @@ fn solve_obligations(ctx: &SmtCtx<'_>, t0: Instant, timeout_ms: Option<u64>) -> 
                     elapsed_ms: t0.elapsed().as_millis() as i64,
                     failed_code: Some(ob.code.clone()),
                     failed_desc: Some(ob.desc.clone()),
-                    counterexample: resp.model,
+                    counterexample: remap_model(resp.model, &ctx.mangled_to_orig),
                 });
             }
             Z3Status::Unknown => {

@@ -1,7 +1,8 @@
 use mirage_core::error::MirageError;
 use mirage_core::fs_lock::{append_jsonl, now_unix_ms};
 use mirage_core::json::{JsonVal, parse_json};
-use std::collections::BTreeMap;
+use mirage_core::sha256::sha256_hex;
+use std::collections::{BTreeMap, VecDeque};
 use std::fs;
 use std::io::{Read, Write};
 use std::net::TcpStream;
@@ -96,15 +97,17 @@ pub fn live_http_record(
     Ok(rec)
 }
 
+type CableKey = (String, String, String, String);
+
 pub struct CableReplayer {
-    entries: BTreeMap<(String, String, String), CableRecord>,
+    entries: BTreeMap<CableKey, VecDeque<CableRecord>>,
     pub replay_hits: usize,
     pub live_network_calls: usize,
 }
 
 impl CableReplayer {
     pub fn from_jsonl(path: &Path) -> Result<Self, MirageError> {
-        let mut entries = BTreeMap::new();
+        let mut entries: BTreeMap<CableKey, VecDeque<CableRecord>> = BTreeMap::new();
         if path.exists() {
             let raw = fs::read_to_string(path)
                 .map_err(|e| MirageError::new("C001_CABLE_DECODE", format!("Read cables.jsonl failed: {e}")))?;
@@ -114,20 +117,42 @@ impl CableReplayer {
                     continue;
                 }
                 let rec = CableRecord::from_json(&parse_json(t)?)?;
-                let key = (rec.cable_id.clone(), rec.method.clone(), rec.path.clone());
-                entries.insert(key, rec);
+                let key = (
+                    rec.cable_id.clone(),
+                    rec.method.clone(),
+                    rec.path.clone(),
+                    sha256_hex(rec.req_body.as_bytes()),
+                );
+                entries.entry(key).or_default().push_back(rec);
             }
         }
         Ok(Self { entries, replay_hits: 0, live_network_calls: 0 })
     }
 
-    pub fn replay_call(&mut self, cable_id: &str, method: &str, path: &str) -> Result<CableRecord, MirageError> {
-        let key = (cable_id.to_string(), method.to_string(), path.to_string());
-        let rec = self
+    pub fn replay_call(
+        &mut self,
+        cable_id: &str,
+        method: &str,
+        path: &str,
+        req_body: &str,
+    ) -> Result<CableRecord, MirageError> {
+        let key = (
+            cable_id.to_string(),
+            method.to_string(),
+            path.to_string(),
+            sha256_hex(req_body.as_bytes()),
+        );
+        let queue = self
             .entries
-            .get(&key)
-            .cloned()
+            .get_mut(&key)
             .ok_or_else(|| MirageError::new("C006_REPLAY_MISS", format!("No recorded cable for ({cable_id}, {method}, {path})")))?;
+        let rec = if queue.len() > 1 {
+            queue.pop_front().expect("non-empty queue")
+        } else if method == "GET" {
+            queue.front().cloned().ok_or_else(|| MirageError::new("C006_REPLAY_MISS", "Empty GET replay queue"))?
+        } else {
+            queue.pop_front().ok_or_else(|| MirageError::new("C006_REPLAY_MISS", format!("Replay sequence exhausted for ({cable_id}, {method}, {path})")))?
+        };
         self.replay_hits += 1;
         assert!(self.live_network_calls == 0);
         Ok(rec)
