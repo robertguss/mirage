@@ -75,4 +75,4 @@ Every spike is a self-contained, throwaway prototype with **zero** premature com
 ## 4. What We Intentionally Leave Out of Phase 0
 - Production compiler packaging, CLI polish, IDE/LSP plugins, or custom visual UIs.
 - Mechanized Lean 4 proofs (deferred until Phase 1 locks the winning Pure Kernel calculus after Spike 05).
-- All Ring 1 and Ring 2 features (`docs/sacred-cows.md`) — frozen until Ring-0 Phase 1 ships.
+- All Ring 1 and Ring 2 features (`docs/archive/sacred-cows.md`) — frozen until Ring-0 Phase 1 ships.

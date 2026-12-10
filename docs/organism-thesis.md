@@ -1,7 +1,7 @@
 # Mirage: Software as an Antifragile Living Organism
 
 > **Status:** Foundational Research Thesis & Fog-of-War Experimental Plan (2026-12-10)
-> **Lineage:** Synthesizes Phase-0 Empirical Spikes `01–08` (`225` blind runs), the forensic audit ([`docs/critical-audit.md`](critical-audit.md)), sibling language **Mo** (`/Users/robertguss/Projects/startups/mo`), and the 2026 academic & offensive-AI landscape ([`docs/research/2026-organism-and-redteam-landscape.md`](research/2026-organism-and-redteam-landscape.md)).
+> **Lineage:** Synthesizes Phase-0 Empirical Spikes `01–08` (`225` blind runs), the independent forensic audit ([`docs/audits/critical-audit.md`](audits/critical-audit.md)), sibling language **Mo** (`/Users/robertguss/Projects/startups/mo`), and the 2026 academic & offensive-AI landscape ([`docs/research/2026-organism-and-redteam-landscape.md`](research/2026-organism-and-redteam-landscape.md)). Detailed execution protocol lives in [`docs/phase-0.5-lab-plan.md`](phase-0.5-lab-plan.md).
 
 ---
 
@@ -75,7 +75,7 @@ To ensure every upcoming experiment produces rigorous, publishable evidence (PLD
 3. **De-Confounded Baselines & Statistical Power:**
    Compare Mirage not only against weak unit-test CI (`A1`), but also against a strong **`A0` (`Idiomatic Rust + proptest`)** control arm across **`k >= 5` independent trials per `(model, mode)` cell** with full verbatim telemetry.
 4. **Sound Core Physics Before Benchmarking Membranes:**
-   Close the real P0/P1 soundness holes cataloged in [`docs/critical-audit.md`](critical-audit.md) (`Z-1` unguarded callee `ensures`, `Z-2` `i64` overflow + truncating `div`/`mod` parity, `Z-3` loop-body Z3, `Z-4` SMT symbol hygiene + S-expr model parser, `L-1` CaMeL record/cross-brick bypasses, `L-2` usable `Pii<T>`, `L-4` Record rule-audit mutants, and `CableReplayer` sequence keying) before subjecting Mirage's membranes to external offensive swarms.
+   Close the real P0/P1 soundness holes cataloged in [`docs/audits/critical-audit.md`](audits/critical-audit.md) (`Z-1` unguarded callee `ensures`, `Z-2` `i64` overflow + truncating `div`/`mod` parity, `Z-3` loop-body Z3, `Z-4` SMT symbol hygiene + S-expr model parser, `L-1` CaMeL record/cross-brick bypasses, `L-2` usable `Pii<T>`, `L-4` Record rule-audit mutants, and `CableReplayer` sequence keying) before subjecting Mirage's membranes to external offensive swarms.
 
 ---
 

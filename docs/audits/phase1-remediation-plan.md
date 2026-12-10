@@ -1,7 +1,7 @@
 # Mirage Phase-1 Remediation & Soundness Hardening Blueprint
 
 > **Date:** 2026-12-10  
-> **Prerequisite:** [`docs/critical-audit.md`](critical-audit.md)  
+> **Prerequisite:** [`docs/audits/critical-audit.md`](critical-audit.md)
 > **Target Workspace:** `crates/mirage-{core,ir,lang,z3,world,cli}` (`std`-only Rust, zero external crates, Mirage TigerStyle `<= 70` lines per function, paired boundary assertions).  
 > **Goal:** Eliminate all P0/P1 soundness defects and wire the missing Phase-1 Ring-0 World topology, CLI commands (`fuzz`, `probe-trace`, `migrate`), and MCP tools before any Ring-1 work begins.
 
