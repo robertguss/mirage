@@ -112,7 +112,8 @@ def cmd_check(args: argparse.Namespace) -> int:
             raise KernelError("type", "T020_NAME", f"Expected brick '{task.brick_name}', got '{ast.name}'")
         tb = check_brick_strict(ast, env)
         if tb.params != task.params or tb.return_ty != task.return_ty:
-            raise KernelError("type", "T021_SIG", f"Signature mismatch for {task.brick_name}")
+            want_ps = ", ".join(f"{p}: {t}" for p, t in task.params)
+            raise KernelError("type", "T021_SIG", f"Expected signature: brick {task.brick_name}({want_ps}) -> {task.return_ty}")
         z3_res = verify_full_z3(tb, task, env)
         ms = int((time.perf_counter() - t0) * 1000)
         ev = {

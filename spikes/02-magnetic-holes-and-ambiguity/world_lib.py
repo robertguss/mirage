@@ -324,6 +324,7 @@ def build_task1() -> Spike2Task:
         build_task1_cases(),
         (
             "### Task 1: `clear_payment`\n"
+            "- **Signature:** `brick clear_payment(req: PayReq, acct: Account, policy: LedgerPolicy) -> Result<ClearReceipt, ClearErr>`\n"
             "- **Goal:** Clear a payment request against an account using the existing library bricks (`risk_tier`, `compute_fee_quote`, `daily_limit_for`, `apply_holdback`).\n"
             "- **Rules (in order):**\n"
             "  1. If the account is frozen, return `AccountFrozen`.\n"
@@ -366,6 +367,7 @@ def build_task2() -> Spike2Task:
         build_task2_cases(),
         (
             "### Task 2: `split_escrow`\n"
+            "- **Signature:** `brick split_escrow(order: EscrowOrder, buyer: Account, seller: Account, policy: LedgerPolicy) -> Result<SplitOut, ClearErr>`\n"
             "- **Goal:** Split an escrow order between buyer, seller, platform fee, and seller risk reserve using `risk_tier`, `compute_fee_quote`, and `apply_holdback`.\n"
             "- **Rules (in order):**\n"
             "  1. If either `buyer` or `seller` is frozen, return `AccountFrozen`.\n"
@@ -408,6 +410,7 @@ def build_task3() -> Spike2Task:
         build_task3_cases(),
         (
             "### Task 3: `route_request`\n"
+            "- **Signature:** `brick route_request(req: RouteReq, gate: GateState, now_ms: Int) -> Result<RouteDecision, RouteErr>`\n"
             "- **Goal:** Route an incoming request through a circuit-breaker + token-bucket gateway using `classify_route` and `ceil_div_pos`.\n"
             "- **Rules (in order):**\n"
             "  1. If `now_ms < gate.last_tick_ms`, return `ClockSkew`.\n"
