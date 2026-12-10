@@ -59,3 +59,42 @@
 
 ### Cross-Cow Synergy Snapshot: Probabilistic-to-Deterministic Crystallization
 Combine **Cow 1 + Cow 2 + Cow 4**: An invoice-processing World launches on Day 1 with a messy vendor-PDF extraction Box explicitly typed `Probabilistic/LLM` (capped to `$0.05/doc`, zero write cables), feeding directly into a `PureDeterministic` Z3-proved accounting Box. Every time the LLM encounters a recurring vendor layout, an agent synthesizes and Z3-proves a deterministic parser Brick for that layout inside an E-Class, automatically retiring the LLM call for that vendor forever.
+
+
+---
+
+## Wave 3: Six Deeper Bedrock Sacred Cows Smashed
+
+### Cow 7 — "Programs Only Run Forward (`input → output`)"
+- **The replacement: Bidirectional & Invertible Pure Bricks.**
+  Because Pure Bricks are tiny, side-effect-free mathematical relations backed by Z3, a single Brick can run forward, backward, or symbolically:
+  - Define a protocol or schema mapping once → derive **both** `parse` and `serialize`, proved round-trip identical (`parse(serialize(x)) == Ok(x)`).
+  - Define a forward state migration (`v1 → v2`) → automatically derive or check its exact inverse rollback (`v2 → v1`).
+  - Run any Brick **in reverse** (`solve_for_input`): ask *"What input `x` makes `fee_calc(x) == 0`?"* or *"Find an input reaching `Err(Overdraft)`."* Execution, inversion, and formal bug-finding collapse into one engine.
+
+### Cow 8 — "Databases, Networks, and Wire Formats Live Outside the Language"
+- **The replacement: Proof-Carrying Wire Boundaries & Zero-ORM Merkle State.**
+  - Across machines, Mirage Worlds exchange `(payload, #type_hash, #proof_certificate)` rather than untrusted raw JSON strings. The receiver verifies the cryptographic proof in microseconds (*"guaranteed `#PositiveBalance` and `#NoPII`"*) without trusting the sender's code.
+  - Durable state *is* the World's Merkle DAG + append-only event log, directly queryable via relational lenses. Zero ORMs, zero SQL injection, zero code-vs-DB schema drift.
+
+### Cow 9 — "Code Has Amnesia (It Forgets *Why* It Exists and What Failed)"
+- **The replacement: The Causal Lineage & Dead-End Graveyard.**
+  Every Brick hash carries immutable, zero-runtime-cost sidecar provenance inside the Merkle store:
+  1. **Intent Anchor:** the exact requirement or example that created it.
+  2. **Counterexample Scars:** every production failure or Z3 counterexample that forced a guard to exist—future refactors are statically blocked from re-triggering a recorded scar.
+  3. **Dead-End Graveyard:** rejected alternative hashes plus why they failed (*"`#7f2a` was 2× faster on small lists but failed Z3 overflow at `2^31`"*). Future AI agents inherit permanent institutional memory and never repeat dead ends.
+
+### Cow 10 — "Runtime Errors Are Dead Strings, and Long Workflows Need Callback Spaghetti"
+- **The replacement: Auto-Shrunk Causal Failure Slices & Resumable Merkle Continuations.**
+  - A runtime failure inside a World is a **minimal replayable causal slice**: the auto-shrunk subgraph of events, state hashes, and violated contract node that produced it.
+  - Via first-class algebraic effects, a Box hitting a human/policy gate (e.g., *"transfer > $10,000 requires CFO sign-off"*) **freezes its exact execution frame as a Merkle continuation hash**, renders a plain-English decision card, and **resumes from that exact frozen micro-step days later**—even across restarts or World upgrades.
+
+### Cow 11 — "The Compiler Is a Rigid Black Box Only Language Authors Can Extend"
+- **The replacement: A Tiny Lean-Verified Checker Kernel + Agent-Extensible Compiler.**
+  Only one tiny permanent Trusted Computing Base (~2,000 lines: Pure Kernel semantics + proof/equivalence checker, fully verified in Lean 4) is fixed. Everything above (domain dialects: relational queries, state machines, tensor algebra) and below (custom optimization and hardware passes) can be invented or evolved by AI agents themselves, accepted **if and only if** they lower into the Pure Kernel with a machine-checked **Equivalence Proof**.
+
+### Cow 12 — "Ambiguous Human Requirements Are Discovered in Production"
+- **The replacement: Active Ambiguity Interrogation (The Compiler Interviews the Human).**
+  Weaponizing Harvard *Djinnlang*'s unambiguity check (`∃ x, o1, o2. pre(x) ∧ spec(x, o1) ∧ spec(x, o2) ∧ o1 ≠ o2`), Z3 detects underspecified corner cases where two distinct outputs satisfy a Contract and automatically generates concrete plain-English boundary questions *before* shipping:
+  > *"Ambiguity in `apply_fee`: at `amount = $100.00`, your contract allows both `$0.00 fee` and `$2.00 fee`. Which one do you mean?"*
+  One reply pins the missing rule into the Contract permanently.

@@ -70,3 +70,22 @@ To prevent self-deception and ensure publishable rigor:
    - *Workload 3 (Live Evolution):* Multi-box pipeline (`RateLimiter → Ledger → WebhookOut`) with an injected edge-case bug plus a live behavior change.
 3. **Append-only JSONL telemetry:** Every single tool call, compile attempt, error code, token count, Z3 verdict, and hidden-test result logged verbatim without cherry-picking.
 4. **Strict anti-premature-lock rule:** No hypothesis becomes a locked Mirage Pillar until its spike produces hard comparative numbers.
+
+
+### H10 — Bidirectional / Invertible Pure Bricks
+- **Question:** For what subset of the Pure Kernel can Z3/inversion cleanly synthesize or verify inverse transforms (`serialize` from `parse`, rollback from migration, input-finding from output predicates) fast enough to be a first-class authoring primitive?
+
+### H11 — Proof-Carrying Wire Boundaries
+- **Question:** What is the verification latency and byte overhead of exchanging `(payload, #type_hash, #proof_cert)` between two isolated Mirage Worlds vs. redundant schema re-validation—and does it eliminate whole classes of boundary-parsing bugs?
+
+### H12 — Counterexample Scars & Dead-End Graveyards
+- **Question:** When a fresh AI agent refactors or extends an existing Brick/World, does surfacing its **Counterexample Scars** and **Dead-End Graveyard** measurably prevent regression loops and repeated failed strategies compared to a stateless agent seeing only the current code?
+
+### H13 — Resumable Merkle Continuations Across World Upgrades
+- **Question:** Can a suspended algebraic-effect continuation frozen as a Merkle hash safely migrate and resume after the owning Box's Pure Brick hash is upgraded via `commit_world` (verified by a typed continuation migration contract)?
+
+### H14 — Agent-Extensible Compiler Passes Under a Tiny Verified Checker
+- **Question:** Given a tiny Lean-verified Kernel Checker, can an AI agent invent a domain-specific shorthand or custom optimization pass whose lowered Pure Kernel output passes automated equivalence verification (`∀ x, pass(p)(x) == p(x)`) without ever expanding the Trusted Computing Base?
+
+### H15 — Active Ambiguity Interrogation (Z3 Edge-Case Interviewer)
+- **Question:** When translating natural-language human prompts into Contracts, how many real underspecified boundary bugs does automated Z3 unambiguity probing (`o1 != o2`) surface as concrete human-answerable questions *before* implementation begins?
