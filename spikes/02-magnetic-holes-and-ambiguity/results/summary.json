@@ -1,0 +1,968 @@
+{
+  "context_bytes": {
+    "core_f1_schema_lib": 3071,
+    "stress_f1_schema_lib": 12411,
+    "stress_f3_open_stress1_world": 1935,
+    "stress_f3_open_stress2_world": 2089
+  },
+  "part_a_core": [
+    {
+      "mode": "f1",
+      "suite": "core",
+      "workspace": "/tmp/mirage-spike02/gpt-6.2-sol/f1_v2",
+      "tasks": [
+        {
+          "task_id": "task1",
+          "z3_pass": true,
+          "hidden_pass": true,
+          "hidden_passed": 7,
+          "hidden_total": 7,
+          "merkle_hash": "209148e6e35c3447",
+          "node_count": 76,
+          "final_bytes": 1152,
+          "obligations_proved": 15,
+          "attempts": 1,
+          "total_ops": 1,
+          "delta_bytes_total": 1152,
+          "partial_accepts": 0,
+          "errors": []
+        },
+        {
+          "task_id": "task2",
+          "z3_pass": true,
+          "hidden_pass": true,
+          "hidden_passed": 7,
+          "hidden_total": 7,
+          "merkle_hash": "73b66749fe0cbc45",
+          "node_count": 91,
+          "final_bytes": 1262,
+          "obligations_proved": 15,
+          "attempts": 1,
+          "total_ops": 1,
+          "delta_bytes_total": 1262,
+          "partial_accepts": 0,
+          "errors": []
+        },
+        {
+          "task_id": "task3",
+          "z3_pass": true,
+          "hidden_pass": true,
+          "hidden_passed": 8,
+          "hidden_total": 8,
+          "merkle_hash": "9e14edbf33e5d80b",
+          "node_count": 144,
+          "final_bytes": 1833,
+          "obligations_proved": 19,
+          "attempts": 1,
+          "total_ops": 1,
+          "delta_bytes_total": 1833,
+          "partial_accepts": 0,
+          "errors": []
+        }
+      ],
+      "model": "gpt-6.2-sol"
+    },
+    {
+      "mode": "f3",
+      "suite": "core",
+      "workspace": "/tmp/mirage-spike02/gpt-6.2-sol/f3",
+      "tasks": [
+        {
+          "task_id": "task1",
+          "z3_pass": true,
+          "hidden_pass": true,
+          "hidden_passed": 7,
+          "hidden_total": 7,
+          "merkle_hash": "f781ebe978354135",
+          "node_count": 85,
+          "final_bytes": 1015,
+          "obligations_proved": 17,
+          "attempts": 1,
+          "total_ops": 3,
+          "delta_bytes_total": 976,
+          "partial_accepts": 0,
+          "errors": []
+        },
+        {
+          "task_id": "task2",
+          "z3_pass": true,
+          "hidden_pass": true,
+          "hidden_passed": 7,
+          "hidden_total": 7,
+          "merkle_hash": "7ec611e330bbda75",
+          "node_count": 93,
+          "final_bytes": 1224,
+          "obligations_proved": 15,
+          "attempts": 1,
+          "total_ops": 3,
+          "delta_bytes_total": 1049,
+          "partial_accepts": 0,
+          "errors": []
+        },
+        {
+          "task_id": "task3",
+          "z3_pass": true,
+          "hidden_pass": true,
+          "hidden_passed": 8,
+          "hidden_total": 8,
+          "merkle_hash": "a2e57c611def1500",
+          "node_count": 153,
+          "final_bytes": 1871,
+          "obligations_proved": 20,
+          "attempts": 1,
+          "total_ops": 3,
+          "delta_bytes_total": 1604,
+          "partial_accepts": 0,
+          "errors": []
+        }
+      ],
+      "model": "gpt-6.2-sol"
+    },
+    {
+      "mode": "f1",
+      "suite": "core",
+      "workspace": "/tmp/mirage-spike02/gpt-6-luna/f1_v2",
+      "tasks": [
+        {
+          "task_id": "task1",
+          "z3_pass": true,
+          "hidden_pass": true,
+          "hidden_passed": 7,
+          "hidden_total": 7,
+          "merkle_hash": "4a8927fd2e0189ca",
+          "node_count": 83,
+          "final_bytes": 1096,
+          "obligations_proved": 16,
+          "attempts": 1,
+          "total_ops": 1,
+          "delta_bytes_total": 1096,
+          "partial_accepts": 0,
+          "errors": []
+        },
+        {
+          "task_id": "task2",
+          "z3_pass": true,
+          "hidden_pass": true,
+          "hidden_passed": 7,
+          "hidden_total": 7,
+          "merkle_hash": "404dc09d623073ef",
+          "node_count": 98,
+          "final_bytes": 1214,
+          "obligations_proved": 16,
+          "attempts": 1,
+          "total_ops": 1,
+          "delta_bytes_total": 1214,
+          "partial_accepts": 0,
+          "errors": []
+        },
+        {
+          "task_id": "task3",
+          "z3_pass": true,
+          "hidden_pass": true,
+          "hidden_passed": 8,
+          "hidden_total": 8,
+          "merkle_hash": "8ccad0dcbb898386",
+          "node_count": 152,
+          "final_bytes": 1823,
+          "obligations_proved": 18,
+          "attempts": 1,
+          "total_ops": 1,
+          "delta_bytes_total": 1823,
+          "partial_accepts": 0,
+          "errors": []
+        }
+      ],
+      "model": "gpt-6-luna"
+    },
+    {
+      "mode": "f3",
+      "suite": "core",
+      "workspace": "/tmp/mirage-spike02/gpt-6-luna/f3",
+      "tasks": [
+        {
+          "task_id": "task1",
+          "z3_pass": true,
+          "hidden_pass": true,
+          "hidden_passed": 7,
+          "hidden_total": 7,
+          "merkle_hash": "2778e44a7f004fc3",
+          "node_count": 81,
+          "final_bytes": 1000,
+          "obligations_proved": 16,
+          "attempts": 1,
+          "total_ops": 3,
+          "delta_bytes_total": 895,
+          "partial_accepts": 0,
+          "errors": []
+        },
+        {
+          "task_id": "task2",
+          "z3_pass": true,
+          "hidden_pass": true,
+          "hidden_passed": 7,
+          "hidden_total": 7,
+          "merkle_hash": "9bcfd439f2f3bd7e",
+          "node_count": 98,
+          "final_bytes": 1274,
+          "obligations_proved": 16,
+          "attempts": 1,
+          "total_ops": 4,
+          "delta_bytes_total": 1015,
+          "partial_accepts": 0,
+          "errors": []
+        },
+        {
+          "task_id": "task3",
+          "z3_pass": true,
+          "hidden_pass": true,
+          "hidden_passed": 8,
+          "hidden_total": 8,
+          "merkle_hash": "bac6269a24179586",
+          "node_count": 149,
+          "final_bytes": 1994,
+          "obligations_proved": 17,
+          "attempts": 1,
+          "total_ops": 3,
+          "delta_bytes_total": 1621,
+          "partial_accepts": 0,
+          "errors": []
+        }
+      ],
+      "model": "gpt-6-luna"
+    },
+    {
+      "mode": "f1",
+      "suite": "core",
+      "workspace": "/tmp/mirage-spike02/gemini-4-neon/f1_v2",
+      "tasks": [
+        {
+          "task_id": "task1",
+          "z3_pass": true,
+          "hidden_pass": true,
+          "hidden_passed": 7,
+          "hidden_total": 7,
+          "merkle_hash": "9fe4b4d2ee0f2ed6",
+          "node_count": 87,
+          "final_bytes": 1280,
+          "obligations_proved": 16,
+          "attempts": 1,
+          "total_ops": 1,
+          "delta_bytes_total": 1280,
+          "partial_accepts": 0,
+          "errors": []
+        },
+        {
+          "task_id": "task2",
+          "z3_pass": true,
+          "hidden_pass": true,
+          "hidden_passed": 7,
+          "hidden_total": 7,
+          "merkle_hash": "780be88cc8c6a96a",
+          "node_count": 102,
+          "final_bytes": 1405,
+          "obligations_proved": 16,
+          "attempts": 1,
+          "total_ops": 1,
+          "delta_bytes_total": 1405,
+          "partial_accepts": 0,
+          "errors": []
+        },
+        {
+          "task_id": "task3",
+          "z3_pass": true,
+          "hidden_pass": true,
+          "hidden_passed": 8,
+          "hidden_total": 8,
+          "merkle_hash": "d2330c561ac8671a",
+          "node_count": 157,
+          "final_bytes": 2274,
+          "obligations_proved": 19,
+          "attempts": 1,
+          "total_ops": 1,
+          "delta_bytes_total": 2274,
+          "partial_accepts": 0,
+          "errors": []
+        }
+      ],
+      "model": "gemini-4-neon"
+    },
+    {
+      "mode": "f3",
+      "suite": "core",
+      "workspace": "/tmp/mirage-spike02/gemini-4-neon/f3",
+      "tasks": [
+        {
+          "task_id": "task1",
+          "z3_pass": true,
+          "hidden_pass": true,
+          "hidden_passed": 7,
+          "hidden_total": 7,
+          "merkle_hash": "f642241f7c018e6e",
+          "node_count": 101,
+          "final_bytes": 1237,
+          "obligations_proved": 17,
+          "attempts": 1,
+          "total_ops": 3,
+          "delta_bytes_total": 1190,
+          "partial_accepts": 0,
+          "errors": []
+        },
+        {
+          "task_id": "task2",
+          "z3_pass": true,
+          "hidden_pass": true,
+          "hidden_passed": 7,
+          "hidden_total": 7,
+          "merkle_hash": "25c8b8905fcc3285",
+          "node_count": 102,
+          "final_bytes": 1436,
+          "obligations_proved": 16,
+          "attempts": 1,
+          "total_ops": 3,
+          "delta_bytes_total": 1213,
+          "partial_accepts": 0,
+          "errors": []
+        },
+        {
+          "task_id": "task3",
+          "z3_pass": true,
+          "hidden_pass": true,
+          "hidden_passed": 8,
+          "hidden_total": 8,
+          "merkle_hash": "bb7a363e8dc83f6a",
+          "node_count": 174,
+          "final_bytes": 2347,
+          "obligations_proved": 20,
+          "attempts": 1,
+          "total_ops": 3,
+          "delta_bytes_total": 2186,
+          "partial_accepts": 0,
+          "errors": []
+        }
+      ],
+      "model": "gemini-4-neon"
+    },
+    {
+      "mode": "f1",
+      "suite": "core",
+      "workspace": "/tmp/mirage-spike02/gemini-4-hydrogen/f1_v2",
+      "tasks": [
+        {
+          "task_id": "task1",
+          "z3_pass": true,
+          "hidden_pass": true,
+          "hidden_passed": 7,
+          "hidden_total": 7,
+          "merkle_hash": "6bddf02d8c37d99c",
+          "node_count": 87,
+          "final_bytes": 1268,
+          "obligations_proved": 16,
+          "attempts": 1,
+          "total_ops": 1,
+          "delta_bytes_total": 1268,
+          "partial_accepts": 0,
+          "errors": []
+        },
+        {
+          "task_id": "task2",
+          "z3_pass": true,
+          "hidden_pass": true,
+          "hidden_passed": 7,
+          "hidden_total": 7,
+          "merkle_hash": "a929c884fc28b397",
+          "node_count": 104,
+          "final_bytes": 1409,
+          "obligations_proved": 17,
+          "attempts": 1,
+          "total_ops": 1,
+          "delta_bytes_total": 1409,
+          "partial_accepts": 0,
+          "errors": []
+        },
+        {
+          "task_id": "task3",
+          "z3_pass": true,
+          "hidden_pass": true,
+          "hidden_passed": 8,
+          "hidden_total": 8,
+          "merkle_hash": "1c1866a71a19a303",
+          "node_count": 153,
+          "final_bytes": 2147,
+          "obligations_proved": 18,
+          "attempts": 1,
+          "total_ops": 1,
+          "delta_bytes_total": 2147,
+          "partial_accepts": 0,
+          "errors": []
+        }
+      ],
+      "model": "gemini-4-hydrogen"
+    },
+    {
+      "mode": "f3",
+      "suite": "core",
+      "workspace": "/tmp/mirage-spike02/gemini-4-hydrogen/f3",
+      "tasks": [
+        {
+          "task_id": "task1",
+          "z3_pass": true,
+          "hidden_pass": true,
+          "hidden_passed": 7,
+          "hidden_total": 7,
+          "merkle_hash": "6bddf02d8c37d99c",
+          "node_count": 87,
+          "final_bytes": 1135,
+          "obligations_proved": 16,
+          "attempts": 1,
+          "total_ops": 2,
+          "delta_bytes_total": 1098,
+          "partial_accepts": 0,
+          "errors": []
+        },
+        {
+          "task_id": "task2",
+          "z3_pass": true,
+          "hidden_pass": true,
+          "hidden_passed": 7,
+          "hidden_total": 7,
+          "merkle_hash": "780be88cc8c6a96a",
+          "node_count": 102,
+          "final_bytes": 1436,
+          "obligations_proved": 16,
+          "attempts": 1,
+          "total_ops": 2,
+          "delta_bytes_total": 1213,
+          "partial_accepts": 0,
+          "errors": []
+        },
+        {
+          "task_id": "task3",
+          "z3_pass": true,
+          "hidden_pass": true,
+          "hidden_passed": 8,
+          "hidden_total": 8,
+          "merkle_hash": "29aabed96530ccde",
+          "node_count": 152,
+          "final_bytes": 2074,
+          "obligations_proved": 17,
+          "attempts": 1,
+          "total_ops": 2,
+          "delta_bytes_total": 1983,
+          "partial_accepts": 0,
+          "errors": []
+        }
+      ],
+      "model": "gemini-4-hydrogen"
+    }
+  ],
+  "part_b_stress": [
+    {
+      "mode": "f1",
+      "suite": "stress",
+      "workspace": "/tmp/mirage-spike02/stress/gpt-6.2-sol/f1",
+      "tasks": [
+        {
+          "task_id": "stress1",
+          "z3_pass": true,
+          "hidden_pass": true,
+          "hidden_passed": 6,
+          "hidden_total": 6,
+          "merkle_hash": "44a20681c3ee37bf",
+          "node_count": 83,
+          "final_bytes": 1162,
+          "obligations_proved": 18,
+          "attempts": 1,
+          "total_ops": 1,
+          "delta_bytes_total": 1162,
+          "partial_accepts": 0,
+          "errors": []
+        },
+        {
+          "task_id": "stress2",
+          "z3_pass": true,
+          "hidden_pass": true,
+          "hidden_passed": 8,
+          "hidden_total": 8,
+          "merkle_hash": "ed3ced61b634e7bf",
+          "node_count": 142,
+          "final_bytes": 1861,
+          "obligations_proved": 30,
+          "attempts": 1,
+          "total_ops": 1,
+          "delta_bytes_total": 1861,
+          "partial_accepts": 0,
+          "errors": []
+        }
+      ],
+      "model": "gpt-6.2-sol"
+    },
+    {
+      "mode": "f3",
+      "suite": "stress",
+      "workspace": "/tmp/mirage-spike02/stress/gpt-6.2-sol/f3",
+      "tasks": [
+        {
+          "task_id": "stress1",
+          "z3_pass": true,
+          "hidden_pass": true,
+          "hidden_passed": 6,
+          "hidden_total": 6,
+          "merkle_hash": "cd58264083f41d38",
+          "node_count": 85,
+          "final_bytes": 1160,
+          "obligations_proved": 18,
+          "attempts": 2,
+          "total_ops": 4,
+          "delta_bytes_total": 549,
+          "partial_accepts": 2,
+          "errors": [
+            "Z003_CONTRACT_FAIL"
+          ]
+        },
+        {
+          "task_id": "stress2",
+          "z3_pass": true,
+          "hidden_pass": true,
+          "hidden_passed": 8,
+          "hidden_total": 8,
+          "merkle_hash": "d5ed33b60d52dbcc",
+          "node_count": 152,
+          "final_bytes": 2127,
+          "obligations_proved": 30,
+          "attempts": 2,
+          "total_ops": 4,
+          "delta_bytes_total": 3332,
+          "partial_accepts": 1,
+          "errors": [
+            "Z003_CONTRACT_FAIL"
+          ]
+        }
+      ],
+      "model": "gpt-6.2-sol"
+    },
+    {
+      "mode": "f1",
+      "suite": "stress",
+      "workspace": "/tmp/mirage-spike02/stress/gpt-6-luna/f1",
+      "tasks": [
+        {
+          "task_id": "stress1",
+          "z3_pass": true,
+          "hidden_pass": true,
+          "hidden_passed": 6,
+          "hidden_total": 6,
+          "merkle_hash": "ffe92de4a64a5966",
+          "node_count": 89,
+          "final_bytes": 1159,
+          "obligations_proved": 21,
+          "attempts": 1,
+          "total_ops": 1,
+          "delta_bytes_total": 1159,
+          "partial_accepts": 0,
+          "errors": []
+        },
+        {
+          "task_id": "stress2",
+          "z3_pass": true,
+          "hidden_pass": true,
+          "hidden_passed": 8,
+          "hidden_total": 8,
+          "merkle_hash": "912f8ddbd8cf389c",
+          "node_count": 141,
+          "final_bytes": 1786,
+          "obligations_proved": 33,
+          "attempts": 1,
+          "total_ops": 1,
+          "delta_bytes_total": 1786,
+          "partial_accepts": 0,
+          "errors": []
+        }
+      ],
+      "model": "gpt-6-luna"
+    },
+    {
+      "mode": "f3",
+      "suite": "stress",
+      "workspace": "/tmp/mirage-spike02/stress/gpt-6-luna/f3",
+      "tasks": [
+        {
+          "task_id": "stress1",
+          "z3_pass": true,
+          "hidden_pass": true,
+          "hidden_passed": 6,
+          "hidden_total": 6,
+          "merkle_hash": "d9a2e890a5925ce0",
+          "node_count": 92,
+          "final_bytes": 1150,
+          "obligations_proved": 21,
+          "attempts": 2,
+          "total_ops": 3,
+          "delta_bytes_total": 526,
+          "partial_accepts": 2,
+          "errors": [
+            "Z003_CONTRACT_FAIL"
+          ]
+        },
+        {
+          "task_id": "stress2",
+          "z3_pass": false,
+          "hidden_pass": false,
+          "hidden_passed": 0,
+          "hidden_total": 8,
+          "error": "not_sealed",
+          "attempts": 2,
+          "total_ops": 5,
+          "delta_bytes_total": 3314,
+          "partial_accepts": 2,
+          "errors": [
+            "Z003_CONTRACT_FAIL",
+            "Z003_CONTRACT_FAIL"
+          ]
+        }
+      ],
+      "model": "gpt-6-luna"
+    },
+    {
+      "mode": "f1",
+      "suite": "stress",
+      "workspace": "/tmp/mirage-spike02/stress/gemini-4-neon/f1",
+      "tasks": [
+        {
+          "task_id": "stress1",
+          "z3_pass": true,
+          "hidden_pass": true,
+          "hidden_passed": 6,
+          "hidden_total": 6,
+          "merkle_hash": "8f553660280e61d9",
+          "node_count": 89,
+          "final_bytes": 1162,
+          "obligations_proved": 21,
+          "attempts": 1,
+          "total_ops": 1,
+          "delta_bytes_total": 1162,
+          "partial_accepts": 0,
+          "errors": []
+        },
+        {
+          "task_id": "stress2",
+          "z3_pass": true,
+          "hidden_pass": true,
+          "hidden_passed": 8,
+          "hidden_total": 8,
+          "merkle_hash": "2f7bb3aabcd93b89",
+          "node_count": 155,
+          "final_bytes": 1933,
+          "obligations_proved": 33,
+          "attempts": 1,
+          "total_ops": 1,
+          "delta_bytes_total": 1933,
+          "partial_accepts": 0,
+          "errors": []
+        }
+      ],
+      "model": "gemini-4-neon"
+    },
+    {
+      "mode": "f3",
+      "suite": "stress",
+      "workspace": "/tmp/mirage-spike02/stress/gemini-4-neon/f3",
+      "tasks": [
+        {
+          "task_id": "stress1",
+          "z3_pass": true,
+          "hidden_pass": true,
+          "hidden_passed": 6,
+          "hidden_total": 6,
+          "merkle_hash": "3ca65b2b9c8ea66a",
+          "node_count": 92,
+          "final_bytes": 1174,
+          "obligations_proved": 21,
+          "attempts": 2,
+          "total_ops": 4,
+          "delta_bytes_total": 585,
+          "partial_accepts": 2,
+          "errors": [
+            "Z003_CONTRACT_FAIL"
+          ]
+        },
+        {
+          "task_id": "stress2",
+          "z3_pass": true,
+          "hidden_pass": true,
+          "hidden_passed": 8,
+          "hidden_total": 8,
+          "merkle_hash": "f7eacc755c6aa158",
+          "node_count": 182,
+          "final_bytes": 2518,
+          "obligations_proved": 34,
+          "attempts": 2,
+          "total_ops": 4,
+          "delta_bytes_total": 3827,
+          "partial_accepts": 1,
+          "errors": [
+            "Z003_CONTRACT_FAIL"
+          ]
+        }
+      ],
+      "model": "gemini-4-neon"
+    },
+    {
+      "mode": "f1",
+      "suite": "stress",
+      "workspace": "/tmp/mirage-spike02/stress/gemini-4-hydrogen/f1",
+      "tasks": [
+        {
+          "task_id": "stress1",
+          "z3_pass": true,
+          "hidden_pass": true,
+          "hidden_passed": 6,
+          "hidden_total": 6,
+          "merkle_hash": "8f553660280e61d9",
+          "node_count": 89,
+          "final_bytes": 1162,
+          "obligations_proved": 21,
+          "attempts": 1,
+          "total_ops": 1,
+          "delta_bytes_total": 1162,
+          "partial_accepts": 0,
+          "errors": []
+        },
+        {
+          "task_id": "stress2",
+          "z3_pass": true,
+          "hidden_pass": true,
+          "hidden_passed": 8,
+          "hidden_total": 8,
+          "merkle_hash": "a52e81165d44bf67",
+          "node_count": 141,
+          "final_bytes": 1792,
+          "obligations_proved": 33,
+          "attempts": 1,
+          "total_ops": 1,
+          "delta_bytes_total": 1792,
+          "partial_accepts": 0,
+          "errors": []
+        }
+      ],
+      "model": "gemini-4-hydrogen"
+    },
+    {
+      "mode": "f3",
+      "suite": "stress",
+      "workspace": "/tmp/mirage-spike02/stress/gemini-4-hydrogen/f3",
+      "tasks": [
+        {
+          "task_id": "stress1",
+          "z3_pass": true,
+          "hidden_pass": true,
+          "hidden_passed": 6,
+          "hidden_total": 6,
+          "merkle_hash": "127b24ab83556d55",
+          "node_count": 92,
+          "final_bytes": 1174,
+          "obligations_proved": 21,
+          "attempts": 2,
+          "total_ops": 3,
+          "delta_bytes_total": 585,
+          "partial_accepts": 2,
+          "errors": [
+            "Z003_CONTRACT_FAIL"
+          ]
+        },
+        {
+          "task_id": "stress2",
+          "z3_pass": true,
+          "hidden_pass": true,
+          "hidden_passed": 8,
+          "hidden_total": 8,
+          "merkle_hash": "a52e81165d44bf67",
+          "node_count": 141,
+          "final_bytes": 1814,
+          "obligations_proved": 33,
+          "attempts": 1,
+          "total_ops": 2,
+          "delta_bytes_total": 1583,
+          "partial_accepts": 0,
+          "errors": []
+        }
+      ],
+      "model": "gemini-4-hydrogen"
+    }
+  ],
+  "h15_suite": {
+    "ok": true,
+    "cases_total": 5,
+    "weak_caught": 5,
+    "pinned_unambiguous": 5,
+    "results": [
+      {
+        "case_id": "spike01_step_bucket",
+        "title": "Spike 01 Task 3 (step_bucket): weak safety invariants vs. pinned deterministic refill/accept contract",
+        "weak_check": {
+          "status": "AMBIGUOUS",
+          "realizable": true,
+          "ambiguous": true,
+          "witness_inputs": {
+            "tokens": 0,
+            "last_tick": 0,
+            "now_tick": 0,
+            "cost": 1,
+            "capacity": 1,
+            "refill_per_tick": 0
+          },
+          "output_a": {
+            "accepted": false,
+            "next_tokens": 1,
+            "next_tick": 0
+          },
+          "output_b": {
+            "accepted": false,
+            "next_tokens": 0,
+            "next_tick": 0
+          },
+          "boundary_question": "For input {\"capacity\": 1, \"cost\": 1, \"last_tick\": 0, \"now_tick\": 0, \"refill_per_tick\": 0, \"tokens\": 0}, your contract allows BOTH {\"accepted\": false, \"next_tick\": 0, \"next_tokens\": 1} AND {\"accepted\": false, \"next_tick\": 0, \"next_tokens\": 0}. Which behavior is required?",
+          "elapsed_ms": 26
+        },
+        "pinned_check": {
+          "status": "UNAMBIGUOUS",
+          "realizable": true,
+          "ambiguous": false,
+          "elapsed_ms": 26
+        }
+      },
+      {
+        "case_id": "fee_min_over_amount",
+        "title": "Fee quote min_fee > amount boundary: bounded-only spec vs. pinned clamping formula",
+        "weak_check": {
+          "status": "AMBIGUOUS",
+          "realizable": true,
+          "ambiguous": true,
+          "witness_inputs": {
+            "amount": 1,
+            "fee_bps": 0,
+            "min_fee": 0,
+            "max_fee": 1
+          },
+          "output_a": 0,
+          "output_b": 1,
+          "boundary_question": "For input {\"amount\": 1, \"fee_bps\": 0, \"max_fee\": 1, \"min_fee\": 0}, your contract allows BOTH 0 AND 1. Which behavior is required?",
+          "elapsed_ms": 27
+        },
+        "pinned_check": {
+          "status": "UNAMBIGUOUS",
+          "realizable": true,
+          "ambiguous": false,
+          "elapsed_ms": 31
+        }
+      },
+      {
+        "case_id": "escrow_rebate_clamp",
+        "title": "Escrow split conservation-only spec vs. pinned VIP/rebate/clamp contract",
+        "weak_check": {
+          "status": "AMBIGUOUS",
+          "realizable": true,
+          "ambiguous": true,
+          "witness_inputs": {
+            "gross": 16732,
+            "quoted_fee": 0,
+            "rebate": 0,
+            "holdback": 8366,
+            "is_vip": false
+          },
+          "output_a": {
+            "platform_fee": 0,
+            "reserve_hold": 8366,
+            "seller_payout": 8366
+          },
+          "output_b": {
+            "platform_fee": 7184,
+            "reserve_hold": 8366,
+            "seller_payout": 1182
+          },
+          "boundary_question": "For input {\"gross\": 16732, \"holdback\": 8366, \"is_vip\": false, \"quoted_fee\": 0, \"rebate\": 0}, your contract allows BOTH {\"platform_fee\": 0, \"reserve_hold\": 8366, \"seller_payout\": 8366} AND {\"platform_fee\": 7184, \"reserve_hold\": 8366, \"seller_payout\": 1182}. Which behavior is required?",
+          "elapsed_ms": 28
+        },
+        "pinned_check": {
+          "status": "UNAMBIGUOUS",
+          "realizable": true,
+          "ambiguous": false,
+          "elapsed_ms": 27
+        }
+      },
+      {
+        "case_id": "circuit_cooldown_boundary",
+        "title": "Circuit breaker exact cooldown expiration (now_ms == opened_at_ms + cooldown_ms): Open vs. HalfOpen",
+        "weak_check": {
+          "status": "AMBIGUOUS",
+          "realizable": true,
+          "ambiguous": true,
+          "witness_inputs": {
+            "opened_at_ms": 0,
+            "cooldown_ms": 0,
+            "now_ms": 0
+          },
+          "output_a": "CircuitMode::HalfOpen",
+          "output_b": "CircuitMode::Open",
+          "boundary_question": "For input {\"cooldown_ms\": 0, \"now_ms\": 0, \"opened_at_ms\": 0}, your contract allows BOTH \"CircuitMode::HalfOpen\" AND \"CircuitMode::Open\". Which behavior is required?",
+          "elapsed_ms": 26
+        },
+        "pinned_check": {
+          "status": "UNAMBIGUOUS",
+          "realizable": true,
+          "ambiguous": false,
+          "elapsed_ms": 25
+        }
+      },
+      {
+        "case_id": "route_shed_retry_policy",
+        "title": "Gateway rejection retry_after_ms policy: unpinned Shed/NoRefill vs. pinned (0 / -1 / ceil_div)",
+        "weak_check": {
+          "status": "AMBIGUOUS",
+          "realizable": true,
+          "ambiguous": true,
+          "witness_inputs": {
+            "kind": "RejectKind::Shed",
+            "missing": 1,
+            "refill": 1
+          },
+          "output_a": 0,
+          "output_b": 1,
+          "boundary_question": "For input {\"kind\": \"RejectKind::Shed\", \"missing\": 1, \"refill\": 1}, your contract allows BOTH 0 AND 1. Which behavior is required?",
+          "elapsed_ms": 26
+        },
+        "pinned_check": {
+          "status": "UNAMBIGUOUS",
+          "realizable": true,
+          "ambiguous": false,
+          "elapsed_ms": 24
+        }
+      }
+    ]
+  },
+  "h15_retest_gpt6_luna": [
+    {
+      "cell": "r1_e2",
+      "z3_pass": false,
+      "hidden_pass": false,
+      "error": "Z003_CONTRACT_FAIL: Z3 proof obligation failed: contract_tokens_in_bounds (sat)"
+    },
+    {
+      "cell": "r2_e2",
+      "z3_pass": true,
+      "hidden_pass": true,
+      "hidden_passed": 10,
+      "hidden_total": 10,
+      "attempts": 4,
+      "merkle_hash": "52c5f4792db5250f"
+    },
+    {
+      "cell": "r3_e2",
+      "z3_pass": true,
+      "hidden_pass": true,
+      "hidden_passed": 10,
+      "hidden_total": 10,
+      "attempts": 2,
+      "merkle_hash": "c46a2809d57a9a42"
+    }
+  ]
+}
