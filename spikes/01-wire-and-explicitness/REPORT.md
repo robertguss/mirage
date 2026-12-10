@@ -86,8 +86,8 @@ Validating AWS AI Labs' *CODESTRUCT* (ACL 2026), strong models masked format wea
 ## 4. Root-Cause Failure Taxonomy (All 20 Failed Attempts + 4 Hidden Failures)
 
 - **100% (`20/20`) of failed check attempts were parse errors—`0` type errors and `0` Z3 safety/contract failures once parsed:**
-  - **JSON (`R3`) — `12/20` failures:** `11 × P300_JSON` (missing commas / extra trailing braces in deeply nested JSON trees on `gpt-6-luna`) + `1 × P302_OBJ`.
-  - **S-Expressions (`R2`) — `6/20` failures:** `5 × P204_UNCLOSED` + `1 × P212_TRAILING` (including the **only** failed attempt by `gpt-6.2-sol` and the **only** failed attempt by `gemini-4-neon`, both off-by-one `)` on Task 1!) + `1 × P211_LET`.
+  - **JSON (`R3`) — `11/20` failures:** `10 × P300_JSON` (missing commas / extra trailing braces in deeply nested JSON trees on `gpt-6-luna`) + `1 × P302_OBJ`.
+  - **S-Expressions (`R2`) — `7/20` failures:** `5 × P204_UNCLOSED` + `1 × P212_TRAILING` (including the **only** failed attempt by `gpt-6.2-sol` and the **only** failed attempt by `gemini-4-neon`, both off-by-one `)` on Task 1!) + `1 × P211_LET`.
   - **Flat SSA (`R1`) — `2/20` failures:** Both on `gpt-6-luna` from pretraining-prior leakage into atomic slots (`state.last_tick` and `%raw < 50`).
   - **Minimal Explicit Text (`R4`) — `0/20` failures.**
 - **All `4/96` hidden-test failures occurred on `gpt-6-luna` Task 3 (`r1_e1`, `r1_e2`, `r2_e2`, `r3_e2`) — `0` on `R4`:**
