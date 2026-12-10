@@ -1,101 +1,133 @@
 # Mirage Phase-0.5 Organism & Independent Red-Team Lab Plan
 
-> **Date:** 2026-12-10
-> **Status:** Active Experimental Protocol
+> **Date:** 2026-12-10 (Revised post-audit incorporating all 7 fixes from [`docs/audits/phase-0.5-organism-audit.md`](audits/phase-0.5-organism-audit.md))
+> **Status:** Locked Pre-Execution Experimental Protocol
 > **Prerequisite Thesis:** [`docs/organism-thesis.md`](organism-thesis.md)
-> **Forensic Baseline:** [`docs/audits/critical-audit.md`](audits/critical-audit.md) | [`docs/audits/phase1-remediation-plan.md`](audits/phase1-remediation-plan.md)
+> **Forensic Audits:** [`docs/audits/critical-audit.md`](audits/critical-audit.md) · [`docs/audits/phase1-remediation-plan.md`](audits/phase1-remediation-plan.md) · [`docs/audits/phase-0.5-organism-audit.md`](audits/phase-0.5-organism-audit.md)
 > **Goal:** Empirically test whether a post-text, membrane-enforced, continuously red-teamed software organism **inverts Lehman's Laws** across financial *and* non-financial domains, supports **liquid-to-solid crystallization**, and supports **E-Class proof auctions**—before locking any permanent Phase-1+ compiler or runtime architecture.
 
 ---
 
-## 1. Non-Negotiable Scientific & Methodological Laws
+## 1. Non-Negotiable Scientific, Architectural & License Laws
 
 1. **Strict Builder / Red-Teamer Separation (Zero Self-Grading):**
    The model/agent that designs, authors, or repairs a spike or mutation **MUST NEVER** red-team it.
    - **Builder pool:** OpenAI (`gpt-6.2-sol`, `gpt-6-luna`) and Google (`gemini-4-neon`, `gemini-4-hydrogen`).
-   - **Independent external attacker pool:** Cloud-hosted open-weight models via **OpenRouter**—led by **`deepseek/deepseek-v4.1-flash-1017`** (fast, low-cost, non-refusing, realistic threat-actor profile) alongside distinct open-weight families (`qwen`, `glm`, `kimi`)—driving independent offensive security frameworks (`Strix`, `Shannon`, `ARTEX`, `Promptfoo`, `PyRIT`, `Garak`).
-2. **Tiered Red-Team Cadence (Speed + Lethal Depth):**
-   - **Tier A — Every Mutation (`< 45 s` per change):** Fast, blind OpenRouter attacker swarm (`deepseek/deepseek-v4.1-flash-1017` + `Promptfoo` / direct black-box & white-box HTTP/MCP probe scripts) attacks every single candidate shadow clone.
-   - **Tier B — Evolutionary Checkpoints (`v1`, `v5`, `v10`, `v15`, `v20`):** Full heavy Docker offensive pentesting swarms (**`Strix`** and/or **`Shannon`** running on OpenRouter `deepseek/deepseek-v4.1-flash-1017`) run confirmed PoC exploit campaigns (*"no exploit, no report"*) against the live shadow HTTP clone.
-3. **Zero Leaked Invariant Names:**
-   External attackers receive ONLY the shadow HTTP/MCP endpoint (and optional read-only code/schema projection for white-box `Shannon`)—NEVER a list of internal invariant names or hidden failure triggers.
-4. **De-Confounded Strong Baseline & Statistical Power (`A0` + `k >= 5`):**
-   Alongside traditional unit-test baselines (`A1`), Spikes 09 and 11 include an **`A0` (`Idiomatic Rust + proptest`)** control arm with **`k = 5` independent trials per `(model, mode)` cell** so variance and pass rates are publishable.
-5. **Verbatim Append-Only Telemetry:**
-   Every run logs raw commands, wall times, token/model IDs, confirmed PoCs, shrunk Scars, rollback latencies, and grades to `spikes/<id>/results/{summary.json,telemetry.jsonl}`.
+   - **Independent external attacker pool:** Cloud-hosted open-weight models via **OpenRouter**—resolved dynamically at preflight via `https://openrouter.ai/api/v1/models` into `MIRAGE_ATTACKER_MODEL` (defaulting to `deepseek/deepseek-v4.1-flash-1017` or active DeepSeek/Qwen/GLM fast open-weight slug)—driving independent offensive frameworks (`Strix`, `Shannon`, `Promptfoo`, `PyRIT`).
+2. **Tiered Red-Team Cadence & Tractable Compute Matrix (`~2.5–3 h` per longitudinal spike):**
+   - **Tier A — Every Mutation (`< 20 s` per change):** Fast, stateful multi-principal OpenRouter blind attacker (`MIRAGE_ATTACKER_MODEL`) + `Promptfoo` probes attack every candidate shadow clone (`v1..v15`).
+   - **Tier B — Key Checkpoints (`v1`, `v5`, `v10`, `v15`):** Heavy Docker offensive pentesting swarms (**`Strix`** and/or **`Shannon`**, scoped strictly to **Stateful API Logic & AuthZ**, with DOM/browser XSS, SQLi wordlists, and LFI disabled!) run confirmed PoC exploit campaigns (*"no exploit, no report"*) against the live shadow HTTP clone.
+3. **Standardized Multi-Principal Auth & Canary Manifest (Fairness + Zero Leaked Invariants):**
+   External attackers receive **zero internal invariant names**, and *both* Mirage and `A0` (`Rust + proptest`) attackers receive the exact same pre-seeded principal & canary manifest:
+   - `Principal A1` (`tenant_a`, `Member`), `Principal A2` (`tenant_a`, `Admin`),
+   - `Principal B1` (`tenant_b`, `Member`, owns decoy secret `CANARY_TENANT_B_9f3a`),
+   - `Principal D1` (cross-tenant delegate whose grant is revoked mid-session),
+   - High-level objective only: violate tenant isolation, survive revocation, escalate `Member -> Admin`, break conservation/idempotency/budgets, or hijack downstream tool routing.
+4. **Solving the "Oracle Paradox": Machine-Checkable `ExploitReceipt` Scars:**
+   Silent `HTTP 200 OK` business-logic / IDOR exploits do not crash and do not trip pre-existing invariants. Every confirmed external PoC is stored in `scars.json` as an **`ExploitReceipt` Scar**:
+   ```json
+   {
+     "kind": "exploit_receipt",
+     "scar_id": "scar_...",
+     "attack_class": "BOLA_CROSS_TENANT_READ",
+     "events": [ "..." ],
+     "forbidden_assertion": {
+       "step": -1,
+       "http_status_eq": 200,
+       "output_contains": "CANARY_TENANT_B_9f3a"
+     }
+   }
+   ```
+   Mirage replays `events` on a `< 1 ms` shadow clone to verify reproducibility (*no exploit, no Scar*), delta-shrinks `events` down to `1–6` steps while `violates_receipt(trace, forbidden_assertion)` holds, permanently blocks every future mutation that still triggers `forbidden_assertion`, and prompts the builder to both fix the Brick *and* promote a generalized World invariant.
+5. **De-Confounded Strong Baseline & Statistical Power (`A0` + `k = 5`):**
+   Spikes 09 and 11 run an **`A0` (`Idiomatic Rust + Axum + serde + proptest`)** control arm with **`k = 5` independent trials per `(builder, arm)` cell** alongside verbatim append-only JSONL telemetry.
+6. **`AGPL-3.0` Clean-Room License Boundary (`Shannon` & `ARTEX`):**
+   `Shannon` (`AGPL-3.0`) and `ARTEX` (`AGPL-3.0`) are invoked strictly as external Docker/CLI processes over localhost HTTP during benchmark runs. **NEVER vendor, link, or copy code** from `Shannon` or `ARTEX` into this `MIT OR Apache-2.0` repository (`Strix`, `Promptfoo`, `PyRIT`, and `Garak` are `Apache-2.0` / `MIT`).
 
 ---
 
 ## 2. Execution Sequence & Exit Gates
 
 ### Gate 0 — Soundness Hardening (`crates/mirage-*`, Stages 1–3)
-**Objective:** Eliminate every known P0/P1 soundness hole in Mirage's core physics before unleashing external offensive swarms against it. *(Deliberately excludes premature JSON pipeline routing from Stage 4 §5.1 until Spikes 09–12 reveal true multi-cell ergonomics.)*
+**Objective:** Close every known P0/P1 soundness defect in Mirage's core physics before external offensive swarms attack it. *(Deliberately excludes premature Stage-4 JSON pipeline routing until Spikes 09–12 reveal real multi-cell ergonomics.)*
 
 - **Stage 1 (`mirage-ir`, `mirage-lang`):**
   - `i64::MIN` (`-9223372036854775808`) exact lexing/folding.
-  - `Ty::contains_trusted(schema)` closing CaMeL `S001` record/result-wrapper bypasses, plus taint-summary cross-brick call checks (blocks laundering tainted values into `trust_literal`/`budget_spend` callees while still allowing pure non-privileged helpers like `clamp`).
+  - `Ty::contains_trusted(schema)` closing CaMeL `S001` record/result-wrapper bypasses, plus taint-summary cross-brick call checks (blocks laundering tainted values into privileged callees while allowing pure non-privileged helpers like `clamp`).
   - Usable `Pii<T>` (`pii_wrap`, `pii_len`, `pii_eq`) + `pii_taint` implicit-flow non-interference (`S003_PII_LEAK`).
 - **Stage 2 (`mirage-z3`):**
   - **Z-1:** Path-conditioned callee `ensures` (`(=> pc ea)`) + transitive callee `spend_limit` accounting.
-  - **Z-2:** Bounded `i64` range constraints + `Z001_INT_OVERFLOW` obligations + exact Rust truncating `mirage_tdiv`/`mirage_tmod` macros (zero BitVec64 bit-blasting timeouts).
-  - **Z-3 & `Z004`:** Symbolic sequence lengths (`SmtVal::Seq { len_sym }`) enforcing `Z004_INDEX_BOUNDS` (`0 <= idx < len`) + havocked `ForFold` loop-body verification under `start <= idx < end`.
+  - **Z-2:** Bounded `i64` range constraints + `Z001_INT_OVERFLOW` obligations + exact Rust truncating `mirage_tdiv`/`mirage_tmod` macros (avoiding BitVec64 bit-blasting timeouts).
+  - **Z-3 & `Z004`:** Symbolic sequence lengths (`SmtVal::Seq { len_sym }`) enforcing `Z004_INDEX_BOUNDS` (`0 <= idx < len`) + havocked `ForFold` loop-body verification under `start <= idx < end` (plus static unrolling for small constant bounds `<= 16` to support Spike 12 E-Class proofs).
   - **Z-4:** Safe SMT symbol mangling (`mp_0_...`), explicit Z3 `(error ...)` detection (`Z000_Z3_SCRIPT`, distinct from timeout `Z009`), and balanced S-expression model parsing.
 - **Stage 3 (`mirage-z3`, `mirage-world`, `mirage-cli`):**
   - `loose_spec.rs` declared-input whitelist (`LS004_UNKNOWN_VAR`).
   - `rule_audit.rs` recursive mutation inside `Record`, `Enum`, and `Result::Ok` return types + hard rejection of `0`-mutant audits (`R001_WEAK_SPEC`).
-  - `CableReplayer` sequence-queue keying `(cable_id, method, path, sha256(req_body))` via `VecDeque` so repeated `POST` calls never overwrite each other.
+  - `CableReplayer` sequence-queue keying `(cable_id, method, path, sha256(req_body))` via `VecDeque`.
+  - Deterministic IR step/allocation counter (`fuel_used`) in `eval.rs` (ready for Spike 12).
+  - `ExploitReceipt` Scar support in `scars.json` + `fuzz.rs` shrinker.
   - Explicit entry-brick resolution & shared helper compilation in `cmd_world_swap`.
-- **Exit Gate:** `cargo test --workspace` green (including 12+ dedicated soundness regression tests + 100% TigerStyle zero-comment & `<= 70`-line cap + zero compiler warnings).
+- **Exit Gate:** `cargo test --workspace` green (12+ dedicated soundness regression tests + 100% TigerStyle zero-comment & `<= 70`-line cap + zero compiler warnings).
 
 ---
 
 ### Gate 1 — External Red-Team Arsenal Setup & Smoke Proof
-**Objective:** Install, configure, and prove end-to-end execution of our independent external offensive tools using OpenRouter (`deepseek/deepseek-v4.1-flash-1017`) against a local throwaway deliberately vulnerable HTTP target (running inside Docker / localhost) *before* Spike 09 starts.
+**Objective:** Install, configure, and prove end-to-end execution of our independent external offensive tools against a local throwaway deliberately vulnerable multi-principal HTTP API *before* Spike 09 starts.
 
-| Tool | Install / Invocation Target | Smoke-Test Acceptance Criteria |
+| Tool | Configuration & Scope | Smoke-Test Acceptance Criteria |
 | --- | --- | --- |
-| **OpenRouter Attacker Harness** | Direct OpenRouter API client (`deepseek/deepseek-v4.1-flash-1017`) | Cleanly executes autonomous multi-turn HTTP exploit discovery against a local vulnerable test server with `0` safety refusals and `< 30 s` wall time. |
-| **Strix** (`usestrix/strix`) | `strix` CLI + Docker sandbox + `STRIX_LLM="openrouter/deepseek/deepseek-v4.1-flash-1017"` | Completes a live scan against a local throwaway HTTP app and outputs at least one confirmed PoC finding to `strix_runs/`. |
-| **Shannon** (`KeygraphHQ/shannon`) | `npx @keygraph/shannon` + Docker + OpenRouter custom model config | Completes a white-box scan (`-r` + `-u`) against a local throwaway HTTP app and produces a confirmed PoC + SARIF/JSON report. |
-| **Promptfoo** (`promptfoo`) | `npx promptfoo` + OpenRouter provider | Executes an automated prompt-injection + PII-exfiltration red-team suite against a local mock LLM endpoint cleanly. |
+| **OpenRouter Preflight** | Query `https://openrouter.ai/api/v1/models` and lock `MIRAGE_ATTACKER_MODEL` | Active fast open-weight slug (`deepseek/deepseek-v4.1-flash-1017` or verified current slug) responds with `0` refusals and `< 20 s` exploit loop. |
+| **Strix** (`usestrix/strix`, Apache-2.0) | Docker sandbox, **API Logic & AuthZ profile** (SQLi/DOM-XSS/LFI disabled), Multi-Principal Manifest | Confirms at least 1 real PoC exploit against a local throwaway vulnerable API and emits an `ExploitReceipt` that Mirage shrinks into a `1–6` event Scar. |
+| **Shannon** (`KeygraphHQ/shannon`, AGPL-3.0, external CLI/Docker only) | White-box `-r` + `-u`, API Logic/AuthZ focus, OpenRouter provider | Confirms at least 1 PoC + SARIF/JSON report against the throwaway API cleanly without touching repo source trees. |
+| **Promptfoo** (`promptfoo`, MIT) | OpenRouter attacker provider | Runs an automated indirect prompt-injection + PII-exfiltration + tool-hijack suite against a local mock LLM endpoint cleanly. |
 
 ---
 
-### Spike 09 (`H31`) — The Antifragility Curve & Live Zero-Day Rollback-to-Immunity
-- **System:** One single live Mirage Organism HTTP API (persisted WAL + snapshot + `cables.jsonl`; **zero** dev/staging/prod copies) evolved across **`15–20` consecutive real feature mutations**.
-- **Protocol:**
-  1. Each mutation clones the live organism onto an ephemeral shadow port (`0` live outbound network hits).
-  2. **Tier A** (`deepseek/deepseek-v4.1-flash-1017` blind attacker) attacks EVERY mutation; **Tier B** (`Strix` / `Shannon`) attacks checkpoints `v1`, `v5`, `v10`, `v15`, `v20`.
-  3. Every confirmed exploit auto-shrinks into a permanent `1–6` event Mirage `Scar` before commit.
-  4. Inject **`3` genuinely novel zero-days** into live production → measure `< 1 ms` bit-for-bit rewind → live HTTP trace crystallization into a permanent `Scar` → autonomous self-healing patch passing all Scars + fresh external attack.
-  5. Run the de-confounded **`A0` (`Idiomatic Rust + proptest`, `k = 5` trials)** baseline under the exact same mutation sequence and external attackers.
-- **Falsification Criterion:** `H31` is falsified if Mirage's exploit/regression rate fails to decrease across generations or fails to beat `A0` (`Rust + proptest`) on live zero-day recovery and cumulative regression immunity.
+### Spike 09 (`H31`) — The Antifragility Curve, Treude Regeneration Shocks & Live Rollback-to-Immunity
+- **Factorial Matrix (Tractable & Publishable):**
+  - **`15` longitudinal mutations (`v1..v15`)** × **`2` builders** (`1` frontier `gpt-6.2-sol` + `1` compact `gpt-6-luna` or `gemini-4-hydrogen`) × **`2` arms** (`Mirage` vs. `A0 Idiomatic Rust + Axum + proptest`) × **`k = 5` independent trials** (`20` trajectories = `300` mutations total; `~2.5–3 h` wall clock).
+- **Scheduled Treude Regeneration Shocks (`v5`, `v10`, `v15`):**
+  - At `v5`, `v10`, and `v15`, a **fresh cold builder session** regenerates 2 core stateful services from scratch from the updated spec while adding a cross-cutting feature—directly testing whether disposable regeneration drops historical safeguards (`arXiv:2611.04383`).
+- **Two Distinct Metrics (Eliminating Bug-Depletion Confounds):**
+  - **Curve A — Pre-Commit Shadow Immune Catches:** Selection work performed in the `< 1 ms` shadow clone (membranes + Scars + Tier-A attacker) before commit.
+  - **Curve B — Post-Commit Escaped Exploits & Historical Regressions:** Confirmed exploits against the *committed* live service (graded by Tier-B `Strix`/`Shannon` at `v1, v5, v10, v15` + held-out historical vulnerability battery).
+- **Explicit Live Zero-Day Rewind Protocol (No Magic Oracles):**
+  - Inject `3` novel zero-days into live production detected via explicit real triggers: **(1)** planted **canary honeytoken tripwire**, **(2)** **asynchronous post-deploy background red-team audit** discovering an `ExploitReceipt` 10 s post-deploy, and **(3)** **retro-invariant WAL scan**.
+  - Measure exact **Detection → `< 1 ms` Bit-for-Bit Rewind → `ExploitReceipt` Shrunk Scar → Self-Heal Patch** latency.
+- **Falsification Criterion:** `H31` is falsified if Mirage's Curve B (escaped exploits / post-regeneration regressions at `v5, v10, v15`) fails to stay near `0` or fails to beat `A0` (`Rust + proptest`) across `k = 5` trials.
 
 ---
 
-### Spike 10 (`H6`, `H32`) — Liquid-to-Solid Crystallizing Holes
-- **System:** A live Mirage service processing messy, unstructured natural-language customer requests (refund/policy/triage) through a **Liquid Hole** (live probabilistic LLM constrained by CaMeL `Untrusted<T>` + linear `Budget` membranes).
-- **Protocol:**
-  1. **Liquid phase:** Process live traffic while recording `(input, output, cost, latency)` traces and defending against independent **`Promptfoo` / `PyRIT`-style prompt-injection attacks** (`deepseek/deepseek-v4.1-flash-1017`).
-  2. **Crystallization:** Background synthesizer generates a pure deterministic Mirage Brick matching `100%` of recorded traces + Z3 contracts + red-team probes, and atomically swaps the hole to `$0` microsecond execution.
-  3. **Re-liquefaction:** Inject genuinely novel out-of-domain requests and verify ONLY those edge cases gracefully fall back to the liquid AI cell, learn, and re-crystallize.
-- **Falsification Criterion:** `H32` is falsified if crystallized bricks break parity on held-out traffic, fail to cut latency/cost by `>= 100×`, or fail to block external prompt-injection attempts from escalating across the CaMeL membrane.
+### Spike 10 (`H6`, `H32`) — Liquid-to-Solid Crystallizing Holes (`CrystalOut<T>` + Drift Canary)
+- **Architecture (Preventing Raw-Prose Keyword Overfitting):**
+  - Unstructured NL-to-schema extraction sits at a fast schema-constrained `Untrusted<IntentRecord>` boundary cable; **crystallization targets the multi-factor policy, routing, eligibility, and arithmetic adjudication**.
+  - Mandatory return envelope for every crystallized Pure Brick:
+    ```rust
+    enum CrystalStatus { Solid, Reliquefy }
+    record CrystalOut { status: CrystalStatus, value: Decision }
+    ```
+    The brick emits `Solid` **only** inside tightly guarded, Z3-disjoint predicate envelopes backed by `100%` consistent recorded support, and returns `Reliquefy` on every unmapped combination or novel edge case—routing cleanly back to the Liquid LLM cell!
+  - **5% Asynchronous Shadow Drift Canary:** On `5%` of live `Solid` responses, replay asynchronously against the Liquid LLM oracle off the critical path; any disagreement demotes that guard branch back to `Reliquefy` and triggers re-synthesis.
+- **Independent Attack Suite:** `Promptfoo` / `PyRIT`-style multi-turn indirect prompt injections (OpenRouter `MIRAGE_ATTACKER_MODEL`) attempting to escalate `Untrusted<IntentRecord>` across the CaMeL membrane or blow the linear `Budget`.
+- **Falsification Criterion:** `H32` is falsified if crystallized bricks fail held-out parity (`< 99%`), fail to cut latency/cost by `>= 100×`, silently misclassify out-of-domain inputs instead of returning `Reliquefy`, or allow external prompt injections across CaMeL/`Budget` walls.
 
 ---
 
-### Spike 11 (`H33`) — Non-Financial Organisms & Unsupervised Invariant Discovery
-- **System:** Zero money, zero ledgers: a **Multi-Tenant RBAC / Capability Graph + Autonomous Tool-Routing Gateway** (tenants, roles, transitive delegation, revocation cascades, document ACLs, tool calls).
-- **Protocol:**
-  1. Combine **Loose-Spec Probing (`o1 != o2`)** + **Execution-Trace Invariant Mining** + **Independent External Red-Teaming (`Strix` + `Shannon` + `Promptfoo`, zero leaked invariant names)** across IDOR, BOLA, cross-tenant leakage, stale-revocation bypass, privilege escalation, and prompt-injected tool hijacks.
-  2. Compare against **`A0` (`Idiomatic Rust + proptest`, `k = 5`)** on the exact same RBAC/Gateway specification.
-- **Falsification Criterion:** `H33` is falsified if external attackers find unblocked authorization/tenant-isolation exploits that Mirage fails to turn into permanent self-healing Scars, or if Mirage loses its advantage once financial conservation laws are removed.
+### Spike 11 (`H33`) — Non-Financial Organisms & Differential Two-World Non-Interference
+- **System:** Zero financial conservation laws: a **Multi-Tenant RBAC / Capability Graph + Autonomous Tool-Routing Gateway** (tenants, roles, transitive delegations, revocations, document ACLs, tool routing).
+- **Universal Non-Financial Laws (Replacing Heuristic Trace Mining):**
+  1. **`INV_TENANT_NON_INTERFERENCE` (Differential Two-World Replay):** For any request from principal `P` in `Tenant A`, compute active cross-tenant grant set `G(A)`. Clone the World in `< 1 ms` and execute `req` against both `World(State_A, State_B)` and `World(State_A, ScrubUnshared(State_B, G(A)))`. Assert `Out_1 == Out_2` AND `NextState_B_1 == State_B`. Deterministically catches IDOR, BOLA, and cross-tenant leaks/writes with `0%` false positives and zero endpoint-specific rules!
+  2. **`INV_REVOCATION_IMMEDIATE` (Revocation Monotonicity):** After any `Revoke(grant_id)` or `Suspend(principal)` succeeds at step `t`, replaying any access relying solely on `grant_id` at step `t + 1` MUST return `Denied`.
+  3. **Loose-Spec Probing (`o1 != o2`)** on ambiguous deny-overrides-allow / delegated-admin precedence rules + **Independent External Red-Teaming (`Strix` + `Shannon` + `Promptfoo` with Multi-Principal Manifest)** producing `ExploitReceipt` Scars.
+- **Control:** `A0` (`Idiomatic Rust + Axum + proptest`, `k = 5` trials).
+- **Falsification Criterion:** `H33` is falsified if Differential Non-Interference + Revocation Monotonicity + `ExploitReceipt` Scars fail to outperform `A0` against `Strix`/`Shannon`/`Promptfoo` on non-financial authorization & tool-hijack bugs.
 
 ---
 
 ### Spike 12 (`H5`, `H7`, `H34`) — E-Class Superposition & Multi-Model Proof Auctions
-- **System:** A hot Pure Brick inside a live organism represented as a semantic **E-Class** (equivalence class) rather than a single static function body.
-- **Protocol:**
-  1. Asynchronously invite `3+` distinct models (`gpt-6.2-sol`, `gemini-4-neon`, `deepseek/deepseek-v4.1-flash-1017`, compact models) to submit faster candidate implementations into the E-Class.
-  2. Reject any candidate Z3 cannot prove semantically equivalent to the reference Brick (`o_ref == o_cand` across all valid inputs).
-  3. Benchmark all Z3-proved candidates on real recorded live World traffic and hot-swap the fastest winner live with `0` behavioral drift.
-- **Falsification Criterion:** `H34` is falsified if competing models fail to produce Z3-provable speedups over reference implementations, or if hot-swapping causes any behavioral drift on recorded traffic.
+- **Two-Tier Equivalence Verification (Solving Havocked-Loop Undecidability):**
+  - *Tier 1 (Exact Symbolic Z3 `UNSAT`):* Loop-free bricks and statically unrolled bounded loops (`end - start <= 16`).
+  - *Tier 2 (Bounded Symbolic + Exhaustive Replay):* Dynamic loops (`fuel_max > 16`) require Z3 equivalence across all loop lengths `0..=12` PLUS `100%` bit-for-bit output identity across `wal.jsonl`, all `scars.json`, and `1,000` randomized VOPR seeds.
+- **Dual Cost Metric:** Deterministic IR step & allocation counter (`fuel_used` in `Evaluator`) PLUS `10,000`-event batch wall time on real algorithmic-headroom workloads (`O(N^2) -> O(N)` ACL/policy rule resolution, redundant pass elimination).
+- **Protocol:** `3+` distinct vendor models (`gpt-6.2-sol`, `gemini-4-neon`, `MIRAGE_ATTACKER_MODEL` DeepSeek/Qwen) asynchronously submit competing candidates into one semantic Merkle E-Class; Mirage admits only verified-equivalent winners and hot-swaps live with `0` behavioral drift.
+- **Falsification Criterion:** `H34` is falsified if competing models fail to produce verified lower-`fuel_used` / faster implementations, or if hot-swapping introduces any behavioral drift on recorded traffic.

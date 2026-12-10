@@ -1,6 +1,6 @@
 # Mirage Nucleus & Phase-0 Empirical Spike Plan
 
-> **Status: Phase-0 Empirical Spike Lab (`7` Spikes Complete).** Seven spikes are finished and archived with verbatim telemetry; human PR-review lenses (`H9`) are intentionally deferred to Ring 1 in favor of zero-human-review autonomous verification (humans touch only business intent & critical capability escalations).
+> **Status: Phase-0 Empirical Spike Lab Complete (`8/8` Spikes Archived, `225` Blind Runs) · Entering Phase-0.5 Organism & External Red-Team Lab.** Human PR-review lenses (`H9`) are intentionally deferred to Ring 1 in favor of zero-human-review autonomous verification (humans touch only business intent & critical capability escalations). See [`docs/organism-thesis.md`](organism-thesis.md) and [`docs/phase-0.5-lab-plan.md`](phase-0.5-lab-plan.md) for the active experimental protocol.
 
 ---
 

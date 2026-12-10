@@ -15,7 +15,7 @@ Start here to navigate Mirage's thesis, empirical evidence, formal specification
 ## Independent Audits & Hardening
 - [`audits/critical-audit.md`](audits/critical-audit.md) — Independent adversarial forensic audit of Phase-0 spikes and Phase-1 `crates/mirage-*`.
 - [`audits/phase1-remediation-plan.md`](audits/phase1-remediation-plan.md) — Stage-by-stage soundness remediation blueprint for `crates/mirage-*`.
-
+- [`audits/phase-0.5-organism-audit.md`](audits/phase-0.5-organism-audit.md) — Independent audit of the Organism thesis & Phase-0.5 lab plan (7 experimental traps & architectural fixes).
 ## Primary-Source Research
 - [`research/2026-organism-and-redteam-landscape.md`](research/2026-organism-and-redteam-landscape.md) — 2026 organism/evolution papers (`arXiv:2606.04025`, `2611.04383`, `2604.19827`) & 39+ open-source autonomous AI red-teaming tools.
 - [`research/2026-landscape.md`](research/2026-landscape.md) — Pre-spike 2025–2026 PL/AI primary literature survey and publishability bar.

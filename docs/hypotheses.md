@@ -1,6 +1,6 @@
 # Mirage Hypothesis Register & Future Spike Lab
 
-> **Current Phase: Phase-0 Empirical Spike Lab (`7` Spikes Complete).** All Ring-0 hypotheses carry archived empirical verdicts below; `H9` (Human Lenses) is intentionally deferred to Ring 1 so Phase 1 prioritizes maximum autonomous machine-verifying-machine reliability.
+> **Current Phase: Phase-0 Complete (`8/8` Spikes Archived) · Entering Phase-0.5 Organism & External Red-Team Lab (`H31`–`H34`).** All Ring-0 hypotheses carry archived empirical verdicts below; `H9` (Human Lenses) is deferred to Ring 1.
 
 ---
 
@@ -134,14 +134,14 @@ To prevent self-deception and ensure publishable rigor:
 - **Question:** Given unseen messy English product briefs, can untrained frontier and compact models author valid Loose-Spec JSONs that preserve subtle corner-case ambiguities for Z3 `o1 != o2` discovery rather than silently guessing?
 - **Verdict ([Spike 08](../spikes/08-scale-and-redteam-immune/REPORT.md), `N = 4` × 2 unseen briefs):** **`8/8` (`100%`)** outputs compiled cleanly and were Z3-realizable (`24–33 ms` Z3 probe). **`21/24` (`87.5%`)** ambiguities were preserved (`gpt-6.2-sol`: **`6/6` = `100%`**; `gpt-6-luna`, `gemini-4-neon`, `gemini-4-hydrogen`: **`5/6` = `83.3%`** each; union of the two compact models = **`6/6` = `100%`**).
 
-### H31 — The Antifragility Curve & Inversion of Lehman's Laws Under Continuous Independent Red-Teaming (Spike 09 — Planned)
-- **Question:** When a single living Mirage organism evolves across `15–25` consecutive mutations with **independent external offensive AI swarms** (`Strix` / `Shannon` / `ARTEX`) attacking every shadow candidate + `< 1 ms` live rollback-to-Scar immunization on injected zero-days, does exploit/regression rate **monotonically decrease** across generations (inverting Lehman's Laws of Software Evolution), and how does it compare against a de-confounded **`A0` (`Idiomatic Rust + proptest`, `k >= 5`)** baseline?
+### H31 — The Antifragility Curve, Treude Regeneration Shocks & Rollback-to-Immunity (Spike 09 — Planned)
+- **Question:** Across `15` longitudinal mutations with `3` cold-builder **Treude Regeneration Shocks (`v5, v10, v15`)**, independent external red-teamers (`MIRAGE_ATTACKER_MODEL` every mutation + API-scoped `Strix`/`Shannon` at `v1, v5, v10, v15`) emitting `ExploitReceipt` Scars, and explicit live zero-day rewind triggers (canary honeytokens / async audit / WAL retro-scan), does Mirage keep post-commit escaped exploits (Curve B) near `0` while outperforming **`A0` (`Idiomatic Rust + proptest`, `k = 5`)**?
 
-### H32 — Liquid-to-Solid Crystallizing Holes Under Independent Adversarial Pressure (Spike 10 — Planned)
-- **Question:** Can a live probabilistic LLM running inside a Mirage **Liquid Hole** (bounded by CaMeL `Untrusted<T>` + linear `Budget`) observe messy real-world inputs, synthesize and Z3-verify a `$0` deterministic Pure Brick along traversed paths, cut runtime latency & API cost by orders of magnitude while resisting independent prompt-injection red-teamers (`PyRIT`/`Promptfoo`/`Garak`), and automatically re-liquefy ONLY when novel out-of-domain inputs arrive?
+### H32 — Liquid-to-Solid Crystallizing Holes (`CrystalOut<T>` + Drift Canary) (Spike 10 — Planned)
+- **Question:** Separating NL extraction (`Untrusted<IntentRecord>`) from crystallized Pure Bricks returning `CrystalOut { Solid | Reliquefy, value }` + a `5%` async shadow drift canary, can a Mirage Liquid Hole cut latency/cost by `>= 100×` on stabilized traffic, resist independent `Promptfoo`/`PyRIT` prompt injections across CaMeL/`Budget` walls, and cleanly return `Reliquefy` on novel out-of-domain inputs?
 
-### H33 — Non-Financial Organisms & Unsupervised Invariant Discovery (Spike 11 — Planned)
-- **Question:** Outside financial ledgers (e.g., a Multi-Tenant RBAC / Capability Graph + Autonomous Tool-Routing Gateway with zero `money_in == money_out` shortcuts), can Loose-Spec Probing (`o1 != o2`) + execution-trace invariant mining + independent external red-team swarms (`Strix`/`Shannon`, zero leaked invariant hints) autonomously uncover and permanently immunize authorization, IDOR, tenant-isolation, and privilege-escalation flaws?
+### H33 — Non-Financial Organisms & Differential Two-World Non-Interference (Spike 11 — Planned)
+- **Question:** On a Multi-Tenant RBAC / Capability Graph + Autonomous Tool-Routing Gateway (zero financial conservation laws), do `< 1 ms` **Differential Two-World Non-Interference (`INV_TENANT_NON_INTERFERENCE`)**, **Revocation Monotonicity (`INV_REVOCATION_IMMEDIATE`)**, Loose-Spec probing (`o1 != o2`), and external `Strix`/`Shannon`/`Promptfoo` `ExploitReceipt` Scars outperform **`A0` (`Idiomatic Rust + proptest`, `k = 5`)** on IDOR, BOLA, stale-revocation, and tool-hijack exploits?
 
-### H34 — E-Class Superposition & Cross-Vendor Multi-Model Proof Auctions (Spike 12 — Planned)
-- **Question:** Can a single semantic Merkle E-Class hold multiple competing implementations synthesized asynchronously by distinct vendor models, prove semantic equivalence via Z3, benchmark on recorded live World traffic, and hot-swap live with zero behavioral drift?
+### H34 — E-Class Superposition & Multi-Model Proof Auctions (Spike 12 — Planned)
+- **Question:** Using Two-Tier Equivalence (exact Z3 unrolling `<= 16` + bounded Z3 & `1,000`-seed replay for dynamic loops) and deterministic IR `fuel_used` + `10k`-batch benchmarking, can `3+` distinct vendor models asynchronously evolve provably equivalent faster organs inside a semantic Merkle E-Class and hot-swap live with zero behavioral drift?
