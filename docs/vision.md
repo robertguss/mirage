@@ -1,6 +1,6 @@
 # Mirage Vision & Conceptual Exploration
 
-> **Mode:** Divergent ideation. Nothing here is a frozen spec—every bold claim below is a candidate design to be stress-tested, pushed even further, and later put on trial in empirical spikes.
+> **Mode:** Original divergent vision (archived pre-spike framing). **Post-Spike 01–03 Calibration Note:** Three assumptions below have since been updated by empirical evidence—see [`docs/nucleus.md`](nucleus.md) and [`docs/hypotheses.md`](hypotheses.md) for current Ring-0 ground truth: (1) alien post-human wire syntaxes lost decisively to familiar Rust-subset text (`R4-E2`), (2) typed holes proved valuable for surgical repair/migration rather than greenfield top-down authoring, and (3) `H15` unambiguity interrogation works best as an optional spec interviewer rather than a mandatory `unsat` gate per brick. Real data structures, modular verification, and static security types are gated on Spikes 04–05.
 
 ---
 

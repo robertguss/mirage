@@ -1,6 +1,6 @@
 # Mirage Nucleus & Phase-0 Empirical Spike Plan
 
-> **Status:** Locked Distillation (Pre-Spec). All 26 sacred-cow breakthroughs from [`docs/sacred-cows.md`](sacred-cows.md) are organized below into three concentric rings. **No production language syntax or compiler architecture is locked until the Phase-0 Empirical Spike Lab proves what actually works on untrained frontier and compact models.**
+> **Status: Phase-0 Active Calibration (`3/5` Spikes Complete).** Spikes 01–03 are finished and archived; Ring 0 below has been pruned and reframed around what actually held up empirically and what didn't. **No production compiler code begins until Spikes 04 and 05 clear the remaining Phase-0 gates.**
 
 ---
 
@@ -14,13 +14,27 @@ Mirage replaces plain-text source files, brittle external harnesses, third-party
 
 ## 2. The Three Concentric Rings
 
-### Ring 0 — The Irreducible Nucleus (Prove First in Phase-0 Spikes)
+### Ring 0 — The Irreducible Nucleus (Calibrated After Spikes 01–03)
 If any pillar in Ring 0 fails empirically on untrained frontier or compact models, nothing built above it stands.
 
-1. **Wire Format & Explicitness (`H1` + `H3`):** How an untrained model reads and writes a tiny (~12-op) universal Pure Kernel (`R1` Flat SSA/ANF vs. `R2` Prefix S-expr vs. `R3` Compact JSON micro-trees vs. `R4` Minimal zero-sugar text; crossed with `E1` Explicit types everywhere vs. `E2` Boundary-typed + compiler-materialized types).
-2. **Language-as-Harness: Magnetic Typed-Hole Workbench & Ambiguity Interrogation (`H2` + `H15` + `H20`):** Partial-acceptance typed holes, exact local scope pushed per slot, full unification traces, per-hole Z3 counterexamples, and Z3 Active Ambiguity Interrogation (`o1 != o2` boundary questions).
-3. **Speculative Living Worlds & Counterexample Scars (`H4` + `H12`):** Content-addressed Merkle Worlds (stateful Boxes + explicit capability cables + logical time), `fork → swap_hash → replay(real_events + injected_faults) → behavioral_diff → commit`, plus permanent Counterexample Scars that block regressions forever.
-4. **Sovereign Security Core (`H17` + `H18` + `H19`):** Compile-time `TrustedControl` vs. `UntrustedData` separation (CaMeL prompt-injection immunity), privacy taint (`[pii]`), linear `$`/token budgets, and zero-dependency Pure Brick synthesis over third-party package managers.
+1. **Familiar Wire Surface → Canonical Explicit Merkle IR (`H1` + `H3` — Locked in Spike 01; Alpha-Equivalence Deferred to Spike 05):**
+   - **Locked:** Zero-sugar Rust-subset expression text (`R4-E2`, boundary-typed) on the authoring wire (`24/24` first-shot, `0` parse errors, `4.8×` smaller than JSON), compiled into a canonical, 100%-explicit typed Merkle IR (`E1`-equivalent for verifiers).
+   - **Pruned:** Alien LLM authoring formats (`R1` SSA, `R2` S-expr, `R3` JSON ASTs) are rejected for authoring; `R1` remains optional internal compiler IR only.
+   - **Unverified Gap:** Spike 01–03 hashes still include local/callee string names rather than de Bruijn / callee-hash alpha-equivalence; must be implemented and tested in Spike 05.
+2. **Compiler-Pushed Scope, Surgical Repair & Optional Spec Interrogation (`H20` Confirmed; `H2` & `H15` Reframed in Spike 02):**
+   - **Locked (`H20`):** Compiler computes and pushes the minimal transitive type + brick closure (`-83.8%` context in a 55-record world) with zero repo grepping.
+   - **Reframed (`H2`):** Do **not** force top-down typed-hole decomposition for greenfield functions (0/24 models decomposed via `?holes`; whole-function `R4-E2` tied or beat `F3` on turns). Retain partial-acceptance typed holes strictly as a **surgical compiler-guided repair & migration protocol** (`--batch` fills + addressable `reopen`/`replace` for committed type-valid bindings). **Hard law:** NEVER shrink a solver `timeout`/`unknown` into a hole — shrink only type errors or concrete `sat` counterexamples.
+   - **Reframed (`H15`):** Use Z3 Active Ambiguity Interrogation (`o1 != o2`, `21–41 ms`) as an **optional requirements-clarification interviewer** on critical decision boundaries, **NOT** a mandatory `unsat` compiler gate per brick (forcing `unsat` unambiguity turns the contract into a duplicate SMT implementation).
+3. **Deterministic Speculative Living Worlds & Causal Scars (`H4` + `H12` — Strongly Supported in Spike 03; Scaled in Spike 05):**
+   - **Locked:** Pure stateful Boxes wired by explicit capability cables inside a deterministic World runtime; mandatory `fork → swap → replay(live + chaos + Scars) → commit` gate (`4–5 ms`, `0/8` blind False Greens, `6/6` mutants blocked where `W1` unit tests went `6/6` False Green).
+   - **Locked Phase-1 Upgrade:** **Every** replay failure — invariants, feature checks, and liveness checks alike — must emit an auto-shrunk **per-tick causal cable trace** (in Spike 03, `gpt-6-luna` fixed `3/3` bugs given shrunk Scar traces and stalled on `0/1` given bare prose).
+   - **Unverified Gap (Spike 05):** Replace hand-authored fault scenarios with **automated randomized VOPR fault schedule search**, and test **multi-generation Scar immunity** (fresh AI evolving `v3 → v4` against `v3` Scars; `scar_blocks` was `0` in Spike 03's single-hop live runs).
+4. **Sovereign Security Core (`H17` + `H18` + `H19` — Spike 04, Language-Justification Gate):**
+   - Compile-time `TrustedControl` vs. `UntrustedData` separation (CaMeL prompt-injection immunity), privacy taint (`[pii]`), linear `$`/token budgets, and zero-dependency Pure Brick synthesis.
+   - **Explicit test:** Unlike `R4-E2` scalar math, linear budget tokens and static taint firewalls are *genuinely unfamiliar* static rules for LLMs — Spike 04 tests both whether models master them cold and whether they justify owning a language kernel rather than a runtime/MCP wrapper.
+5. **Real Expressiveness & Verification Boundary (`Spike 05` — Added Phase-0 Exit Gate):**
+   - Spikes 01–03 exercised only straight-line scalar/Bytes expressions with Python-hosted state collections and callee-inlining Z3 (which already hit `5s` NIA timeouts on 4 chained `safe_bps_mul` calls in Spike 02 `stress2`).
+   - Before Phase 1, Spike 05 must prove bounded loops, native `List`/`Map`/strings, alpha-equivalent Merkle hashing, and determine the clean split between **modular Z3 proofs** (no inlining; scalar/policy/security invariants) and **randomized VOPR simulation + Scars** (complex stateful/collection behavior).
 
 ### Ring 1 — Second-Order Superpowers (Phase 2–3, After Ring 0 Locks)
 - **E-Class Superposition Bricks & Z3-Proved Speed Plans** (Cow 2 / `H5` — unlocks high-performance native compute alongside living services)
@@ -44,16 +58,17 @@ If any pillar in Ring 0 fails empirically on untrained frontier or compact model
 
 Every spike is a self-contained, throwaway prototype with **zero** premature compiler infrastructure, evaluated **blind across both frontier and compact models from multiple vendor families** with verbatim append-only JSONL telemetry.
 
-| Spike | Directory | Hypotheses | What It Proves or Disproves |
+| Spike | Directory | Hypotheses | Status & Empirical Outcome / Exit Question |
 | --- | --- | --- | --- |
-| **Spike 01** | `spikes/01-wire-and-explicitness/` | `H1`, `H3` | Head-to-head shootout of `4` wire formats (`R1` SSA/ANF, `R2` S-expr, `R3` JSON micro-trees, `R4` minimal text) × `2` explicitness modes (`E1` explicit-everywhere, `E2` boundary-typed + compiler-materialized) on identical Pure Kernel semantics + Z3 proofs across 3 versatile workloads. |
-| **Spike 02** | `spikes/02-magnetic-holes-and-ambiguity/` | `H2`, `H15`, `H20` | Using the winning format from Spike 01, compare post-hoc whole-brick checking vs. partial-acceptance typed holes + unification traces + per-hole Z3 counterexamples, plus Active Ambiguity Interrogation (`o1 != o2`). |
-| **Spike 03** | `spikes/03-speculative-worlds/` | `H4`, `H12` | Merkle World runtime (`RateLimiter → EscrowLedger → WebhookOut`) with logical time, `fork → swap_hash → fault_replay → diff → commit`, and Counterexample Scars vs. traditional unit-test evolution. |
-| **Spike 04** | `spikes/04-sovereign-security/` | `H17`, `H18`, `H19` | `TrustedControl`/`UntrustedData` CaMeL prompt-injection firewall + linear `$`/token budgets + zero-dependency Pure Brick synthesis under adversarial red-team inputs. |
+| **Spike 01** | [`spikes/01-wire-and-explicitness/`](../spikes/01-wire-and-explicitness/REPORT.md) | `H1`, `H3` | **DONE (`N = 96`).** Falsified alien formats (`SSA`/`S-expr`/`JSON`); locked Rust-subset `R4-E2` (`24/24` Attempt-1, `4.8×` smaller than JSON) → canonical explicit IR. |
+| **Spike 02** | [`spikes/02-magnetic-holes-and-ambiguity/`](../spikes/02-magnetic-holes-and-ambiguity/REPORT.md) | `H2`, `H15`, `H20` | **DONE (`N = 43` + `5` benchmarks).** Confirmed `H20` (`-83.8%` context); reframed `H2` from greenfield holes to surgical repair (`reopen`/`replace`, never shrink timeouts); reframed `H15` to optional edge-case interviewer (avoiding spec=impl duplication). |
+| **Spike 03** | [`spikes/03-speculative-worlds/`](../spikes/03-speculative-worlds/REPORT.md) | `H4`, `H12` | **DONE (`N = 16` + `6` mutants).** `W1` unit tests gave `6/6` mutant False Greens + `3` live `gpt-6-luna` outages; `W2` blocked `100%` in `4–5 ms` with `2–3` event Scars. Locked mandatory per-tick causal cable traces on all failures. |
+| **Spike 04** | `spikes/04-sovereign-security/` | `H17`, `H18`, `H19` | **NEXT (Language-Justification Gate).** Test unfamiliar static `TrustedControl`/`UntrustedData` CaMeL firewall + linear `$`/token budgets + non-trivial zero-dep Pure Brick synthesis under adversarial prompt-injection & budget-drain attacks. |
+| **Spike 05** | `spikes/05-collections-modular-vopr/` | `H4`, `H12`, Ring-0 scale | **QUEUED (Phase-0 Exit Gate).** Break out of scalar straight-line kernel: bounded loops, `List`/`Map`, strings, alpha-equivalent Merkle hashes, modular Z3 (no inlining) vs. randomized VOPR fault search, and multi-gen (`v3 → v4`) live AI Scar immunity. |
 
 ---
 
 ## 4. What We Intentionally Leave Out of Phase 0
 - Production compiler packaging, CLI polish, IDE/LSP plugins, or custom visual UIs.
-- Mechanized Lean 4 proofs (deferred until Phase 1 locks the winning Pure Kernel calculus from Spikes 01–04).
-- Ring 1 and Ring 2 features—nothing leaps ahead of empirical Ring-0 evidence.
+- Mechanized Lean 4 proofs (deferred until Phase 1 locks the winning Pure Kernel calculus after Spike 05).
+- All Ring 1 and Ring 2 features (`docs/sacred-cows.md`) — frozen until Spikes 04–05 pass.
