@@ -171,6 +171,13 @@ pub fn gen_random_value_for_ty(rng: &mut SplitMix64, ty: &Ty, schema: &Schema) -
             }
             JsonVal::Obj(m)
         }
+        Ty::Option(inner) => {
+            if (rng.next_u64() & 1) == 0 {
+                JsonVal::Null
+            } else {
+                JsonVal::obj(vec![("some", gen_random_value_for_ty(rng, inner, schema))])
+            }
+        }
         Ty::Result(ok_t, err_t) => {
             if (rng.next_u64() & 1) == 0 {
                 JsonVal::obj(vec![("ok", gen_random_value_for_ty(rng, ok_t, schema))])

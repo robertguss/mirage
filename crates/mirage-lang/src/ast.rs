@@ -46,6 +46,8 @@ pub enum MatchPatAst {
     EnumVariant { enum_name: String, variant: String },
     Ok(String),
     Err(String),
+    Some(String),
+    None,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -117,6 +119,8 @@ pub enum ExprKind {
     },
     ResultOk(Box<ExprAst>),
     ResultErr(Box<ExprAst>),
+    OptionSome(Box<ExprAst>),
+    OptionNone,
     Call {
         callee: String,
         args: Vec<ExprAst>,

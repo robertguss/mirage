@@ -1,7 +1,8 @@
 use crate::hash::compute_brick_hash;
 use crate::types::Ty;
-use mirage_core::error::Span;
+use mirage_core::error::{MirageError, Span};
 use mirage_core::json::JsonVal;
+use std::collections::BTreeMap;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BinOp {
     Add,
@@ -37,6 +38,43 @@ impl BinOp {
             Self::Or => 13,
         }
     }
+
+    pub fn from_tag(tag: u8) -> Option<Self> {
+        match tag {
+            1 => Some(Self::Add),
+            2 => Some(Self::Sub),
+            3 => Some(Self::Mul),
+            4 => Some(Self::Div),
+            5 => Some(Self::Mod),
+            6 => Some(Self::Eq),
+            7 => Some(Self::Ne),
+            8 => Some(Self::Lt),
+            9 => Some(Self::Le),
+            10 => Some(Self::Gt),
+            11 => Some(Self::Ge),
+            12 => Some(Self::And),
+            13 => Some(Self::Or),
+            _ => None,
+        }
+    }
+
+    pub fn symbol(self) -> &'static str {
+        match self {
+            Self::Add => "+",
+            Self::Sub => "-",
+            Self::Mul => "*",
+            Self::Div => "/",
+            Self::Mod => "%",
+            Self::Eq => "==",
+            Self::Ne => "!=",
+            Self::Lt => "<",
+            Self::Le => "<=",
+            Self::Gt => ">",
+            Self::Ge => ">=",
+            Self::And => "&&",
+            Self::Or => "||",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,6 +88,14 @@ impl UnOp {
         match self {
             Self::Neg => 1,
             Self::Not => 2,
+        }
+    }
+
+    pub fn from_tag(tag: u8) -> Option<Self> {
+        match tag {
+            1 => Some(Self::Neg),
+            2 => Some(Self::Not),
+            _ => None,
         }
     }
 }
@@ -91,6 +137,10 @@ pub enum BuiltinOp {
     IntClamp,
     StrStartsWith,
     StrEndsWith,
+    MapLookup,
+    ListGetOpt,
+    OptionUnwrapOr,
+    OptionIsSome,
 }
 impl BuiltinOp {
     pub fn tag(self) -> u8 {
@@ -130,6 +180,99 @@ impl BuiltinOp {
             Self::IntClamp => 33,
             Self::StrStartsWith => 34,
             Self::StrEndsWith => 35,
+            Self::MapLookup => 36,
+            Self::ListGetOpt => 37,
+            Self::OptionUnwrapOr => 38,
+            Self::OptionIsSome => 39,
+        }
+    }
+
+    pub fn from_tag(tag: u8) -> Option<Self> {
+        match tag {
+            1 => Some(Self::BytesLen),
+            2 => Some(Self::BytesGet),
+            3 => Some(Self::BytesEq),
+            4 => Some(Self::StrLen),
+            5 => Some(Self::StrEq),
+            6 => Some(Self::StrConcat),
+            7 => Some(Self::StrContains),
+            8 => Some(Self::ListEmpty),
+            9 => Some(Self::ListLen),
+            10 => Some(Self::ListGet),
+            11 => Some(Self::ListPush),
+            12 => Some(Self::ListContains),
+            13 => Some(Self::MapEmpty),
+            14 => Some(Self::MapLen),
+            15 => Some(Self::MapContains),
+            16 => Some(Self::MapGet),
+            17 => Some(Self::MapPut),
+            18 => Some(Self::MapKeys),
+            19 => Some(Self::TrustLiteral),
+            20 => Some(Self::UnwrapTrusted),
+            21 => Some(Self::UntrustedLen),
+            22 => Some(Self::SanitizeAlnum),
+            23 => Some(Self::SanitizeIntRange),
+            24 => Some(Self::RedactPii),
+            25 => Some(Self::BudgetRemaining),
+            26 => Some(Self::BudgetSpend),
+            27 => Some(Self::BudgetClose),
+            28 => Some(Self::PiiWrap),
+            29 => Some(Self::PiiLen),
+            30 => Some(Self::PiiEq),
+            31 => Some(Self::IntMin),
+            32 => Some(Self::IntMax),
+            33 => Some(Self::IntClamp),
+            34 => Some(Self::StrStartsWith),
+            35 => Some(Self::StrEndsWith),
+            36 => Some(Self::MapLookup),
+            37 => Some(Self::ListGetOpt),
+            38 => Some(Self::OptionUnwrapOr),
+            39 => Some(Self::OptionIsSome),
+            _ => None,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::BytesLen => "bytes_len",
+            Self::BytesGet => "bytes_get",
+            Self::BytesEq => "bytes_eq",
+            Self::StrLen => "str_len",
+            Self::StrEq => "str_eq",
+            Self::StrConcat => "str_concat",
+            Self::StrContains => "str_contains",
+            Self::ListEmpty => "list_empty",
+            Self::ListLen => "list_len",
+            Self::ListGet => "list_get",
+            Self::ListPush => "list_push",
+            Self::ListContains => "list_contains",
+            Self::MapEmpty => "map_empty",
+            Self::MapLen => "map_len",
+            Self::MapContains => "map_contains",
+            Self::MapGet => "map_get",
+            Self::MapPut => "map_put",
+            Self::MapKeys => "map_keys",
+            Self::TrustLiteral => "trust_literal",
+            Self::UnwrapTrusted => "unwrap_trusted",
+            Self::UntrustedLen => "untrusted_len",
+            Self::SanitizeAlnum => "sanitize_alnum",
+            Self::SanitizeIntRange => "sanitize_int_range",
+            Self::RedactPii => "redact_pii",
+            Self::BudgetRemaining => "budget_remaining",
+            Self::BudgetSpend => "budget_spend",
+            Self::BudgetClose => "budget_close",
+            Self::PiiWrap => "pii_wrap",
+            Self::PiiLen => "pii_len",
+            Self::PiiEq => "pii_eq",
+            Self::IntMin => "int_min",
+            Self::IntMax => "int_max",
+            Self::IntClamp => "int_clamp",
+            Self::StrStartsWith => "str_starts_with",
+            Self::StrEndsWith => "str_ends_with",
+            Self::MapLookup => "map_lookup",
+            Self::ListGetOpt => "list_get_opt",
+            Self::OptionUnwrapOr => "option_unwrap_or",
+            Self::OptionIsSome => "option_is_some",
         }
     }
 }
@@ -139,6 +282,8 @@ pub enum MatchPatIr {
     EnumVariant { enum_name: String, variant: String },
     Ok,
     Err,
+    Some,
+    None,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -222,6 +367,8 @@ pub enum IrKind {
     },
     ResultOk(Box<IrExpr>),
     ResultErr(Box<IrExpr>),
+    OptionSome(Box<IrExpr>),
+    OptionNone,
     Builtin {
         op: BuiltinOp,
         args: Vec<IrExpr>,
@@ -244,9 +391,237 @@ pub struct BrickContract {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BrickLabels {
+    pub name: String,
+    pub param_names: Vec<String>,
+    pub local_names: Vec<String>,
+    pub callee_names: BTreeMap<String, String>,
+    pub uses_privileged_sink: bool,
+}
+
+impl BrickLabels {
+    pub fn from_brick(brick: &CanonicalBrick) -> Self {
+        let mut callee_names = BTreeMap::new();
+        for r in &brick.contract.requires {
+            collect_callees_ir(r, &mut callee_names);
+        }
+        for e in &brick.contract.ensures {
+            collect_callees_ir(e, &mut callee_names);
+        }
+        collect_callees_ir(&brick.body, &mut callee_names);
+        Self {
+            name: brick.name.clone(),
+            param_names: brick.param_names.clone(),
+            local_names: brick.local_names.clone(),
+            callee_names,
+            uses_privileged_sink: brick.uses_privileged_sink,
+        }
+    }
+
+    pub fn to_json(&self) -> JsonVal {
+        let mut cm = BTreeMap::new();
+        for (k, v) in &self.callee_names {
+            cm.insert(k.clone(), JsonVal::Str(v.clone()));
+        }
+        JsonVal::obj(vec![
+            ("name", JsonVal::Str(self.name.clone())),
+            ("param_names", JsonVal::Arr(self.param_names.iter().cloned().map(JsonVal::Str).collect())),
+            ("local_names", JsonVal::Arr(self.local_names.iter().cloned().map(JsonVal::Str).collect())),
+            ("callee_names", JsonVal::Obj(cm)),
+            ("uses_privileged_sink", JsonVal::Bool(self.uses_privileged_sink)),
+        ])
+    }
+
+    pub fn from_json(jv: &JsonVal) -> Result<Self, MirageError> {
+        let err = |k: &str| MirageError::new("C011_LABEL_DECODE", format!("Label sidecar missing '{k}'"));
+        let name = jv.get("name").and_then(|v| v.as_str()).ok_or_else(|| err("name"))?.to_string();
+        let param_names = decode_str_list(jv.get("param_names").ok_or_else(|| err("param_names"))?)?;
+        let local_names = match jv.get("local_names") {
+            Some(v) => decode_str_list(v)?,
+            None => Vec::new(),
+        };
+        let mut callee_names = BTreeMap::new();
+        if let Some(obj) = jv.get("callee_names").and_then(|v| v.as_obj()) {
+            for (k, v) in obj {
+                let s = v.as_str().ok_or_else(|| MirageError::new("C011_LABEL_DECODE", "callee_names must be strings"))?;
+                callee_names.insert(k.clone(), s.to_string());
+            }
+        }
+        let uses_privileged_sink = jv.get("uses_privileged_sink").and_then(|v| v.as_bool()).unwrap_or(false);
+        Ok(Self { name, param_names, local_names, callee_names, uses_privileged_sink })
+    }
+}
+
+fn decode_str_list(jv: &JsonVal) -> Result<Vec<String>, MirageError> {
+    let arr = jv.as_arr().ok_or_else(|| MirageError::new("C011_LABEL_DECODE", "Expected string array"))?;
+    let mut out = Vec::with_capacity(arr.len());
+    for item in arr {
+        let s = item.as_str().ok_or_else(|| MirageError::new("C011_LABEL_DECODE", "Expected string entry"))?;
+        out.push(s.to_string());
+    }
+    Ok(out)
+}
+
+pub fn collect_callees_ir(expr: &IrExpr, out: &mut BTreeMap<String, String>) {
+    match &expr.kind {
+        IrKind::Unary { expr: sub, .. } | IrKind::FieldAccess { base: sub, .. }
+        | IrKind::ResultOk(sub) | IrKind::ResultErr(sub) | IrKind::OptionSome(sub) => {
+            collect_callees_ir(sub, out);
+        }
+        IrKind::Binary { left, right, .. } | IrKind::Let { value: left, body: right } => {
+            collect_callees_ir(left, out);
+            collect_callees_ir(right, out);
+        }
+        IrKind::If { cond, then_br, else_br } => {
+            collect_callees_ir(cond, out);
+            collect_callees_ir(then_br, out);
+            collect_callees_ir(else_br, out);
+        }
+        IrKind::Match { scrutinee, arms } => {
+            collect_callees_ir(scrutinee, out);
+            for a in arms {
+                collect_callees_ir(&a.body, out);
+            }
+        }
+        IrKind::ForFold { start, end, init, step, .. } => {
+            collect_callees_ir(start, out);
+            collect_callees_ir(end, out);
+            collect_callees_ir(init, out);
+            collect_callees_ir(step, out);
+        }
+        IrKind::RecordLit { fields, .. } => {
+            for (_, f) in fields {
+                collect_callees_ir(f, out);
+            }
+        }
+        IrKind::Builtin { args, .. } => {
+            for a in args {
+                collect_callees_ir(a, out);
+            }
+        }
+        IrKind::CallBrick { callee_hash, callee_name, args } => {
+            out.insert(callee_hash.clone(), callee_name.clone());
+            for a in args {
+                collect_callees_ir(a, out);
+            }
+        }
+        _ => {}
+    }
+}
+
+pub fn relink_ir_callees(expr: &IrExpr, name_to_hash: &BTreeMap<String, String>) -> (IrExpr, bool) {
+    let mut changed = false;
+    let kind = match &expr.kind {
+        IrKind::Unary { op, expr: sub } => {
+            let (s, c) = relink_ir_callees(sub, name_to_hash);
+            changed |= c;
+            IrKind::Unary { op: *op, expr: Box::new(s) }
+        }
+        IrKind::Binary { op, left, right } => {
+            let (l, cl) = relink_ir_callees(left, name_to_hash);
+            let (r, cr) = relink_ir_callees(right, name_to_hash);
+            changed |= cl || cr;
+            IrKind::Binary { op: *op, left: Box::new(l), right: Box::new(r) }
+        }
+        IrKind::Let { value, body } => {
+            let (v, cv) = relink_ir_callees(value, name_to_hash);
+            let (b, cb) = relink_ir_callees(body, name_to_hash);
+            changed |= cv || cb;
+            IrKind::Let { value: Box::new(v), body: Box::new(b) }
+        }
+        IrKind::If { cond, then_br, else_br } => {
+            let (c0, cc) = relink_ir_callees(cond, name_to_hash);
+            let (t, ct) = relink_ir_callees(then_br, name_to_hash);
+            let (e, ce) = relink_ir_callees(else_br, name_to_hash);
+            changed |= cc || ct || ce;
+            IrKind::If { cond: Box::new(c0), then_br: Box::new(t), else_br: Box::new(e) }
+        }
+        IrKind::Match { scrutinee, arms } => {
+            let (sc, cs) = relink_ir_callees(scrutinee, name_to_hash);
+            changed |= cs;
+            let mut new_arms = Vec::with_capacity(arms.len());
+            for a in arms {
+                let (ab, ca) = relink_ir_callees(&a.body, name_to_hash);
+                changed |= ca;
+                new_arms.push(MatchArmIr { pat: a.pat.clone(), body: ab });
+            }
+            IrKind::Match { scrutinee: Box::new(sc), arms: new_arms }
+        }
+        other => relink_ir_compound(other, name_to_hash, &mut changed),
+    };
+    (IrExpr::new(expr.ty.clone(), kind, expr.span), changed)
+}
+
+fn relink_ir_compound(kind: &IrKind, name_to_hash: &BTreeMap<String, String>, changed: &mut bool) -> IrKind {
+    match kind {
+        IrKind::ForFold { start, end, fuel_max, init, step } => {
+            let (s, cs) = relink_ir_callees(start, name_to_hash);
+            let (e, ce) = relink_ir_callees(end, name_to_hash);
+            let (i, ci) = relink_ir_callees(init, name_to_hash);
+            let (st, cst) = relink_ir_callees(step, name_to_hash);
+            *changed |= cs || ce || ci || cst;
+            IrKind::ForFold { start: Box::new(s), end: Box::new(e), fuel_max: *fuel_max, init: Box::new(i), step: Box::new(st) }
+        }
+        IrKind::RecordLit { name, fields } => {
+            let mut nf = Vec::with_capacity(fields.len());
+            for (k, v) in fields {
+                let (nv, cv) = relink_ir_callees(v, name_to_hash);
+                *changed |= cv;
+                nf.push((k.clone(), nv));
+            }
+            IrKind::RecordLit { name: name.clone(), fields: nf }
+        }
+        IrKind::FieldAccess { base, field } => {
+            let (b, cb) = relink_ir_callees(base, name_to_hash);
+            *changed |= cb;
+            IrKind::FieldAccess { base: Box::new(b), field: field.clone() }
+        }
+        IrKind::ResultOk(sub) => {
+            let (s, c) = relink_ir_callees(sub, name_to_hash);
+            *changed |= c;
+            IrKind::ResultOk(Box::new(s))
+        }
+        IrKind::ResultErr(sub) => {
+            let (s, c) = relink_ir_callees(sub, name_to_hash);
+            *changed |= c;
+            IrKind::ResultErr(Box::new(s))
+        }
+        IrKind::OptionSome(sub) => {
+            let (s, c) = relink_ir_callees(sub, name_to_hash);
+            *changed |= c;
+            IrKind::OptionSome(Box::new(s))
+        }
+        IrKind::Builtin { op, args } => {
+            let mut na = Vec::with_capacity(args.len());
+            for a in args {
+                let (aa, ca) = relink_ir_callees(a, name_to_hash);
+                *changed |= ca;
+                na.push(aa);
+            }
+            IrKind::Builtin { op: *op, args: na }
+        }
+        IrKind::CallBrick { callee_hash, callee_name, args } => {
+            let mut na = Vec::with_capacity(args.len());
+            for a in args {
+                let (aa, ca) = relink_ir_callees(a, name_to_hash);
+                *changed |= ca;
+                na.push(aa);
+            }
+            let next_hash = name_to_hash.get(callee_name).cloned().unwrap_or_else(|| callee_hash.clone());
+            if next_hash != *callee_hash {
+                *changed = true;
+            }
+            IrKind::CallBrick { callee_hash: next_hash, callee_name: callee_name.clone(), args: na }
+        }
+        other => other.clone(),
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CanonicalBrick {
     pub name: String,
     pub param_names: Vec<String>,
+    pub local_names: Vec<String>,
     pub param_types: Vec<Ty>,
     pub return_ty: Ty,
     pub contract: BrickContract,
@@ -274,6 +649,7 @@ impl CanonicalBrick {
         Self {
             name,
             param_names,
+            local_names: Vec::new(),
             param_types,
             return_ty,
             contract,
@@ -284,9 +660,48 @@ impl CanonicalBrick {
         }
     }
 
+    pub fn with_local_names(mut self, local_names: Vec<String>) -> Self {
+        self.local_names = local_names;
+        self
+    }
+
     pub fn with_privileged_sink(mut self, uses_privileged_sink: bool) -> Self {
         self.uses_privileged_sink = uses_privileged_sink;
         self
+    }
+
+    pub fn relink_callees(&self, name_to_hash: &BTreeMap<String, String>) -> Option<Self> {
+        let mut changed = false;
+        let mut reqs = Vec::with_capacity(self.contract.requires.len());
+        for r in &self.contract.requires {
+            let (nr, c) = relink_ir_callees(r, name_to_hash);
+            changed |= c;
+            reqs.push(nr);
+        }
+        let mut enss = Vec::with_capacity(self.contract.ensures.len());
+        for e in &self.contract.ensures {
+            let (ne, c) = relink_ir_callees(e, name_to_hash);
+            changed |= c;
+            enss.push(ne);
+        }
+        let (body, cb) = relink_ir_callees(&self.body, name_to_hash);
+        changed |= cb;
+        if !changed {
+            return None;
+        }
+        let contract = BrickContract { requires: reqs, ensures: enss, spend_limit: self.contract.spend_limit };
+        Some(
+            Self::finalize(
+                self.name.clone(),
+                self.param_names.clone(),
+                self.param_types.clone(),
+                self.return_ty.clone(),
+                contract,
+                body,
+            )
+            .with_local_names(self.local_names.clone())
+            .with_privileged_sink(self.uses_privileged_sink),
+        )
     }
 
     pub fn short_hash(&self) -> &str {

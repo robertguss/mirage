@@ -16,6 +16,8 @@ pub enum Value {
     Map(BTreeMap<String, Value>),
     Record { name: String, fields: BTreeMap<String, Value> },
     Enum { name: String, variant: String },
+    OptionSome(Box<Value>),
+    OptionNone,
     ResultOk(Box<Value>),
     ResultErr(Box<Value>),
 }
@@ -64,6 +66,8 @@ impl Value {
                 JsonVal::Obj(out)
             }
             Self::Enum { variant, .. } => JsonVal::Str(variant.clone()),
+            Self::OptionSome(v) => JsonVal::obj(vec![("some", v.to_json())]),
+            Self::OptionNone => JsonVal::Null,
             Self::ResultOk(v) => JsonVal::obj(vec![("ok", v.to_json())]),
             Self::ResultErr(e) => JsonVal::obj(vec![("err", e.to_json())]),
         }
@@ -97,26 +101,19 @@ impl Value {
                 let variant = jv.as_str().ok_or_else(|| MirageError::new("E002_JSON_DECODE", "Expected Enum string"))?.to_string();
                 Ok(Self::Enum { name: ename.clone(), variant })
             }
-            Ty::Record(rname) => {
-                let rdef = schema.records.get(rname).ok_or_else(|| MirageError::new("E002_JSON_DECODE", format!("Unknown record {rname}")))?;
-                let obj = jv.as_obj().ok_or_else(|| MirageError::new("E002_JSON_DECODE", format!("Expected object for {rname}")))?;
-                let mut fields = BTreeMap::new();
-                for (fname, fty) in &rdef.fields {
-                    let fval = obj.get(fname).ok_or_else(|| MirageError::new("E002_JSON_DECODE", format!("Missing field {rname}.{fname}")))?;
-                    let decoded = Self::from_json(fval, fty, schema)?;
-                    if let Some((lo, hi)) = rdef.field_bound(fname) {
-                        let n = decoded.as_i64()?;
-                        if n < lo || n > hi {
-                            return Err(MirageError::new(
-                                "E011_FIELD_RANGE",
-                                format!("Field '{rname}.{fname}' value {n} outside [{lo}..={hi}]"),
-                            ));
-                        }
+            Ty::Record(rname) => decode_record_json(jv, rname, schema),
+            Ty::Option(inner) => match jv {
+                JsonVal::Null => Ok(Self::OptionNone),
+                other => {
+                    if let Some(sv) = other.get("some") {
+                        Ok(Self::OptionSome(Box::new(Self::from_json(sv, inner, schema)?)))
+                    } else if !matches!(inner.as_ref(), Ty::Option(_)) {
+                        Ok(Self::OptionSome(Box::new(Self::from_json(other, inner, schema)?)))
+                    } else {
+                        Err(MirageError::new("E002_JSON_DECODE", "Nested Option JSON needs null or 'some'"))
                     }
-                    fields.insert(fname.clone(), decoded);
                 }
-                Ok(Self::Record { name: rname.clone(), fields })
-            }
+            },
             Ty::Result(ok_t, err_t) => {
                 if let Some(ov) = jv.get("ok") {
                     Ok(Self::ResultOk(Box::new(Self::from_json(ov, ok_t, schema)?)))
@@ -128,6 +125,27 @@ impl Value {
             }
         }
     }
+}
+
+fn decode_record_json(jv: &JsonVal, rname: &str, schema: &Schema) -> Result<Value, MirageError> {
+    let rdef = schema.records.get(rname).ok_or_else(|| MirageError::new("E002_JSON_DECODE", format!("Unknown record {rname}")))?;
+    let obj = jv.as_obj().ok_or_else(|| MirageError::new("E002_JSON_DECODE", format!("Expected object for {rname}")))?;
+    let mut fields = BTreeMap::new();
+    for (fname, fty) in &rdef.fields {
+        let fval = obj.get(fname).ok_or_else(|| MirageError::new("E002_JSON_DECODE", format!("Missing field {rname}.{fname}")))?;
+        let decoded = Value::from_json(fval, fty, schema)?;
+        if let Some((lo, hi)) = rdef.field_bound(fname) {
+            let n = decoded.as_i64()?;
+            if n < lo || n > hi {
+                return Err(MirageError::new(
+                    "E011_FIELD_RANGE",
+                    format!("Field '{rname}.{fname}' value {n} outside [{lo}..={hi}]"),
+                ));
+            }
+        }
+        fields.insert(fname.clone(), decoded);
+    }
+    Ok(Value::Record { name: rname.to_string(), fields })
 }
 
 struct Evaluator<'a> {
@@ -190,6 +208,8 @@ impl<'a> Evaluator<'a> {
             IrKind::EnumLit { enum_name, variant } => Ok(Value::Enum { name: enum_name.clone(), variant: variant.clone() }),
             IrKind::ResultOk(inner) => Ok(Value::ResultOk(Box::new(self.eval(inner)?))),
             IrKind::ResultErr(inner) => Ok(Value::ResultErr(Box::new(self.eval(inner)?))),
+            IrKind::OptionSome(inner) => Ok(Value::OptionSome(Box::new(self.eval(inner)?))),
+            IrKind::OptionNone => Ok(Value::OptionNone),
             IrKind::Builtin { op, args } => self.eval_builtin(*op, args),
             IrKind::CallBrick { callee_hash, args, .. } => self.eval_call_brick(callee_hash, args),
             IrKind::Hole { name } => Err(MirageError::new("H001_UNFILLED_HOLE", format!("Cannot evaluate unfilled hole ?{name}"))),
@@ -270,6 +290,15 @@ impl<'a> Evaluator<'a> {
                     self.env.pop();
                     return r;
                 }
+                (MatchPatIr::Some, Value::OptionSome(inner)) => {
+                    self.env.push((**inner).clone());
+                    let r = self.eval(&arm.body);
+                    self.env.pop();
+                    return r;
+                }
+                (MatchPatIr::None, Value::OptionNone) => {
+                    return self.eval(&arm.body);
+                }
                 _ => {}
             }
         }
@@ -331,8 +360,18 @@ impl<'a> Evaluator<'a> {
                 }
                 Ok(Value::Int(x.clamp(lo, hi)))
             }
-            BuiltinOp::ListEmpty | BuiltinOp::ListLen | BuiltinOp::ListGet | BuiltinOp::ListPush | BuiltinOp::ListContains
-            | BuiltinOp::MapEmpty | BuiltinOp::MapLen | BuiltinOp::MapContains | BuiltinOp::MapGet | BuiltinOp::MapPut | BuiltinOp::MapKeys => {
+            BuiltinOp::OptionIsSome => match &vals[0] {
+                Value::OptionSome(_) => Ok(Value::Bool(true)),
+                Value::OptionNone => Ok(Value::Bool(false)),
+                _ => Err(MirageError::new("E001_RUNTIME_TYPE", "option_is_some requires Option")),
+            },
+            BuiltinOp::OptionUnwrapOr => match vals.remove(0) {
+                Value::OptionSome(v) => Ok(*v),
+                Value::OptionNone => Ok(vals.remove(0)),
+                _ => Err(MirageError::new("E001_RUNTIME_TYPE", "option_unwrap_or requires Option")),
+            },
+            BuiltinOp::ListEmpty | BuiltinOp::ListLen | BuiltinOp::ListGet | BuiltinOp::ListGetOpt | BuiltinOp::ListPush | BuiltinOp::ListContains
+            | BuiltinOp::MapEmpty | BuiltinOp::MapLen | BuiltinOp::MapContains | BuiltinOp::MapGet | BuiltinOp::MapLookup | BuiltinOp::MapPut | BuiltinOp::MapKeys => {
                 let (res, cost) = eval_collection_builtin(op, vals)?;
                 self.fuel_used = self.fuel_used.saturating_add(cost);
                 Ok(res)
@@ -342,7 +381,15 @@ impl<'a> Evaluator<'a> {
     }
 }
 
-fn eval_collection_builtin(op: BuiltinOp, mut vals: Vec<Value>) -> Result<(Value, u64), MirageError> {
+fn eval_collection_builtin(op: BuiltinOp, vals: Vec<Value>) -> Result<(Value, u64), MirageError> {
+    match op {
+        BuiltinOp::ListEmpty | BuiltinOp::ListLen | BuiltinOp::ListGet | BuiltinOp::ListGetOpt
+        | BuiltinOp::ListPush | BuiltinOp::ListContains => eval_list_builtin(op, vals),
+        _ => eval_map_builtin(op, vals),
+    }
+}
+
+fn eval_list_builtin(op: BuiltinOp, mut vals: Vec<Value>) -> Result<(Value, u64), MirageError> {
     match op {
         BuiltinOp::ListEmpty => Ok((Value::List(Vec::new()), 1)),
         BuiltinOp::ListLen => match &vals[0] {
@@ -357,6 +404,19 @@ fn eval_collection_builtin(op: BuiltinOp, mut vals: Vec<Value>) -> Result<(Value
             }
             _ => Err(MirageError::new("E001_RUNTIME_TYPE", "list_get requires List")),
         },
+        BuiltinOp::ListGetOpt => match &vals[0] {
+            Value::List(xs) => {
+                let i = vals[1].as_i64()?;
+                let out = usize::try_from(i)
+                    .ok()
+                    .and_then(|u| xs.get(u))
+                    .cloned()
+                    .map(|v| Value::OptionSome(Box::new(v)))
+                    .unwrap_or(Value::OptionNone);
+                Ok((out, 1))
+            }
+            _ => Err(MirageError::new("E001_RUNTIME_TYPE", "list_get_opt requires List")),
+        },
         BuiltinOp::ListPush => match vals.remove(0) {
             Value::List(mut xs) => {
                 let cost = xs.len() as u64 + 1;
@@ -369,6 +429,12 @@ fn eval_collection_builtin(op: BuiltinOp, mut vals: Vec<Value>) -> Result<(Value
             Value::List(xs) => Ok((Value::Bool(xs.contains(&vals[1])), xs.len() as u64 + 1)),
             _ => Err(MirageError::new("E001_RUNTIME_TYPE", "list_contains requires List")),
         },
+        _ => unreachable!(),
+    }
+}
+
+fn eval_map_builtin(op: BuiltinOp, mut vals: Vec<Value>) -> Result<(Value, u64), MirageError> {
+    match op {
         BuiltinOp::MapEmpty => Ok((Value::Map(BTreeMap::new()), 1)),
         BuiltinOp::MapLen => match &vals[0] {
             Value::Map(m) => Ok((Value::Int(m.len() as i64), 1)),
@@ -381,6 +447,17 @@ fn eval_collection_builtin(op: BuiltinOp, mut vals: Vec<Value>) -> Result<(Value
         BuiltinOp::MapGet => match &vals[0] {
             Value::Map(m) => Ok((m.get(&val_map_key(&vals[1])?).cloned().unwrap_or_else(|| vals[2].clone()), 2)),
             _ => Err(MirageError::new("E001_RUNTIME_TYPE", "map_get requires Map")),
+        },
+        BuiltinOp::MapLookup => match &vals[0] {
+            Value::Map(m) => {
+                let out = m
+                    .get(&val_map_key(&vals[1])?)
+                    .cloned()
+                    .map(|v| Value::OptionSome(Box::new(v)))
+                    .unwrap_or(Value::OptionNone);
+                Ok((out, 2))
+            }
+            _ => Err(MirageError::new("E001_RUNTIME_TYPE", "map_lookup requires Map")),
         },
         BuiltinOp::MapPut => match vals.remove(0) {
             Value::Map(mut m) => {
@@ -467,4 +544,43 @@ pub fn eval_brick(
     all_bricks: &BTreeMap<String, CanonicalBrick>,
 ) -> Result<Value, MirageError> {
     eval_brick_metered(brick, args, all_bricks).map(|(v, _)| v)
+}
+
+pub fn eval_brick_requires(
+    brick: &CanonicalBrick,
+    args: &[Value],
+    all_bricks: &BTreeMap<String, CanonicalBrick>,
+) -> Result<bool, MirageError> {
+    let mut by_hash = BTreeMap::new();
+    for b in all_bricks.values() {
+        by_hash.insert(b.merkle_hash.clone(), b);
+    }
+    for req in &brick.contract.requires {
+        let mut ev = Evaluator { bricks_by_hash: &by_hash, env: args.to_vec(), fuel_used: 0 };
+        if !ev.eval(req)?.as_bool()? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+pub fn eval_brick_ensures(
+    brick: &CanonicalBrick,
+    args: &[Value],
+    result: &Value,
+    all_bricks: &BTreeMap<String, CanonicalBrick>,
+) -> Result<bool, MirageError> {
+    let mut by_hash = BTreeMap::new();
+    for b in all_bricks.values() {
+        by_hash.insert(b.merkle_hash.clone(), b);
+    }
+    let mut env = args.to_vec();
+    env.push(result.clone());
+    for ens in &brick.contract.ensures {
+        let mut ev = Evaluator { bricks_by_hash: &by_hash, env: env.clone(), fuel_used: 0 };
+        if !ev.eval(ens)?.as_bool()? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }

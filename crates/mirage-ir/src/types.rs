@@ -9,6 +9,7 @@ pub enum Ty {
     Str,
     Bytes,
     Budget,
+    Option(Box<Ty>),
     Result(Box<Ty>, Box<Ty>),
     List(Box<Ty>),
     Map(Box<Ty>, Box<Ty>),
@@ -27,6 +28,7 @@ impl Ty {
             Self::Str => "Str".to_string(),
             Self::Bytes => "Bytes".to_string(),
             Self::Budget => "Budget".to_string(),
+            Self::Option(inner) => format!("Option<{}>", inner.canonical_str()),
             Self::Result(ok, err) => format!("Result<{}, {}>", ok.canonical_str(), err.canonical_str()),
             Self::List(inner) => format!("List<{}>", inner.canonical_str()),
             Self::Map(k, v) => format!("Map<{}, {}>", k.canonical_str(), v.canonical_str()),
@@ -48,7 +50,7 @@ impl Ty {
             Self::Result(a, b) | Self::Map(a, b) => {
                 a.contains_budget_walk(schema, seen) || b.contains_budget_walk(schema, seen)
             }
-            Self::List(a) | Self::Trusted(a) | Self::Untrusted(a) | Self::Pii(a) => {
+            Self::Option(a) | Self::List(a) | Self::Trusted(a) | Self::Untrusted(a) | Self::Pii(a) => {
                 a.contains_budget_walk(schema, seen)
             }
             Self::Record(name) => {
@@ -74,7 +76,7 @@ impl Ty {
             Self::Result(a, b) | Self::Map(a, b) => {
                 a.contains_pii_walk(schema, seen) || b.contains_pii_walk(schema, seen)
             }
-            Self::List(a) | Self::Trusted(a) | Self::Untrusted(a) => {
+            Self::Option(a) | Self::List(a) | Self::Trusted(a) | Self::Untrusted(a) => {
                 a.contains_pii_walk(schema, seen)
             }
             Self::Record(name) => {
@@ -100,7 +102,7 @@ impl Ty {
             Self::Result(a, b) | Self::Map(a, b) => {
                 a.contains_untrusted_walk(schema, seen) || b.contains_untrusted_walk(schema, seen)
             }
-            Self::List(a) | Self::Trusted(a) | Self::Pii(a) => {
+            Self::Option(a) | Self::List(a) | Self::Trusted(a) | Self::Pii(a) => {
                 a.contains_untrusted_walk(schema, seen)
             }
             Self::Record(name) => {
@@ -126,7 +128,7 @@ impl Ty {
             Self::Result(a, b) | Self::Map(a, b) => {
                 a.contains_trusted_walk(schema, seen) || b.contains_trusted_walk(schema, seen)
             }
-            Self::List(a) | Self::Untrusted(a) | Self::Pii(a) => {
+            Self::Option(a) | Self::List(a) | Self::Untrusted(a) | Self::Pii(a) => {
                 a.contains_trusted_walk(schema, seen)
             }
             Self::Record(name) => {
@@ -150,7 +152,7 @@ impl Ty {
                 a.collect_named_refs(out);
                 b.collect_named_refs(out);
             }
-            Self::List(a) | Self::Trusted(a) | Self::Untrusted(a) | Self::Pii(a) => {
+            Self::Option(a) | Self::List(a) | Self::Trusted(a) | Self::Untrusted(a) | Self::Pii(a) => {
                 a.collect_named_refs(out);
             }
             _ => {}

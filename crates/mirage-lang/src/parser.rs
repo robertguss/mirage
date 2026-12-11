@@ -182,7 +182,12 @@ impl Parser {
 
     fn parse_brick(&mut self) -> Result<BrickAst, MirageError> {
         let span = self.expect(&TokKind::KwBrick)?;
-        let (name, _) = self.expect_ident()?;
+        let (mut name, _) = self.expect_ident()?;
+        if self.peek().kind == TokKind::Dot {
+            self.bump();
+            let (action, _) = self.expect_ident()?;
+            name = format!("{name}.{action}");
+        }
         self.expect(&TokKind::LParen)?;
         let mut params = Vec::new();
         while self.peek().kind != TokKind::RParen {
@@ -381,13 +386,24 @@ impl Parser {
                 self.expect(&TokKind::RParen)?;
                 Ok(MatchPatAst::Err(b))
             }
+            TokKind::KwSome => {
+                self.bump();
+                self.expect(&TokKind::LParen)?;
+                let (b, _) = self.expect_ident()?;
+                self.expect(&TokKind::RParen)?;
+                Ok(MatchPatAst::Some(b))
+            }
+            TokKind::KwNone => {
+                self.bump();
+                Ok(MatchPatAst::None)
+            }
             TokKind::Ident(_) => {
                 let (enum_name, _) = self.expect_ident()?;
                 self.expect(&TokKind::ColonColon)?;
                 let (variant, _) = self.expect_ident()?;
                 Ok(MatchPatAst::EnumVariant { enum_name, variant })
             }
-            _ => Err(self.err_here("P003_PARSE", "Expected Enum::Variant, Ok(x), or Err(e) pattern")),
+            _ => Err(self.err_here("P003_PARSE", "Expected Enum::Variant, Ok(x), Err(e), Some(x), or None pattern")),
         }
     }
 
@@ -549,6 +565,23 @@ impl Parser {
             let sp = self.bump().span;
             self.count_node()?;
             let (field, _) = self.expect_ident()?;
+            if self.peek().kind == TokKind::LParen {
+                if let ExprKind::Var(cell_name) = expr.kind {
+                    self.bump();
+                    let mut args = Vec::new();
+                    while self.peek().kind != TokKind::RParen {
+                        args.push(self.parse_expr(depth + 1)?);
+                        if self.peek().kind == TokKind::Comma {
+                            self.bump();
+                        } else {
+                            break;
+                        }
+                    }
+                    self.expect(&TokKind::RParen)?;
+                    expr = ExprAst { kind: ExprKind::Call { callee: format!("{cell_name}.{field}"), args }, span: sp };
+                    continue;
+                }
+            }
             expr = ExprAst { kind: ExprKind::FieldAccess { base: Box::new(expr), field }, span: sp };
         }
         Ok(expr)
@@ -640,6 +673,17 @@ impl Parser {
                 let e = self.parse_expr(depth + 1)?;
                 self.expect(&TokKind::RParen)?;
                 Ok(ExprAst { kind: ExprKind::ResultErr(Box::new(e)), span: tok.span })
+            }
+            TokKind::KwSome => {
+                self.bump();
+                self.expect(&TokKind::LParen)?;
+                let e = self.parse_expr(depth + 1)?;
+                self.expect(&TokKind::RParen)?;
+                Ok(ExprAst { kind: ExprKind::OptionSome(Box::new(e)), span: tok.span })
+            }
+            TokKind::KwNone => {
+                self.bump();
+                Ok(ExprAst { kind: ExprKind::OptionNone, span: tok.span })
             }
             TokKind::LParen => {
                 self.bump();

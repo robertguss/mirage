@@ -62,6 +62,7 @@ fn mutate_expr_for_ty(expr: &IrExpr, ty: &Ty, schema: &Schema, prefix: &str) -> 
             }
         }
         Ty::Record(rname) => mutate_record_fields(expr, rname, schema, prefix, &mut out),
+        Ty::Option(inner_ty) => mutate_option(expr, inner_ty, schema, prefix, &mut out),
         Ty::Result(ok_ty, err_ty) => mutate_result_ok(expr, ok_ty, err_ty, schema, prefix, &mut out),
         _ => {}
     }
@@ -108,6 +109,32 @@ fn mutate_record_fields(
             );
             out.push((mname, wrapped));
         }
+    }
+}
+
+fn mutate_option(
+    expr: &IrExpr,
+    inner_ty: &Ty,
+    schema: &Schema,
+    prefix: &str,
+    out: &mut Vec<(String, IrExpr)>,
+) {
+    let opt_ty = Ty::Option(Box::new(inner_ty.clone()));
+    out.push((format!("{prefix}CONST_NONE"), IrExpr::synth(opt_ty.clone(), IrKind::OptionNone)));
+    let val_var = IrExpr::synth(inner_ty.clone(), IrKind::Var(0));
+    let sub_muts = mutate_expr_for_ty(&val_var, inner_ty, schema, &format!("{prefix}SOME_"));
+    for (mname, mval) in sub_muts.into_iter().take(2) {
+        let m_expr = IrExpr::synth(
+            opt_ty.clone(),
+            IrKind::Match {
+                scrutinee: Box::new(expr.clone()),
+                arms: vec![
+                    MatchArmIr { pat: MatchPatIr::Some, body: IrExpr::synth(opt_ty.clone(), IrKind::OptionSome(Box::new(mval))) },
+                    MatchArmIr { pat: MatchPatIr::None, body: IrExpr::synth(opt_ty.clone(), IrKind::OptionNone) },
+                ],
+            },
+        );
+        out.push((mname, m_expr));
     }
 }
 

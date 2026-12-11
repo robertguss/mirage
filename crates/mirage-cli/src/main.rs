@@ -1,6 +1,7 @@
 use mirage_cli::commands::{
-    cmd_check, cmd_eval, cmd_spec_probe, cmd_world_commit, cmd_world_init, cmd_world_rewind,
-    cmd_world_scope, cmd_world_status, cmd_world_swap, read_text_file,
+    cmd_check, cmd_eval, cmd_spec_probe, cmd_world_admit_scar, cmd_world_commit, cmd_world_fuzz,
+    cmd_world_init, cmd_world_rewind, cmd_world_rollback, cmd_world_scope, cmd_world_status,
+    cmd_world_swap, read_text_file,
 };
 use mirage_cli::mcp::run_mcp_stdio;
 use mirage_core::error::MirageError;
@@ -15,6 +16,45 @@ fn read_stdin() -> Result<String, MirageError> {
         .read_to_string(&mut buf)
         .map_err(|e| MirageError::new("IO009_READ", format!("stdin read failed: {e}")))?;
     Ok(buf)
+}
+
+fn read_source_arg(args: &[String]) -> Result<String, MirageError> {
+    if args.iter().any(|a| a == "--stdin") {
+        read_stdin()
+    } else {
+        let fidx = args
+            .iter()
+            .position(|a| a == "--file")
+            .ok_or_else(|| MirageError::new("CLI001_USAGE", "Need --file or --stdin"))?;
+        let path = args
+            .get(fidx + 1)
+            .ok_or_else(|| MirageError::new("CLI001_USAGE", "Missing path after --file"))?;
+        read_text_file(path)
+    }
+}
+
+fn dispatch_fuzz(dir: &Path, args: &[String]) -> Result<JsonVal, MirageError> {
+    let seeds = match args.iter().position(|a| a == "--seeds") {
+        Some(i) => {
+            let raw = args
+                .get(i + 1)
+                .ok_or_else(|| MirageError::new("CLI001_USAGE", "Missing integer after --seeds"))?;
+            let n = raw
+                .parse::<usize>()
+                .map_err(|_| MirageError::new("CLI001_USAGE", "Invalid integer for --seeds"))?;
+            Some(n)
+        }
+        None => None,
+    };
+    let box_filter = match args.iter().position(|a| a == "--box") {
+        Some(i) => Some(
+            args.get(i + 1)
+                .ok_or_else(|| MirageError::new("CLI001_USAGE", "Missing box name after --box"))?
+                .as_str(),
+        ),
+        None => None,
+    };
+    cmd_world_fuzz(dir, seeds, box_filter)
 }
 
 fn dispatch_world(cmd: &str, args: &[String]) -> Result<JsonVal, MirageError> {
@@ -36,17 +76,14 @@ fn dispatch_world(cmd: &str, args: &[String]) -> Result<JsonVal, MirageError> {
         }
         "swap" => {
             let box_id = args.get(2).ok_or_else(|| MirageError::new("CLI001_USAGE", "Missing box name"))?;
-            let src = if args.iter().any(|a| a == "--stdin") {
-                read_stdin()?
-            } else {
-                let fidx = args.iter().position(|a| a == "--file").ok_or_else(|| MirageError::new("CLI001_USAGE", "Need --file or --stdin"))?;
-                let path = args.get(fidx + 1).ok_or_else(|| MirageError::new("CLI001_USAGE", "Missing path after --file"))?;
-                read_text_file(path)?
-            };
+            let src = read_source_arg(args)?;
             cmd_world_swap(Path::new(dir), box_id, &src, !args.iter().any(|a| a == "--no-z3"))
         }
+        "fuzz" => dispatch_fuzz(Path::new(dir), args),
         "commit" => cmd_world_commit(Path::new(dir)),
+        "rollback" => cmd_world_rollback(Path::new(dir)),
         "rewind" => cmd_world_rewind(Path::new(dir)),
+        "admit-scar" => cmd_world_admit_scar(Path::new(dir), &read_source_arg(args)?),
         _ => unreachable!(),
     }
 }
@@ -55,7 +92,7 @@ fn dispatch(args: &[String]) -> Result<JsonVal, MirageError> {
     let Some(cmd) = args.first().map(String::as_str) else {
         return Err(MirageError::new(
             "CLI001_USAGE",
-            "Usage: mirage <check|eval|spec-probe|init|status|scope|swap|commit|rewind|mcp>",
+            "Usage: mirage <check|eval|spec-probe|init|status|scope|swap|fuzz|commit|rollback|rewind|admit-scar|mcp>",
         ));
     };
     match cmd {
@@ -81,7 +118,9 @@ fn dispatch(args: &[String]) -> Result<JsonVal, MirageError> {
             };
             cmd_spec_probe(&read_text_file(fa)?, sb.as_deref())
         }
-        "init" | "status" | "scope" | "swap" | "commit" | "rewind" => dispatch_world(cmd, args),
+        "init" | "status" | "scope" | "swap" | "fuzz" | "commit" | "rollback" | "rewind" | "admit-scar" => {
+            dispatch_world(cmd, args)
+        }
         _ => Err(MirageError::new("CLI001_USAGE", format!("Unknown subcommand '{cmd}'"))),
     }
 }

@@ -1,6 +1,6 @@
 use mirage_cli::commands::{
-    cmd_check, cmd_eval, cmd_spec_probe, cmd_world_commit, cmd_world_init, cmd_world_rewind,
-    cmd_world_scope, cmd_world_swap,
+    cmd_check, cmd_eval, cmd_spec_probe, cmd_world_commit, cmd_world_fuzz, cmd_world_init,
+    cmd_world_rewind, cmd_world_scope, cmd_world_swap,
 };
 use mirage_cli::mcp::handle_mcp_request;
 use mirage_core::json::{JsonVal, parse_json};
@@ -312,10 +312,9 @@ record UnrelatedC { c1: UnrelatedB, c2: Str }
     assert_eq!(cmd_world_commit(&dir).expect_err("unverified commit blocked").code, "W004_UNVERIFIED_COMMIT");
 
     let store = WorldStore::open(&dir);
-    let mut mf = store.load_manifest().expect("load mf");
-    let v1_hash = mf.active_hashes["pricing"].clone();
-    mf.fuzz_passed_hashes = Some(mf.candidate_hashes.clone());
-    store.save_manifest(&mf).expect("mark fuzz pass");
+    let v1_hash = store.load_manifest().expect("load mf").active_hashes["pricing"].clone();
+    let fuzzed = cmd_world_fuzz(&dir, Some(10), None).expect("fuzz v2");
+    assert_eq!(fuzzed.get("ok"), Some(&JsonVal::Bool(true)));
     cmd_world_commit(&dir).expect("commit v2");
     assert_eq!(store.load_manifest().expect("mf").active_hashes["pricing"], v2_hash);
 

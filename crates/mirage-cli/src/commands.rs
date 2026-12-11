@@ -1,9 +1,17 @@
 use mirage_core::error::MirageError;
 use mirage_core::json::{JsonVal, parse_json};
 use mirage_ir::hash::compute_schema_hash;
-use mirage_lang::checker::{CheckOptions, check_source};
-use mirage_world::cas::{WorldManifest, WorldStore};
-use mirage_world::eval::{Value, eval_brick};
+use mirage_ir::ir::CanonicalBrick;
+use mirage_ir::project::{project_brick_r4, project_brick_signature_r4};
+use mirage_ir::types::Schema;
+use mirage_lang::checker::{CheckOptions, CheckedModule, check_source};
+use mirage_world::cas::{WorldManifest, WorldStore, sorted_scar_ids};
+use mirage_world::eval::{
+    Value, eval_brick, eval_brick_ensures, eval_brick_metered, eval_brick_requires,
+};
+use mirage_world::fuzz::{
+    SplitMix64, TraceRunOutcome, TraceStep, gen_random_value_for_ty, run_vopr_fuzz_opts,
+};
 use mirage_z3::loose_spec::{merge_loose_specs, probe_loose_spec};
 use mirage_z3::rule_audit::audit_brick_rules;
 use mirage_z3::verify::verify_brick_z3;
@@ -90,6 +98,39 @@ pub fn cmd_spec_probe(spec_a_raw: &str, spec_b_raw: Option<&str>) -> Result<Json
     Ok(rep.to_json())
 }
 
+fn register_box_bricks(
+    store: &WorldStore,
+    box_id: &str,
+    checked: &CheckedModule,
+    active_hashes: &mut BTreeMap<String, String>,
+    cells: &mut BTreeMap<String, Vec<String>>,
+) -> Result<(), MirageError> {
+    for b in checked.bricks.values() {
+        store.put_brick(b)?;
+    }
+    if checked.brick_order.len() > 1 {
+        let mut slot_ids = Vec::with_capacity(checked.brick_order.len());
+        for bname in &checked.brick_order {
+            let b = &checked.bricks[bname];
+            let slot_id = if bname.contains('.') || bname == box_id {
+                bname.clone()
+            } else {
+                format!("{box_id}.{bname}")
+            };
+            active_hashes.insert(slot_id.clone(), b.merkle_hash.clone());
+            slot_ids.push(slot_id);
+        }
+        cells.insert(box_id.to_string(), slot_ids);
+    } else {
+        let brick = select_entry_brick(checked, box_id)?;
+        active_hashes.insert(box_id.to_string(), brick.merkle_hash.clone());
+        if let Some((cell, _)) = box_id.split_once('.') {
+            cells.entry(cell.to_string()).or_default().push(box_id.to_string());
+        }
+    }
+    Ok(())
+}
+
 pub fn cmd_world_init(
     dir: &Path,
     schema_src: &str,
@@ -97,38 +138,33 @@ pub fn cmd_world_init(
 ) -> Result<JsonVal, MirageError> {
     let base = check_source(schema_src, None, None, &CheckOptions { allow_holes: false })?;
     let store = WorldStore::open(dir);
+    let schema_hash = store.put_schema(&base.schema)?;
     let mut active_hashes = BTreeMap::new();
-    let mut active_sources = BTreeMap::new();
+    let mut cells = BTreeMap::new();
     let mut compiled_bricks = base.bricks.clone();
     for (box_id, bsrc) in boxes {
         let checked = check_source(bsrc, Some(&base.schema), Some(&compiled_bricks), &CheckOptions { allow_holes: false })?;
-        let brick = select_entry_brick(&checked, box_id)?.clone();
-        active_hashes.insert(box_id.clone(), brick.merkle_hash.clone());
-        active_sources.insert(box_id.clone(), bsrc.clone());
+        register_box_bricks(&store, box_id, &checked, &mut active_hashes, &mut cells)?;
         for b in checked.bricks.values() {
             compiled_bricks.insert(b.name.clone(), b.clone());
         }
     }
     let manifest = WorldManifest {
-        schema_src: schema_src.to_string(),
+        version: 1,
+        schema_hash: schema_hash.clone(),
         archetypes: BTreeMap::new(),
+        cells,
         active_hashes: active_hashes.clone(),
         candidate_hashes: active_hashes.clone(),
         fuzz_passed_hashes: Some(active_hashes.clone()),
-        active_sources: active_sources.clone(),
-        candidate_sources: active_sources,
+        fuzz_passed_scars: Some(Vec::new()),
         prev_active_hashes: None,
-        prev_active_sources: None,
-        version: 1,
     };
     store.init(&manifest, &JsonVal::obj(vec![]))?;
-    for (box_id, hash) in &active_hashes {
-        let src = manifest.active_sources.get(box_id).expect("source exists");
-        store.put_cas_blob(hash, &JsonVal::obj(vec![("box_id", JsonVal::Str(box_id.clone())), ("source", JsonVal::Str(src.clone()))]))?;
-    }
     Ok(JsonVal::obj(vec![
         ("ok", JsonVal::Bool(true)),
         ("version", JsonVal::Int(1)),
+        ("schema_hash", JsonVal::Str(schema_hash)),
         ("boxes", JsonVal::Int(active_hashes.len() as i64)),
     ]))
 }
@@ -137,21 +173,30 @@ pub fn cmd_world_status(dir: &Path) -> Result<JsonVal, MirageError> {
     let store = WorldStore::open(dir);
     let m = store.load_manifest()?;
     let scars = store.load_scars()?;
+    let ids = sorted_scar_ids(&scars);
     Ok(JsonVal::obj(vec![
         ("ok", JsonVal::Bool(true)),
         ("version", JsonVal::Int(m.version)),
         ("scars_count", JsonVal::Int(scars.len() as i64)),
+        ("scar_ids", JsonVal::Arr(ids.into_iter().map(JsonVal::Str).collect())),
         ("manifest", m.to_json()),
     ]))
 }
 
 fn select_entry_brick<'a>(
-    checked: &'a mirage_lang::checker::CheckedModule,
+    checked: &'a CheckedModule,
     box_id: &str,
-) -> Result<&'a mirage_ir::ir::CanonicalBrick, MirageError> {
+) -> Result<&'a CanonicalBrick, MirageError> {
     if checked.brick_order.iter().any(|n| n == box_id) {
         if let Some(b) = checked.bricks.get(box_id) {
             return Ok(b);
+        }
+    }
+    if let Some((_, short_name)) = box_id.split_once('.') {
+        if checked.brick_order.iter().any(|n| n == short_name) {
+            if let Some(b) = checked.bricks.get(short_name) {
+                return Ok(b);
+            }
         }
     }
     let last_name = checked
@@ -164,100 +209,314 @@ fn select_entry_brick<'a>(
         .ok_or_else(|| MirageError::new("W006_NO_BRICK", format!("Missing entry brick '{last_name}'")))
 }
 
-fn compile_peer_bricks(
-    m: &WorldManifest,
-    schema: &mirage_ir::types::Schema,
-    exclude_box: &str,
-) -> BTreeMap<String, mirage_ir::ir::CanonicalBrick> {
-    let mut out = BTreeMap::new();
-    for (bid, src) in &m.candidate_sources {
-        if bid == exclude_box {
-            continue;
-        }
-        if let Ok(cm) = check_source(src, Some(schema), Some(&out), &CheckOptions { allow_holes: false }) {
-            for b in cm.bricks.values() {
-                out.insert(b.name.clone(), b.clone());
+fn verify_or_err(
+    brick: &CanonicalBrick,
+    schema: &Schema,
+    bricks: &BTreeMap<String, CanonicalBrick>,
+) -> Result<JsonVal, MirageError> {
+    let zrep = verify_brick_z3(brick, schema, bricks, None)?;
+    let z3_json = zrep.to_json();
+    if !zrep.ok {
+        let mut err = MirageError::new(
+            zrep.failed_code.unwrap_or_else(|| "Z020_POSTCONDITION".to_string()),
+            zrep.failed_desc.unwrap_or_else(|| "Z3 verification failed".to_string()),
+        )
+        .with_details(z3_json);
+        if let Some(sp) = zrep.failed_span {
+            if sp.is_known() {
+                err = err.with_span(sp.line, sp.col);
             }
         }
+        return Err(err);
     }
-    out
+    Ok(z3_json)
 }
 
 pub fn cmd_world_scope(dir: &Path, box_id: &str) -> Result<JsonVal, MirageError> {
     let store = WorldStore::open(dir);
     let m = store.load_manifest()?;
-    let bsrc = m
-        .candidate_sources
+    let hash = m
+        .candidate_hashes
         .get(box_id)
         .ok_or_else(|| MirageError::new("W007_UNKNOWN_BOX", format!("Unknown box '{box_id}'")))?;
-    let base = check_source(&m.schema_src, None, None, &CheckOptions { allow_holes: false })?;
-    let peers = compile_peer_bricks(&m, &base.schema, box_id);
-    let checked = check_source(bsrc, Some(&base.schema), Some(&peers), &CheckOptions { allow_holes: false })?;
-    let brick = select_entry_brick(&checked, box_id)?;
+    let schema = store.load_schema(&m.schema_hash)?;
+    let brick = store.load_brick(hash)?;
     let mut roots = brick.param_types.clone();
     roots.push(brick.return_ty.clone());
-    let scoped = base.schema.minimal_scope(&roots);
-    let full_bytes = base.schema.render_r4().len();
+    let scoped = schema.minimal_scope(&roots);
+    let full_bytes = schema.render_r4().len();
     let scoped_text = scoped.render_r4();
     let scoped_bytes = scoped_text.len();
+    let projected = project_brick_r4(&brick);
+    let cell = m.cell_of_slot(box_id).map(String::from);
+    let mut sibling_sigs = Vec::new();
+    if let Some(cname) = &cell {
+        if let Some(slots) = m.cells.get(cname) {
+            for sid in slots {
+                if sid != box_id {
+                    if let Some(sh) = m.candidate_hashes.get(sid) {
+                        if let Ok(sb) = store.load_brick(sh) {
+                            sibling_sigs.push(JsonVal::Str(project_brick_signature_r4(&sb)));
+                        }
+                    }
+                }
+            }
+        }
+    }
     Ok(JsonVal::obj(vec![
         ("ok", JsonVal::Bool(true)),
         ("box", JsonVal::Str(box_id.to_string())),
+        ("cell", cell.map(JsonVal::Str).unwrap_or(JsonVal::Null)),
         ("brick", brick.summary_json()),
         ("scoped_schema", JsonVal::Str(scoped_text)),
         ("scoped_bytes", JsonVal::Int(scoped_bytes as i64)),
         ("full_schema_bytes", JsonVal::Int(full_bytes as i64)),
-        ("source", JsonVal::Str(bsrc.clone())),
+        ("sibling_signatures", JsonVal::Arr(sibling_sigs)),
+        ("source", JsonVal::Str(projected)),
     ]))
+}
+
+fn relink_dependents(
+    store: &WorldStore,
+    m: &mut WorldManifest,
+    schema: &Schema,
+    swapped_box: &str,
+    old_brick: &CanonicalBrick,
+    new_brick: &CanonicalBrick,
+    run_z3: bool,
+) -> Result<(), MirageError> {
+    if old_brick.merkle_hash == new_brick.merkle_hash {
+        return Ok(());
+    }
+    let sig_changed = old_brick.param_types != new_brick.param_types
+        || old_brick.return_ty != new_brick.return_ty
+        || old_brick.contract != new_brick.contract;
+    let mut name_to_hash = BTreeMap::new();
+    name_to_hash.insert(new_brick.name.clone(), new_brick.merkle_hash.clone());
+    let mut all_bricks = store.load_bricks_map(&m.candidate_hashes)?;
+    all_bricks.insert(new_brick.name.clone(), new_brick.clone());
+    let peers: Vec<(String, String)> = m
+        .candidate_hashes
+        .iter()
+        .filter(|(k, _)| k.as_str() != swapped_box)
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    for (slot_id, phash) in peers {
+        let pbrick = store.load_brick(&phash)?;
+        let Some(relinked) = pbrick.relink_callees(&name_to_hash) else {
+            continue;
+        };
+        let updated = if sig_changed {
+            let proj = project_brick_r4(&pbrick);
+            let mut dep_env = all_bricks.clone();
+            dep_env.remove(&pbrick.name);
+            let rechecked = check_source(&proj, Some(schema), Some(&dep_env), &CheckOptions { allow_holes: false })?;
+            let nb = select_entry_brick(&rechecked, &slot_id)?.clone();
+            if run_z3 {
+                let _ = verify_or_err(&nb, schema, &rechecked.bricks)?;
+            }
+            nb
+        } else {
+            relinked
+        };
+        store.put_brick(&updated)?;
+        all_bricks.insert(updated.name.clone(), updated.clone());
+        name_to_hash.insert(updated.name.clone(), updated.merkle_hash.clone());
+        m.candidate_hashes.insert(slot_id, updated.merkle_hash);
+    }
+    Ok(())
 }
 
 pub fn cmd_world_swap(dir: &Path, box_id: &str, new_src: &str, run_z3: bool) -> Result<JsonVal, MirageError> {
     let store = WorldStore::open(dir);
     let _guard = store.lock()?;
     let mut m = store.load_manifest()?;
-    if !m.candidate_sources.contains_key(box_id) {
-        return Err(MirageError::new("W007_UNKNOWN_BOX", format!("Unknown box '{box_id}'")));
+    let old_hash = m
+        .candidate_hashes
+        .get(box_id)
+        .ok_or_else(|| MirageError::new("W007_UNKNOWN_BOX", format!("Unknown box '{box_id}'")))?
+        .clone();
+    let schema = store.load_schema(&m.schema_hash)?;
+    let old_brick = store.load_brick(&old_hash)?;
+    let mut peers = store.load_bricks_map(&m.candidate_hashes)?;
+    peers.remove(&old_brick.name);
+    let checked = check_source(new_src, Some(&schema), Some(&peers), &CheckOptions { allow_holes: false })?;
+    let brick = select_entry_brick(&checked, box_id)?.clone();
+    let z3_json = if run_z3 {
+        verify_or_err(&brick, &schema, &checked.bricks)?
+    } else {
+        JsonVal::Null
+    };
+    for b in checked.bricks.values() {
+        store.put_brick(b)?;
     }
-    let base = check_source(&m.schema_src, None, None, &CheckOptions { allow_holes: false })?;
-    let peers = compile_peer_bricks(&m, &base.schema, box_id);
-    let checked = check_source(new_src, Some(&base.schema), Some(&peers), &CheckOptions { allow_holes: false })?;
-    let brick = select_entry_brick(&checked, box_id)?;
-    let mut z3_json = JsonVal::Null;
-    if run_z3 {
-        let zrep = verify_brick_z3(brick, &checked.schema, &checked.bricks, None)?;
-        z3_json = zrep.to_json();
-        if !zrep.ok {
-            let mut err = MirageError::new(
-                zrep.failed_code.unwrap_or_else(|| "Z020_POSTCONDITION".to_string()),
-                zrep.failed_desc.unwrap_or_else(|| "Z3 verification failed".to_string()),
-            )
-            .with_details(z3_json);
-            if let Some(sp) = zrep.failed_span {
-                if sp.is_known() {
-                    err = err.with_span(sp.line, sp.col);
-                }
-            }
-            return Err(err);
-        }
-    }
-    store.put_cas_blob(
-        &brick.merkle_hash,
-        &JsonVal::obj(vec![
-            ("box_id", JsonVal::Str(box_id.to_string())),
-            ("source", JsonVal::Str(new_src.to_string())),
-            ("summary", brick.summary_json()),
-        ]),
-    )?;
     m.candidate_hashes.insert(box_id.to_string(), brick.merkle_hash.clone());
-    m.candidate_sources.insert(box_id.to_string(), new_src.to_string());
+    relink_dependents(&store, &mut m, &schema, box_id, &old_brick, &brick, run_z3)?;
     m.fuzz_passed_hashes = None;
+    m.fuzz_passed_scars = None;
     store.save_manifest(&m)?;
+    store.record_stage_locked(&m)?;
     Ok(JsonVal::obj(vec![
         ("ok", JsonVal::Bool(true)),
         ("box", JsonVal::Str(box_id.to_string())),
         ("merkle_hash", JsonVal::Str(brick.merkle_hash.clone())),
         ("z3", z3_json),
+        ("source", JsonVal::Str(project_brick_r4(&brick))),
     ]))
+}
+
+fn gen_slot_event(
+    rng: &mut SplitMix64,
+    slot_id: &str,
+    brick: &CanonicalBrick,
+    schema: &Schema,
+    all_bricks: &BTreeMap<String, CanonicalBrick>,
+) -> Option<JsonVal> {
+    for _ in 0..16 {
+        let mut raw_args = Vec::with_capacity(brick.param_types.len());
+        let mut vals = Vec::with_capacity(brick.param_types.len());
+        let mut decoded_ok = true;
+        for pt in &brick.param_types {
+            let jv = gen_random_value_for_ty(rng, pt, schema);
+            match Value::from_json(&jv, pt, schema) {
+                Ok(v) => {
+                    raw_args.push(jv);
+                    vals.push(v);
+                }
+                Err(_) => {
+                    decoded_ok = false;
+                    break;
+                }
+            }
+        }
+        if !decoded_ok {
+            continue;
+        }
+        if eval_brick_requires(brick, &vals, all_bricks).unwrap_or(false) {
+            return Some(JsonVal::obj(vec![
+                ("box", JsonVal::Str(slot_id.to_string())),
+                ("args", JsonVal::Arr(raw_args)),
+            ]));
+        }
+    }
+    None
+}
+
+fn eval_fuzz_trace(
+    events: &[JsonVal],
+    check_inv: bool,
+    slot_bricks: &BTreeMap<String, CanonicalBrick>,
+    all_bricks: &BTreeMap<String, CanonicalBrick>,
+    schema: &Schema,
+) -> TraceRunOutcome {
+    let mut trace = Vec::with_capacity(events.len());
+    for (step, ev) in events.iter().enumerate() {
+        let Some(slot_id) = ev.get("box").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        let Some(brick) = slot_bricks.get(slot_id) else {
+            return TraceRunOutcome {
+                ok: false,
+                invariant: Some(format!("INV_UNKNOWN_BOX_{slot_id}")),
+                causal_trace: trace,
+            };
+        };
+        let empty = Vec::new();
+        let raw_args = ev.get("args").and_then(|v| v.as_arr()).unwrap_or(&empty);
+        let mut vals = Vec::with_capacity(brick.param_types.len());
+        for (jv, ty) in raw_args.iter().zip(brick.param_types.iter()) {
+            match Value::from_json(jv, ty, schema) {
+                Ok(v) => vals.push(v),
+                Err(e) => {
+                    return TraceRunOutcome { ok: false, invariant: Some(e.code), causal_trace: trace };
+                }
+            }
+        }
+        if vals.len() != brick.param_types.len() {
+            return TraceRunOutcome { ok: false, invariant: Some("T011_ARITY".to_string()), causal_trace: trace };
+        }
+        if !eval_brick_requires(brick, &vals, all_bricks).unwrap_or(false) {
+            continue;
+        }
+        match eval_brick_metered(brick, vals.clone(), all_bricks) {
+            Ok((out_val, _)) => {
+                let out_json = out_val.to_json();
+                trace.push(TraceStep {
+                    step,
+                    box_id: slot_id.to_string(),
+                    input: JsonVal::Arr(raw_args.to_vec()),
+                    output: out_json,
+                });
+                if check_inv && !eval_brick_ensures(brick, &vals, &out_val, all_bricks).unwrap_or(false) {
+                    return TraceRunOutcome {
+                        ok: false,
+                        invariant: Some(format!("INV_ENSURES_{slot_id}")),
+                        causal_trace: trace,
+                    };
+                }
+            }
+            Err(e) => {
+                trace.push(TraceStep {
+                    step,
+                    box_id: slot_id.to_string(),
+                    input: JsonVal::Arr(raw_args.to_vec()),
+                    output: e.to_json(),
+                });
+                return TraceRunOutcome { ok: false, invariant: Some(e.code), causal_trace: trace };
+            }
+        }
+    }
+    TraceRunOutcome { ok: true, invariant: None, causal_trace: trace }
+}
+
+pub fn cmd_world_fuzz(
+    dir: &Path,
+    seeds: Option<usize>,
+    box_filter: Option<&str>,
+) -> Result<JsonVal, MirageError> {
+    let store = WorldStore::open(dir);
+    let _guard = store.lock()?;
+    let m = store.load_manifest()?;
+    let schema = store.load_schema(&m.schema_hash)?;
+    let all_bricks = store.load_bricks_map(&m.candidate_hashes)?;
+    let mut slot_bricks = BTreeMap::new();
+    for (slot_id, hash) in &m.candidate_hashes {
+        slot_bricks.insert(slot_id.clone(), store.load_brick(hash)?);
+    }
+    let targets: Vec<String> = match box_filter {
+        Some(b) => {
+            if !slot_bricks.contains_key(b) {
+                return Err(MirageError::new("W007_UNKNOWN_BOX", format!("Unknown box '{b}'")));
+            }
+            vec![b.to_string()]
+        }
+        None => slot_bricks.keys().cloned().collect(),
+    };
+    let scars = store.load_scars()?;
+    let scar_ids = sorted_scar_ids(&scars);
+    let gen_events = |seed: u64, max_ev: usize| -> Vec<JsonVal> {
+        let mut rng = SplitMix64::new(seed);
+        let mut evs = Vec::new();
+        let per_slot = (max_ev / targets.len().max(1)).clamp(1, 8);
+        for slot_id in &targets {
+            let brick = &slot_bricks[slot_id];
+            for _ in 0..per_slot {
+                if let Some(ev) = gen_slot_event(&mut rng, slot_id, brick, &schema, &all_bricks) {
+                    evs.push(ev);
+                }
+            }
+        }
+        evs
+    };
+    let rep = run_vopr_fuzz_opts(&scars, seeds, gen_events, |evs, check_inv| {
+        eval_fuzz_trace(evs, check_inv, &slot_bricks, &all_bricks, &schema)
+    });
+    if rep.ok {
+        store.mark_fuzz_passed_locked(&m.candidate_hashes, &scar_ids)?;
+    } else if let Some(scar) = &rep.new_scar {
+        store.append_scar_locked(scar.clone())?;
+    }
+    Ok(rep.to_json())
 }
 
 pub fn cmd_world_commit(dir: &Path) -> Result<JsonVal, MirageError> {
@@ -270,6 +529,16 @@ pub fn cmd_world_commit(dir: &Path) -> Result<JsonVal, MirageError> {
     ]))
 }
 
+pub fn cmd_world_rollback(dir: &Path) -> Result<JsonVal, MirageError> {
+    let store = WorldStore::open(dir);
+    let m = store.rollback_draft()?;
+    Ok(JsonVal::obj(vec![
+        ("ok", JsonVal::Bool(true)),
+        ("status", JsonVal::Str("ROLLED_BACK".to_string())),
+        ("version", JsonVal::Int(m.version)),
+    ]))
+}
+
 pub fn cmd_world_rewind(dir: &Path) -> Result<JsonVal, MirageError> {
     let store = WorldStore::open(dir);
     let m = store.rewind()?;
@@ -277,6 +546,23 @@ pub fn cmd_world_rewind(dir: &Path) -> Result<JsonVal, MirageError> {
         ("ok", JsonVal::Bool(true)),
         ("status", JsonVal::Str("REWOUND".to_string())),
         ("version", JsonVal::Int(m.version)),
+    ]))
+}
+
+pub fn cmd_world_admit_scar(dir: &Path, scar_raw: &str) -> Result<JsonVal, MirageError> {
+    let scar = parse_json(scar_raw)?;
+    let scar_id = scar
+        .get("scar_id")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| MirageError::new("W003_SCARS", "Scar JSON requires non-empty 'scar_id'"))?
+        .to_string();
+    let store = WorldStore::open(dir);
+    let total = store.append_scar_if_new(scar)?;
+    Ok(JsonVal::obj(vec![
+        ("ok", JsonVal::Bool(true)),
+        ("scar_id", JsonVal::Str(scar_id)),
+        ("scars_count", JsonVal::Int(total as i64)),
     ]))
 }
 

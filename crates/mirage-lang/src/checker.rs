@@ -95,6 +95,7 @@ struct BrickChecker<'a> {
     bricks: &'a BTreeMap<String, CanonicalBrick>,
     opts: &'a CheckOptions,
     stack: Vec<Binding>,
+    local_names: Vec<String>,
     next_binding_id: usize,
     consumed_budgets: BTreeSet<usize>,
     holes: Vec<HoleInfo>,
@@ -111,10 +112,22 @@ impl<'a> BrickChecker<'a> {
             bricks,
             opts,
             stack: Vec::new(),
+            local_names: Vec::new(),
             next_binding_id: 0,
             consumed_budgets: BTreeSet::new(),
             holes: Vec::new(),
         }
+    }
+
+    fn push_local_binding(
+        &mut self,
+        name: String,
+        ty: Ty,
+        untrusted_origin: bool,
+        pii_origin: bool,
+    ) -> usize {
+        self.local_names.push(name.clone());
+        self.push_binding(name, ty, untrusted_origin, pii_origin)
     }
 
     fn push_binding(
@@ -198,6 +211,8 @@ impl<'a> BrickChecker<'a> {
             ExprKind::EnumLit { enum_name, variant } => self.check_enum_lit(enum_name, variant, expr.span),
             ExprKind::ResultOk(inner) => self.check_result_ctor(true, inner, expected, expr.span),
             ExprKind::ResultErr(inner) => self.check_result_ctor(false, inner, expected, expr.span),
+            ExprKind::OptionSome(inner) => self.check_option_some(inner, expected, expr.span),
+            ExprKind::OptionNone => self.check_option_none(expected, expr.span),
             ExprKind::Call { callee, args } => self.check_call(callee, args, expected, expr.span),
         }
     }
@@ -308,7 +323,7 @@ impl<'a> BrickChecker<'a> {
             self.check_assignable(&val.ir.ty, aty, span)?;
         }
         let is_budget = val.ir.ty.contains_budget(self.schema);
-        let b_id = self.push_binding(name.to_string(), val.ir.ty.clone(), val.untrusted_taint, val.pii_taint);
+        let b_id = self.push_local_binding(name.to_string(), val.ir.ty.clone(), val.untrusted_taint, val.pii_taint);
         let res = self.check_expr(body, expected);
         self.stack.pop();
         let bod = res?;
@@ -335,12 +350,23 @@ impl<'a> BrickChecker<'a> {
         let c = self.check_expr(cond, Some(&Ty::Bool))?;
         self.check_assignable(&c.ir.ty, &Ty::Bool, span)?;
         let saved = self.consumed_budgets.clone();
-        let t = self.check_expr(then_br, expected)?;
-        let after_then = self.outer_consumed(&saved);
-        self.consumed_budgets = saved.clone();
-        let e = self.check_expr(else_br, Some(&t.ir.ty))?;
-        self.check_assignable(&e.ir.ty, &t.ir.ty, span)?;
-        let after_else = self.outer_consumed(&saved);
+        let (t, after_then, e, after_else) = if expected.is_none() && matches!(then_br.kind, ExprKind::OptionNone) {
+            let e = self.check_expr(else_br, None)?;
+            let ae = self.outer_consumed(&saved);
+            self.consumed_budgets = saved.clone();
+            let t = self.check_expr(then_br, Some(&e.ir.ty))?;
+            self.check_assignable(&t.ir.ty, &e.ir.ty, span)?;
+            let at = self.outer_consumed(&saved);
+            (t, at, e, ae)
+        } else {
+            let t = self.check_expr(then_br, expected)?;
+            let at = self.outer_consumed(&saved);
+            self.consumed_budgets = saved.clone();
+            let e = self.check_expr(else_br, Some(&t.ir.ty))?;
+            self.check_assignable(&e.ir.ty, &t.ir.ty, span)?;
+            let ae = self.outer_consumed(&saved);
+            (t, at, e, ae)
+        };
         if after_else != after_then {
             return Err(Self::err("L003_BUDGET_BRANCH_MISMATCH", "if/else branches must consume identical Budget bindings", span));
         }
@@ -474,13 +500,21 @@ impl<'a> BrickChecker<'a> {
             }
             (Ty::Result(ok_ty, _), MatchPatAst::Ok(bname)) => {
                 let is_bud = ok_ty.contains_budget(self.schema);
-                let bid = self.push_binding(bname.clone(), (**ok_ty).clone(), scr.untrusted_taint, scr.pii_taint);
+                let bid = self.push_local_binding(bname.clone(), (**ok_ty).clone(), scr.untrusted_taint, scr.pii_taint);
                 Ok((MatchPatIr::Ok, "Ok".to_string(), Some((bid, is_bud, bname.clone()))))
             }
             (Ty::Result(_, err_ty), MatchPatAst::Err(bname)) => {
                 let is_bud = err_ty.contains_budget(self.schema);
-                let bid = self.push_binding(bname.clone(), (**err_ty).clone(), scr.untrusted_taint, scr.pii_taint);
+                let bid = self.push_local_binding(bname.clone(), (**err_ty).clone(), scr.untrusted_taint, scr.pii_taint);
                 Ok((MatchPatIr::Err, "Err".to_string(), Some((bid, is_bud, bname.clone()))))
+            }
+            (Ty::Option(inner_ty), MatchPatAst::Some(bname)) => {
+                let is_bud = inner_ty.contains_budget(self.schema);
+                let bid = self.push_local_binding(bname.clone(), (**inner_ty).clone(), scr.untrusted_taint, scr.pii_taint);
+                Ok((MatchPatIr::Some, "Some".to_string(), Some((bid, is_bud, bname.clone()))))
+            }
+            (Ty::Option(_), MatchPatAst::None) => {
+                Ok((MatchPatIr::None, "None".to_string(), None))
             }
             _ => Err(Self::err("T001_TYPE_MISMATCH", "Pattern does not match scrutinee type", span)),
         }
@@ -503,7 +537,13 @@ impl<'a> BrickChecker<'a> {
                 }
                 Ok(())
             }
-            _ => Err(Self::err("T001_TYPE_MISMATCH", "match requires Enum or Result scrutinee", span)),
+            Ty::Option(_) => {
+                if !seen.contains("Some") || !seen.contains("None") {
+                    return Err(Self::err("T005_NON_EXHAUSTIVE", "Option match must cover both Some and None", span));
+                }
+                Ok(())
+            }
+            _ => Err(Self::err("T001_TYPE_MISMATCH", "match requires Enum, Option, or Result scrutinee", span)),
         }
     }
 
@@ -531,8 +571,8 @@ impl<'a> BrickChecker<'a> {
             return Err(Self::err("L001_BUDGET_USE_AFTER_MOVE", "Linear Budget cannot be threaded through a loop accumulator", span));
         }
         let saved = self.consumed_budgets.clone();
-        self.push_binding(idx_name.to_string(), Ty::Int, s.untrusted_taint || e.untrusted_taint, s.pii_taint || e.pii_taint);
-        self.push_binding(acc_name.to_string(), init_out.ir.ty.clone(), init_out.untrusted_taint, init_out.pii_taint);
+        self.push_local_binding(idx_name.to_string(), Ty::Int, s.untrusted_taint || e.untrusted_taint, s.pii_taint || e.pii_taint);
+        self.push_local_binding(acc_name.to_string(), init_out.ir.ty.clone(), init_out.untrusted_taint, init_out.pii_taint);
         let step_res = self.check_expr(step, Some(&init_out.ir.ty));
         self.stack.pop();
         self.stack.pop();
@@ -651,7 +691,7 @@ impl<'a> BrickChecker<'a> {
         let rec_ty = Ty::Record(name.to_string());
         let base_out = self.check_expr(base_ast, Some(&rec_ty))?;
         self.check_assignable(&base_out.ir.ty, &rec_ty, base_ast.span)?;
-        self.push_binding("$spread".to_string(), rec_ty.clone(), base_out.untrusted_taint, base_out.pii_taint);
+        self.push_local_binding("$spread".to_string(), rec_ty.clone(), base_out.untrusted_taint, base_out.pii_taint);
         let provided_res = self.check_spread_overrides(name, rdef, fields);
         self.stack.pop();
         let mut provided = provided_res?;
@@ -734,6 +774,26 @@ impl<'a> BrickChecker<'a> {
         Ok(CheckOutcome::from_sub(IrExpr::new(Ty::Result(ok_ty.clone(), err_ty.clone()), kind, span), &sub))
     }
 
+    fn check_option_some(&mut self, inner: &ExprAst, expected: Option<&Ty>, span: Span) -> Result<CheckOutcome, MirageError> {
+        let exp_inner = match expected {
+            Some(Ty::Option(t)) => Some(t.as_ref()),
+            _ => None,
+        };
+        let sub = self.check_expr(inner, exp_inner)?;
+        if let Some(t) = exp_inner {
+            self.check_assignable(&sub.ir.ty, t, span)?;
+        }
+        let out_ty = Ty::Option(Box::new(sub.ir.ty.clone()));
+        Ok(CheckOutcome::from_sub(IrExpr::new(out_ty, IrKind::OptionSome(Box::new(sub.ir.clone())), span), &sub))
+    }
+
+    fn check_option_none(&self, expected: Option<&Ty>, span: Span) -> Result<CheckOutcome, MirageError> {
+        let Some(Ty::Option(inner)) = expected else {
+            return Err(Self::err("T010_RESULT_TYPE_NEEDED", "None requires known Option<T> context", span));
+        };
+        Ok(CheckOutcome::pure(IrExpr::new(Ty::Option(inner.clone()), IrKind::OptionNone, span)))
+    }
+
     fn check_call(&mut self, callee: &str, args: &[ExprAst], expected: Option<&Ty>, span: Span) -> Result<CheckOutcome, MirageError> {
         if let Some(op) = lookup_builtin(callee) {
             return self.check_builtin(op, args, expected, span);
@@ -806,12 +866,13 @@ impl<'a> BrickChecker<'a> {
             BuiltinOp::BudgetRemaining => self.check_budget_remaining(args, span),
             BuiltinOp::BudgetSpend => self.check_budget_spend(args, span),
             BuiltinOp::BudgetClose => self.unary_bi(op, args, &Ty::Budget, Ty::Int, span),
-            BuiltinOp::ListLen | BuiltinOp::ListGet | BuiltinOp::ListPush | BuiltinOp::ListContains => {
+            BuiltinOp::ListLen | BuiltinOp::ListGet | BuiltinOp::ListGetOpt | BuiltinOp::ListPush | BuiltinOp::ListContains => {
                 self.check_list_bi(op, args, span)
             }
-            BuiltinOp::MapLen | BuiltinOp::MapContains | BuiltinOp::MapGet | BuiltinOp::MapPut | BuiltinOp::MapKeys => {
+            BuiltinOp::MapLen | BuiltinOp::MapContains | BuiltinOp::MapGet | BuiltinOp::MapLookup | BuiltinOp::MapPut | BuiltinOp::MapKeys => {
                 self.check_map_bi(op, args, span)
             }
+            BuiltinOp::OptionUnwrapOr | BuiltinOp::OptionIsSome => self.check_option_bi(op, args, span),
             BuiltinOp::RedactPii | BuiltinOp::PiiWrap | BuiltinOp::PiiLen | BuiltinOp::PiiEq => {
                 self.check_pii_bi(op, args, span)
             }
@@ -874,7 +935,7 @@ impl<'a> BrickChecker<'a> {
                 };
                 Ok(CheckOutcome::from_sub(IrExpr::new(Ty::Int, IrKind::Builtin { op, args: vec![xs.ir.clone()] }, span), &xs))
             }
-            BuiltinOp::ListGet => {
+            BuiltinOp::ListGet | BuiltinOp::ListGetOpt => {
                 check_arity(args, 2, span)?;
                 let xs = self.check_expr(&args[0], None)?;
                 let Ty::List(el) = xs.ir.ty.clone() else {
@@ -882,7 +943,8 @@ impl<'a> BrickChecker<'a> {
                 };
                 let idx = self.check_expr(&args[1], Some(&Ty::Int))?;
                 self.check_assignable(&idx.ir.ty, &Ty::Int, args[1].span)?;
-                Ok(CheckOutcome::from_two(IrExpr::new(*el, IrKind::Builtin { op, args: vec![xs.ir.clone(), idx.ir.clone()] }, span), &xs, &idx))
+                let out_ty = if matches!(op, BuiltinOp::ListGetOpt) { Ty::Option(el) } else { *el };
+                Ok(CheckOutcome::from_two(IrExpr::new(out_ty, IrKind::Builtin { op, args: vec![xs.ir.clone(), idx.ir.clone()] }, span), &xs, &idx))
             }
             BuiltinOp::ListPush | BuiltinOp::ListContains => {
                 check_arity(args, 2, span)?;
@@ -910,15 +972,16 @@ impl<'a> BrickChecker<'a> {
                 let out_ty = if matches!(op, BuiltinOp::MapLen) { Ty::Int } else { Ty::List(k) };
                 Ok(CheckOutcome::from_sub(IrExpr::new(out_ty, IrKind::Builtin { op, args: vec![m.ir.clone()] }, span), &m))
             }
-            BuiltinOp::MapContains => {
+            BuiltinOp::MapContains | BuiltinOp::MapLookup => {
                 check_arity(args, 2, span)?;
                 let m = self.check_expr(&args[0], None)?;
-                let Ty::Map(k, _) = m.ir.ty.clone() else {
-                    return Err(Self::err("T001_TYPE_MISMATCH", "map_contains requires Map<K, V>", span));
+                let Ty::Map(k, v) = m.ir.ty.clone() else {
+                    return Err(Self::err("T001_TYPE_MISMATCH", "map op requires Map<K, V>", span));
                 };
                 let key = self.check_expr(&args[1], Some(&k))?;
                 self.check_assignable(&key.ir.ty, &k, args[1].span)?;
-                Ok(CheckOutcome::from_two(IrExpr::new(Ty::Bool, IrKind::Builtin { op, args: vec![m.ir.clone(), key.ir.clone()] }, span), &m, &key))
+                let out_ty = if matches!(op, BuiltinOp::MapLookup) { Ty::Option(v) } else { Ty::Bool };
+                Ok(CheckOutcome::from_two(IrExpr::new(out_ty, IrKind::Builtin { op, args: vec![m.ir.clone(), key.ir.clone()] }, span), &m, &key))
             }
             BuiltinOp::MapGet | BuiltinOp::MapPut => {
                 check_arity(args, 3, span)?;
@@ -938,6 +1001,40 @@ impl<'a> BrickChecker<'a> {
                     did_spend: m.did_spend || key.did_spend || third.did_spend,
                     used_privileged_sink: m.used_privileged_sink || key.used_privileged_sink || third.used_privileged_sink,
                 })
+            }
+            _ => unreachable!(),
+        }
+    }
+
+    fn check_option_bi(&mut self, op: BuiltinOp, args: &[ExprAst], span: Span) -> Result<CheckOutcome, MirageError> {
+        match op {
+            BuiltinOp::OptionIsSome => {
+                check_arity(args, 1, span)?;
+                let opt = self.check_expr(&args[0], None)?;
+                let Ty::Option(inner) = &opt.ir.ty else {
+                    return Err(Self::err("T001_TYPE_MISMATCH", "option_is_some requires Option<T>", span));
+                };
+                if inner.contains_budget(self.schema) {
+                    return Err(Self::err("L002_BUDGET_LEAKED", "Use match instead of option_is_some on Option containing linear Budget", span));
+                }
+                Ok(CheckOutcome::from_sub(IrExpr::new(Ty::Bool, IrKind::Builtin { op, args: vec![opt.ir.clone()] }, span), &opt))
+            }
+            BuiltinOp::OptionUnwrapOr => {
+                check_arity(args, 2, span)?;
+                let opt = self.check_expr(&args[0], None)?;
+                let Ty::Option(inner) = opt.ir.ty.clone() else {
+                    return Err(Self::err("T001_TYPE_MISMATCH", "option_unwrap_or requires Option<T>", span));
+                };
+                if inner.contains_budget(self.schema) {
+                    return Err(Self::err("L002_BUDGET_LEAKED", "Use match instead of option_unwrap_or on Option containing linear Budget", span));
+                }
+                let def = self.check_expr(&args[1], Some(&inner))?;
+                self.check_assignable(&def.ir.ty, &inner, args[1].span)?;
+                Ok(CheckOutcome::from_two(
+                    IrExpr::new(*inner, IrKind::Builtin { op, args: vec![opt.ir.clone(), def.ir.clone()] }, span),
+                    &opt,
+                    &def,
+                ))
             }
             _ => unreachable!(),
         }
@@ -1171,6 +1268,10 @@ fn lookup_builtin(name: &str) -> Option<BuiltinOp> {
         "int_clamp" => Some(BuiltinOp::IntClamp),
         "str_starts_with" => Some(BuiltinOp::StrStartsWith),
         "str_ends_with" => Some(BuiltinOp::StrEndsWith),
+        "map_lookup" => Some(BuiltinOp::MapLookup),
+        "list_get_opt" => Some(BuiltinOp::ListGetOpt),
+        "option_unwrap_or" => Some(BuiltinOp::OptionUnwrapOr),
+        "option_is_some" => Some(BuiltinOp::OptionIsSome),
         _ => None,
     }
 }
@@ -1194,6 +1295,7 @@ pub fn resolve_ty(ast: &TyAst, schema: &Schema, span: Span) -> Result<Ty, Mirage
             }
         },
         TyAst::Generic { name, args } => match (name.as_str(), args.as_slice()) {
+            ("Option", [a]) => Ok(Ty::Option(Box::new(resolve_ty(a, schema, span)?))),
             ("Result", [a, b]) => Ok(Ty::Result(Box::new(resolve_ty(a, schema, span)?), Box::new(resolve_ty(b, schema, span)?))),
             ("List", [a]) => Ok(Ty::List(Box::new(resolve_ty(a, schema, span)?))),
             ("Map", [k, v]) => Ok(Ty::Map(Box::new(resolve_ty(k, schema, span)?), Box::new(resolve_ty(v, schema, span)?))),
@@ -1280,6 +1382,7 @@ pub fn check_brick_ast(
     let uses_priv = body_out.used_privileged_sink || body_out.did_spend || return_ty.contains_trusted(schema);
     let contract = BrickContract { requires: req_irs, ensures: ens_irs, spend_limit: brick.spend_limit };
     let cb = CanonicalBrick::finalize(brick.name.clone(), param_names, param_types, return_ty, contract, body_out.ir)
+        .with_local_names(checker.local_names)
         .with_privileged_sink(uses_priv);
     Ok((cb, checker.holes))
 }

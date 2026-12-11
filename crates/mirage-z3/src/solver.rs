@@ -155,6 +155,9 @@ fn sexpr_to_json(node: &SExpr) -> Option<JsonVal> {
     match node {
         SExpr::Atom(s) if s == "true" => Some(JsonVal::Bool(true)),
         SExpr::Atom(s) if s == "false" => Some(JsonVal::Bool(false)),
+        SExpr::Atom(s) if s.len() >= 2 && s.starts_with('"') && s.ends_with('"') => {
+            Some(JsonVal::Str(s[1..s.len() - 1].replace("\"\"", "\"")))
+        }
         SExpr::Atom(s) => s.parse::<i64>().ok().map(JsonVal::Int),
         SExpr::List(items) if items.len() == 2 => {
             if let (SExpr::Atom(op), SExpr::Atom(num)) = (&items[0], &items[1]) {

@@ -73,8 +73,10 @@ impl VerifyReport {
 #[derive(Debug, Clone)]
 enum SmtVal {
     Atom(String),
+    Str(String),
     Seq { len_sym: String },
     Rec(BTreeMap<String, SmtVal>),
+    Opt { is_some: String, val: Box<SmtVal> },
     Res { is_ok: String, ok_v: Box<SmtVal>, err_v: Box<SmtVal> },
     Opaque,
 }
@@ -87,9 +89,17 @@ impl SmtVal {
         }
     }
 
-    fn as_seq_len(&self) -> Option<&str> {
+    fn as_str(&self) -> Option<&str> {
         match self {
-            Self::Seq { len_sym } => Some(len_sym.as_str()),
+            Self::Str(s) => Some(s.as_str()),
+            _ => None,
+        }
+    }
+
+    fn as_seq_len(&self) -> Option<String> {
+        match self {
+            Self::Str(s) => Some(format!("(str.len {s})")),
+            Self::Seq { len_sym } => Some(len_sym.clone()),
             _ => None,
         }
     }
@@ -164,32 +174,25 @@ impl<'a> SmtCtx<'a> {
                 }
                 SmtVal::Atom(name.to_string())
             }
-            Ty::Str | Ty::Bytes | Ty::List(_) => {
+            Ty::Str => {
+                self.decls.push(format!("(declare-const {name} String)"));
+                self.add_guarded_assume(pc, format!("(<= (str.len {name}) MIRAGE_I64_MAX)"));
+                SmtVal::Str(name.to_string())
+            }
+            Ty::Bytes | Ty::List(_) => {
                 let len_sym = format!("{name}__len");
                 self.decls.push(format!("(declare-const {len_sym} Int)"));
                 self.add_guarded_assume(pc, format!("(and (>= {len_sym} 0) (<= {len_sym} MIRAGE_I64_MAX))"));
                 SmtVal::Seq { len_sym }
             }
-            Ty::Trusted(inner) | Ty::Untrusted(inner) | Ty::Pii(inner) => self.declare_ty(name, inner, pc),
-            Ty::Record(rname) => {
-                let mut m = BTreeMap::new();
-                if let Some(rd) = self.schema.records.get(rname) {
-                    for (fname, fty) in &rd.fields {
-                        let sym = format!("{name}__{fname}");
-                        let fval = self.declare_ty(&sym, fty, pc);
-                        if let Some((lo, hi)) = rd.field_bound(fname) {
-                            if let Some(atom) = fval.as_atom() {
-                                self.add_guarded_assume(
-                                    pc,
-                                    format!("(and (>= {atom} {}) (<= {atom} {}))", smt_int(lo), smt_int(hi)),
-                                );
-                            }
-                        }
-                        m.insert(fname.clone(), fval);
-                    }
-                }
-                SmtVal::Rec(m)
+            Ty::Option(inner) => {
+                let is_some = format!("{name}__is_some");
+                self.decls.push(format!("(declare-const {is_some} Bool)"));
+                let val = self.declare_ty(&format!("{name}__val"), inner, pc);
+                SmtVal::Opt { is_some, val: Box::new(val) }
             }
+            Ty::Trusted(inner) | Ty::Untrusted(inner) | Ty::Pii(inner) => self.declare_ty(name, inner, pc),
+            Ty::Record(rname) => self.declare_record(name, rname, pc),
             Ty::Result(ok_t, err_t) => {
                 let is_ok = format!("{name}__is_ok");
                 self.decls.push(format!("(declare-const {is_ok} Bool)"));
@@ -199,6 +202,26 @@ impl<'a> SmtCtx<'a> {
             }
             Ty::Map(_, _) => SmtVal::Opaque,
         }
+    }
+
+    fn declare_record(&mut self, name: &str, rname: &str, pc: &str) -> SmtVal {
+        let mut m = BTreeMap::new();
+        if let Some(rd) = self.schema.records.get(rname) {
+            for (fname, fty) in &rd.fields {
+                let sym = format!("{name}__{fname}");
+                let fval = self.declare_ty(&sym, fty, pc);
+                if let Some((lo, hi)) = rd.field_bound(fname) {
+                    if let Some(atom) = fval.as_atom() {
+                        self.add_guarded_assume(
+                            pc,
+                            format!("(and (>= {atom} {}) (<= {atom} {}))", smt_int(lo), smt_int(hi)),
+                        );
+                    }
+                }
+                m.insert(fname.clone(), fval);
+            }
+        }
+        SmtVal::Rec(m)
     }
 
     fn lookup_db(&self, idx: usize) -> SmtVal {
@@ -220,7 +243,7 @@ impl<'a> SmtCtx<'a> {
         match &expr.kind {
             IrKind::IntLit(n) => SmtVal::Atom(smt_int(*n)),
             IrKind::BoolLit(b) => SmtVal::Atom(if *b { "true" } else { "false" }.to_string()),
-            IrKind::StrLit(s) => SmtVal::Seq { len_sym: s.len().to_string() },
+            IrKind::StrLit(s) => SmtVal::Str(smt_str_lit(s)),
             IrKind::BytesLit(bs) => SmtVal::Seq { len_sym: bs.len().to_string() },
             IrKind::Var(idx) => self.lookup_db(*idx),
             IrKind::EnumLit { enum_name, variant } => SmtVal::Atom(self.enum_tag(enum_name, variant).to_string()),
@@ -238,26 +261,7 @@ impl<'a> SmtCtx<'a> {
             IrKind::ForFold { start, end, fuel_max, init, step } => {
                 self.encode_for(start, end, *fuel_max, init, step, &expr.ty, expr.span, pc)
             }
-            IrKind::RecordLit { name, fields } => {
-                let mut m = BTreeMap::new();
-                let bounds = self.schema.records.get(name).map(|rd| rd.field_bounds.clone()).unwrap_or_default();
-                for (fname, fexpr) in fields {
-                    let fv = self.encode(fexpr, pc);
-                    if let Some((lo, hi)) = bounds.get(fname) {
-                        if let Some(a) = fv.as_atom() {
-                            self.obligations.push(Obligation {
-                                code: "Z023_FIELD_RANGE".to_string(),
-                                desc: format!("Field '{name}.{fname}' must satisfy {lo} <= val <= {hi}"),
-                                path_cond: pc.to_string(),
-                                goal: format!("(and (>= {a} {}) (<= {a} {}))", smt_int(*lo), smt_int(*hi)),
-                                span: fexpr.span,
-                            });
-                        }
-                    }
-                    m.insert(fname.clone(), fv);
-                }
-                SmtVal::Rec(m)
-            }
+            IrKind::RecordLit { name, fields } => self.encode_record_lit(name, fields, pc),
             IrKind::FieldAccess { base, field } => match self.encode(base, pc) {
                 SmtVal::Rec(mut m) => m.remove(field).unwrap_or(SmtVal::Opaque),
                 _ => SmtVal::Opaque,
@@ -272,10 +276,45 @@ impl<'a> SmtCtx<'a> {
                 let ov = self.fresh_dummy(&expr.ty, true, pc);
                 SmtVal::Res { is_ok: "false".to_string(), ok_v: Box::new(ov), err_v: Box::new(ev) }
             }
+            IrKind::OptionSome(inner) => {
+                let ov = self.encode(inner, pc);
+                SmtVal::Opt { is_some: "true".to_string(), val: Box::new(ov) }
+            }
+            IrKind::OptionNone => {
+                let val = match &expr.ty {
+                    Ty::Option(inner) => {
+                        let sym = self.fresh_name("none_dummy");
+                        self.declare_ty(&sym, inner, pc)
+                    }
+                    _ => SmtVal::Opaque,
+                };
+                SmtVal::Opt { is_some: "false".to_string(), val: Box::new(val) }
+            }
             IrKind::Builtin { op, args } => self.encode_builtin(*op, args, &expr.ty, expr.span, pc),
             IrKind::CallBrick { callee_hash, args, .. } => self.encode_modular_call(callee_hash, args, &expr.ty, expr.span, pc),
             IrKind::Hole { .. } => SmtVal::Opaque,
         }
+    }
+
+    fn encode_record_lit(&mut self, name: &str, fields: &[(String, IrExpr)], pc: &str) -> SmtVal {
+        let mut m = BTreeMap::new();
+        let bounds = self.schema.records.get(name).map(|rd| rd.field_bounds.clone()).unwrap_or_default();
+        for (fname, fexpr) in fields {
+            let fv = self.encode(fexpr, pc);
+            if let Some((lo, hi)) = bounds.get(fname) {
+                if let Some(a) = fv.as_atom() {
+                    self.obligations.push(Obligation {
+                        code: "Z023_FIELD_RANGE".to_string(),
+                        desc: format!("Field '{name}.{fname}' must satisfy {lo} <= val <= {hi}"),
+                        path_cond: pc.to_string(),
+                        goal: format!("(and (>= {a} {}) (<= {a} {}))", smt_int(*lo), smt_int(*hi)),
+                        span: fexpr.span,
+                    });
+                }
+            }
+            m.insert(fname.clone(), fv);
+        }
+        SmtVal::Rec(m)
     }
 
     fn fresh_dummy(&mut self, res_ty: &Ty, want_ok: bool, pc: &str) -> SmtVal {
@@ -302,6 +341,47 @@ impl<'a> SmtCtx<'a> {
         }
     }
 
+    fn encode_smt_eq(&mut self, lv: &SmtVal, rv: &SmtVal, pc: &str) -> String {
+        match (lv, rv) {
+            (SmtVal::Atom(a), SmtVal::Atom(b)) | (SmtVal::Str(a), SmtVal::Str(b)) => format!("(= {a} {b})"),
+            (
+                SmtVal::Opt { is_some: ia, val: va },
+                SmtVal::Opt { is_some: ib, val: vb },
+            ) => {
+                let veq = self.encode_smt_eq(va, vb, pc);
+                format!("(and (= {ia} {ib}) (=> {ia} {veq}))")
+            }
+            (
+                SmtVal::Res { is_ok: ia, ok_v: oa, err_v: ea },
+                SmtVal::Res { is_ok: ib, ok_v: ob, err_v: eb },
+            ) => {
+                let oeq = self.encode_smt_eq(oa, ob, pc);
+                let eeq = self.encode_smt_eq(ea, eb, pc);
+                format!("(and (= {ia} {ib}) (ite {ia} {oeq} {eeq}))")
+            }
+            (SmtVal::Rec(ma), SmtVal::Rec(mb)) => {
+                let mut parts = Vec::new();
+                for (k, va) in ma {
+                    if let Some(vb) = mb.get(k) {
+                        parts.push(self.encode_smt_eq(va, vb, pc));
+                    }
+                }
+                if parts.is_empty() {
+                    "true".to_string()
+                } else if parts.len() == 1 {
+                    parts.remove(0)
+                } else {
+                    format!("(and {})", parts.join(" "))
+                }
+            }
+            _ => {
+                let sym = self.fresh_name("eq_opaque");
+                self.decls.push(format!("(declare-const {sym} Bool)"));
+                sym
+            }
+        }
+    }
+
     fn encode_binary(&mut self, op: BinOp, left: &IrExpr, right: &IrExpr, span: Span, pc: &str) -> SmtVal {
         let lv = self.encode(left, pc);
         let right_pc = match (op, lv.as_atom()) {
@@ -310,6 +390,10 @@ impl<'a> SmtCtx<'a> {
             _ => pc.to_string(),
         };
         let rv = self.encode(right, &right_pc);
+        if matches!(op, BinOp::Eq | BinOp::Ne) {
+            let eq = self.encode_smt_eq(&lv, &rv, pc);
+            return SmtVal::Atom(if matches!(op, BinOp::Eq) { eq } else { format!("(not {eq})") });
+        }
         let (Some(a), Some(b)) = (lv.as_atom(), rv.as_atom()) else {
             return SmtVal::Opaque;
         };
@@ -371,15 +455,19 @@ impl<'a> SmtCtx<'a> {
 
     fn encode_if(&mut self, cond: &IrExpr, then_br: &IrExpr, else_br: &IrExpr, pc: &str) -> SmtVal {
         let cv = self.encode(cond, pc);
-        let Some(ca) = cv.as_atom() else {
-            let sym = self.fresh_name("if_opaque");
-            return self.declare_ty(&sym, &then_br.ty, pc);
+        let ca = match cv.as_atom() {
+            Some(a) => a.to_string(),
+            None => {
+                let sym = self.fresh_name("if_cond");
+                self.decls.push(format!("(declare-const {sym} Bool)"));
+                sym
+            }
         };
         let tpc = format!("(and {pc} {ca})");
         let epc = format!("(and {pc} (not {ca}))");
         let tv = self.encode(then_br, &tpc);
         let ev = self.encode(else_br, &epc);
-        ite_smt(ca, &tv, &ev)
+        ite_smt(&ca, &tv, &ev)
     }
 
     fn encode_match(&mut self, scrutinee: &IrExpr, arms: &[mirage_ir::ir::MatchArmIr], pc: &str) -> SmtVal {
@@ -397,6 +485,13 @@ impl<'a> SmtCtx<'a> {
                 (MatchPatIr::Err, SmtVal::Res { is_ok, err_v, .. }) => {
                     self.env.push((**err_v).clone());
                     (format!("(not {is_ok})"), true)
+                }
+                (MatchPatIr::Some, SmtVal::Opt { is_some, val }) => {
+                    self.env.push((**val).clone());
+                    (is_some.clone(), true)
+                }
+                (MatchPatIr::None, SmtVal::Opt { is_some, .. }) => {
+                    (format!("(not {is_some})"), false)
                 }
                 _ => {
                     let sym = self.fresh_name("match_opaque");
@@ -500,6 +595,14 @@ impl<'a> SmtCtx<'a> {
                 }
             }
             BuiltinOp::BytesGet | BuiltinOp::ListGet => self.encode_index_get(op, args, ret_ty, span, pc),
+            BuiltinOp::ListGetOpt => self.encode_list_get_opt(args, ret_ty, pc),
+            BuiltinOp::StrEq => self.encode_binary(BinOp::Eq, &args[0], &args[1], span, pc),
+            BuiltinOp::StrConcat | BuiltinOp::StrContains | BuiltinOp::StrStartsWith | BuiltinOp::StrEndsWith => {
+                self.encode_str_builtin(op, args, ret_ty, pc)
+            }
+            BuiltinOp::OptionIsSome | BuiltinOp::OptionUnwrapOr => {
+                self.encode_option_builtin(op, args, ret_ty, pc)
+            }
             BuiltinOp::BudgetSpend => self.encode_budget_spend(args, span, pc),
             BuiltinOp::SanitizeIntRange => self.encode_clamp(args, false, span, pc),
             BuiltinOp::IntMin => self.encode_min_max(true, args, pc),
@@ -514,6 +617,66 @@ impl<'a> SmtCtx<'a> {
                 self.declare_ty(&sym, ret_ty, pc)
             }
         }
+    }
+
+    fn encode_str_builtin(&mut self, op: BuiltinOp, args: &[IrExpr], ret_ty: &Ty, pc: &str) -> SmtVal {
+        let av = self.encode(&args[0], pc);
+        let bv = self.encode(&args[1], pc);
+        if let (Some(a), Some(b)) = (av.as_str(), bv.as_str()) {
+            return match op {
+                BuiltinOp::StrConcat => SmtVal::Str(format!("(str.++ {a} {b})")),
+                BuiltinOp::StrContains => SmtVal::Atom(format!("(str.contains {a} {b})")),
+                BuiltinOp::StrStartsWith => SmtVal::Atom(format!("(str.prefixof {b} {a})")),
+                BuiltinOp::StrEndsWith => SmtVal::Atom(format!("(str.suffixof {b} {a})")),
+                _ => unreachable!(),
+            };
+        }
+        let sym = self.fresh_name("str_bi");
+        self.declare_ty(&sym, ret_ty, pc)
+    }
+
+    fn encode_option_builtin(&mut self, op: BuiltinOp, args: &[IrExpr], ret_ty: &Ty, pc: &str) -> SmtVal {
+        let ov = self.encode(&args[0], pc);
+        match op {
+            BuiltinOp::OptionIsSome => match ov {
+                SmtVal::Opt { is_some, .. } => SmtVal::Atom(is_some),
+                _ => {
+                    let sym = self.fresh_name("is_some");
+                    self.declare_ty(&sym, &Ty::Bool, pc)
+                }
+            },
+            BuiltinOp::OptionUnwrapOr => {
+                let def = self.encode(&args[1], pc);
+                match ov {
+                    SmtVal::Opt { is_some, val } => ite_smt(&is_some, &val, &def),
+                    _ => {
+                        let sym = self.fresh_name("unwrap_or");
+                        self.declare_ty(&sym, ret_ty, pc)
+                    }
+                }
+            }
+            _ => unreachable!(),
+        }
+    }
+
+    fn encode_list_get_opt(&mut self, args: &[IrExpr], ret_ty: &Ty, pc: &str) -> SmtVal {
+        let seq = self.encode(&args[0], pc);
+        let idx = self.encode(&args[1], pc);
+        let inner_ty = match ret_ty {
+            Ty::Option(t) => t.as_ref(),
+            _ => return SmtVal::Opaque,
+        };
+        let is_some = match (seq.as_seq_len(), idx.as_atom()) {
+            (Some(l), Some(i)) => format!("(and (>= {i} 0) (< {i} {l}))"),
+            _ => {
+                let s = self.fresh_name("list_opt_some");
+                self.decls.push(format!("(declare-const {s} Bool)"));
+                s
+            }
+        };
+        let sym = self.fresh_name("list_opt_elem");
+        let val = self.declare_ty(&sym, inner_ty, pc);
+        SmtVal::Opt { is_some, val: Box::new(val) }
     }
 
     fn encode_min_max(&mut self, is_min: bool, args: &[IrExpr], pc: &str) -> SmtVal {
@@ -624,6 +787,22 @@ fn smt_int(n: i64) -> String {
     }
 }
 
+fn smt_str_lit(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for ch in s.chars() {
+        if ch == '"' {
+            out.push_str("\"\"");
+        } else if (ch.is_ascii_graphic() && ch != '\\') || ch == ' ' {
+            out.push(ch);
+        } else {
+            out.push_str(&format!("\\u{{{:x}}}", ch as u32));
+        }
+    }
+    out.push('"');
+    out
+}
+
 fn mangle_param(idx: usize, name: &str) -> String {
     let clean: String = name
         .chars()
@@ -635,6 +814,7 @@ fn mangle_param(idx: usize, name: &str) -> String {
 fn ite_smt(cond: &str, a: &SmtVal, b: &SmtVal) -> SmtVal {
     match (a, b) {
         (SmtVal::Atom(x), SmtVal::Atom(y)) => SmtVal::Atom(format!("(ite {cond} {x} {y})")),
+        (SmtVal::Str(x), SmtVal::Str(y)) => SmtVal::Str(format!("(ite {cond} {x} {y})")),
         (SmtVal::Seq { len_sym: x }, SmtVal::Seq { len_sym: y }) => {
             SmtVal::Seq { len_sym: format!("(ite {cond} {x} {y})") }
         }
@@ -647,6 +827,13 @@ fn ite_smt(cond: &str, a: &SmtVal, b: &SmtVal) -> SmtVal {
             }
             SmtVal::Rec(out)
         }
+        (
+            SmtVal::Opt { is_some: ix, val: vx },
+            SmtVal::Opt { is_some: iy, val: vy },
+        ) => SmtVal::Opt {
+            is_some: format!("(ite {cond} {ix} {iy})"),
+            val: Box::new(ite_smt(cond, vx, vy)),
+        },
         (
             SmtVal::Res { is_ok: ix, ok_v: ox, err_v: ex },
             SmtVal::Res { is_ok: iy, ok_v: oy, err_v: ey },
@@ -719,15 +906,17 @@ pub fn verify_brick_z3(
         ctx.env.push(result_val);
         for ens in &brick.contract.ensures {
             let ev = ctx.encode(ens, "true");
-            if let Some(ea) = ev.as_atom() {
-                ctx.obligations.push(Obligation {
-                    code: "Z020_POSTCONDITION".to_string(),
-                    desc: format!("Postcondition on brick '{}' must hold for all inputs", brick.name),
-                    path_cond: "true".to_string(),
-                    goal: ea.to_string(),
-                    span: ens.span,
-                });
-            }
+            let goal = match ev.as_atom() {
+                Some(ea) => ea.to_string(),
+                None => "false".to_string(),
+            };
+            ctx.obligations.push(Obligation {
+                code: "Z020_POSTCONDITION".to_string(),
+                desc: format!("Postcondition on brick '{}' must hold for all inputs", brick.name),
+                path_cond: "true".to_string(),
+                goal,
+                span: ens.span,
+            });
         }
         ctx.env.pop();
     }

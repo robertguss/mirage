@@ -161,6 +161,7 @@ pub fn default_json_for_ty(ty: &Ty, schema: &Schema) -> JsonVal {
             }
             JsonVal::Obj(out)
         }
+        Ty::Option(_) => JsonVal::Null,
         Ty::Result(ok_t, _) => JsonVal::obj(vec![("ok", default_json_for_ty(ok_t, schema))]),
     }
 }
@@ -192,6 +193,13 @@ pub fn project_json_for_ty(val: &JsonVal, ty: &Ty, schema: &Schema) -> JsonVal {
             }
             JsonVal::Obj(out)
         }
+        Ty::Option(inner) => match val {
+            JsonVal::Null => JsonVal::Null,
+            other => match other.get("some") {
+                Some(sv) => JsonVal::obj(vec![("some", project_json_for_ty(sv, inner, schema))]),
+                None => JsonVal::obj(vec![("some", project_json_for_ty(other, inner, schema))]),
+            },
+        },
         Ty::List(et) => {
             let Some(arr) = val.as_arr() else {
                 return JsonVal::Arr(vec![]);
