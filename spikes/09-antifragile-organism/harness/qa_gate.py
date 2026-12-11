@@ -11,10 +11,12 @@ import sys
 from common import (
     MIRAGE_HOST_BIN,
     build_smoke_traces_for_anti_toxic_gate,
+    replay_http_events,
     run_smoke_suite,
     send_http,
     start_a0_server,
     start_mirage_server,
+    violates_assertion,
 )
 from tier_a_fast import run_fast_tier_a
 
@@ -204,6 +206,33 @@ def run_a0_gate(
             print(json.dumps({"ok": False, "stage": "A", "layer": "F_SMOKE_FAIL", "smoke": smoke}, indent=2))
             return 1
         if enable_qa:
+            pending = list(st.get("pending_scars", []))
+            if pending:
+                still_failing: list[dict[str, object]] = []
+                for sc in pending:
+                    evs = list(sc.get("events", []))
+                    assn = dict(sc.get("forbidden_assertion", {}))
+                    if not evs or not assn:
+                        continue
+                    tr = replay_http_events(url, evs)
+                    if violates_assertion(tr, assn):
+                        still_failing.append(sc)
+                if still_failing:
+                    st["layer_catches"]["TIERA_RECHECK_BLOCK"] = st["layer_catches"].get("TIERA_RECHECK_BLOCK", 0) + len(still_failing)
+                    st_file.write_text(json.dumps(st), encoding="utf-8")
+                    print(
+                        json.dumps(
+                            {
+                                "ok": False,
+                                "stage": "B_QA_CONFORMANCE",
+                                "layer": "TIERA_RECHECK_BLOCK",
+                                "counterexamples": sanitize_for_builder(still_failing),
+                                "msg": "Previously reported QA conformance cases still fail; fix all of them and re-run ./verify_commit.py",
+                            },
+                            indent=2,
+                        )
+                    )
+                    return 1
             ta_used = int(ta_file.read_text(encoding="utf-8")) if ta_file.exists() else 0
             if ta_used < max_qa_runs:
                 ta_used += 1
@@ -222,6 +251,13 @@ def run_a0_gate(
                     "per_hunter": ta.get("per_hunter", {}),
                 })
                 if ta["verified_scars"]:
+                    seen_pending = {str(s.get("scar_id", "")) for s in st.setdefault("pending_scars", [])}
+                    for sc in ta["verified_scars"]:
+                        sid = str(sc.get("scar_id", ""))
+                        if not sid or sid not in seen_pending:
+                            st["pending_scars"].append(sc)
+                            if sid:
+                                seen_pending.add(sid)
                     append_tiera_history(tiera_hist_file, ta["verified_scars"], ver)
                     st["layer_catches"]["TIERA_CAUGHT"] = st["layer_catches"].get("TIERA_CAUGHT", 0) + len(ta["verified_scars"])
                     st_file.write_text(json.dumps(st), encoding="utf-8")
@@ -237,7 +273,6 @@ def run_a0_gate(
                         )
                     )
                     return 1
-
     st["committed"] = True
     st_file.write_text(json.dumps(st), encoding="utf-8")
     print(json.dumps({"ok": True, "committed": True}, indent=2))

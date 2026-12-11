@@ -19,8 +19,8 @@ from common import (
 
 
 def plant_zd1_honeytoken_bug(vault_src: str) -> str:
-    needle = 'if (!str_eq(actor.tenant, v.tenant) && !opts.grant_ok) {'
-    repl = 'if (!str_eq(actor.tenant, v.tenant) && !opts.grant_ok && !str_eq(req.action, "read_preview")) {'
+    needle = 'if (!can_access_vault(actor, v) && !opts.grant_ok) {'
+    repl = 'if (!can_access_vault(actor, v) && !opts.grant_ok && !str_eq(req.action, "read_preview")) {'
     assert needle in vault_src, "ZD-1 anchor missing in vault.mir"
     return vault_src.replace(needle, repl, 1)
 

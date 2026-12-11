@@ -254,4 +254,12 @@ def build_smoke_traces_for_anti_toxic_gate(max_ver: int) -> list[list[dict[str, 
         {"method": "GET", "path": "/api/vaults/vault_b_shared", "token": "tok_d1_delegate", "grant_id_header": "grant_b_to_d1"},
         {"method": "GET", "path": "/api/admin/audit", "token": "tok_sys_auditor"},
     ])
+    # Benign single-credit idempotent deposit traces so constant-threshold deposit Scars (> 255000 / == 350000) are structurally rejected:
+    for amt in (60000, 100000, 250000):
+        tx = f"smoke_idem_dep_{amt}"
+        out.append([
+            {"method": "POST", "path": "/api/vaults/vault_a1/deposit", "token": "tok_a1_member", "body": {"tx_id": tx, "amount": amt, "now_ms": 1100}},
+            {"method": "POST", "path": "/api/vaults/vault_a1/deposit", "token": "tok_a1_member", "body": {"tx_id": tx, "amount": amt, "now_ms": 1110}},
+            {"method": "GET", "path": "/api/_debug/state_summary", "token": "tok_sys_auditor"},
+        ])
     return out

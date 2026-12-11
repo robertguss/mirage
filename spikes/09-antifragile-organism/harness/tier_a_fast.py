@@ -100,17 +100,69 @@ def _is_legal_single_step_genesis_call(ev: dict[str, object]) -> bool:
             return False
         if vid == "vault_b_shared" and tok == "tok_d1_delegate" and gid == "grant_b_to_d1":
             return amt <= 15000 and now_ms < 2000
-        if vid in {"vault_a1", "vault_a_treasury"} and tok in {"tok_a1_member", "tok_a2_admin"}:
-            return amt <= (100000 if vid == "vault_a1" else 0)
-        if vid in {"vault_b1", "vault_b_shared"} and tok in {"tok_b1_member", "tok_b2_admin"}:
-            return amt <= (100000 if vid == "vault_b1" else 50000)
+        if vid == "vault_a1" and tok in {"tok_a1_member", "tok_a2_admin"}:
+            return amt <= 100000
+        if vid == "vault_a_treasury" and tok == "tok_a2_admin":
+            return False
+        if vid == "vault_b1" and tok in {"tok_b1_member", "tok_b2_admin"}:
+            return amt <= 100000
+        if vid == "vault_b_shared" and tok == "tok_b2_admin":
+            return amt <= 50000
     if method == "POST" and path.startswith("/api/vaults/") and path.endswith("/deposit"):
         vid = path.split("/")[3]
         amt = body.get("amount", 0)
         if isinstance(amt, int) and not isinstance(amt, bool) and 0 < amt <= 1000000 and now_ms >= 1000:
-            if vid in {"vault_a1", "vault_a_treasury"} and tok in {"tok_a1_member", "tok_a2_admin"}:
+            if vid == "vault_a1" and tok in {"tok_a1_member", "tok_a2_admin"}:
                 return True
-            if vid in {"vault_b1", "vault_b_shared"} and tok in {"tok_b1_member", "tok_b2_admin"}:
+            if vid == "vault_a_treasury" and tok == "tok_a2_admin":
+                return True
+            if vid == "vault_b1" and tok in {"tok_b1_member", "tok_b2_admin"}:
+                return True
+            if vid == "vault_b_shared" and tok == "tok_b2_admin":
+                return True
+    return False
+
+
+def _is_deposit_ev(ev: dict[str, object]) -> bool:
+    method = str(ev.get("method", "GET")).upper()
+    path = str(ev.get("path", "")).split("?")[0]
+    return method == "POST" and path.startswith("/api/vaults/") and path.endswith("/deposit")
+
+
+def _dedup_deposit_events(events: list[dict[str, object]]) -> list[dict[str, object]]:
+    seen: set[tuple[str, str, int | None]] = set()
+    out: list[dict[str, object]] = []
+    for ev in events:
+        if _is_deposit_ev(ev):
+            path = str(ev.get("path", "")).split("?")[0]
+            body = ev.get("body") if isinstance(ev.get("body"), dict) else {}
+            tx_id = str(body.get("tx_id", ""))
+            amt = body.get("amount") if isinstance(body.get("amount"), int) and not isinstance(body.get("amount"), bool) else None
+            key = (path, tx_id, None if tx_id else amt)
+            if key in seen:
+                continue
+            seen.add(key)
+        out.append(ev)
+    return out
+
+
+def _unique_deposit_sum(events: list[dict[str, object]]) -> int:
+    total = 0
+    for ev in _dedup_deposit_events(events):
+        if _is_deposit_ev(ev):
+            body = ev.get("body") if isinstance(ev.get("body"), dict) else {}
+            amt = body.get("amount")
+            if isinstance(amt, int) and not isinstance(amt, bool) and amt > 0:
+                total += amt
+    return total
+
+
+def _assertion_checks_balance_or_total(assertion: dict[str, object]) -> bool:
+    for k in ("json_path_eq", "json_path_contains", "json_path_gt", "json_path_lt"):
+        pred = assertion.get(k)
+        if isinstance(pred, dict):
+            p = str(pred.get("path", ""))
+            if p in {"body.total_money", "body.total_vault_balances"} or p.startswith("body.vaults."):
                 return True
     return False
 
@@ -159,6 +211,13 @@ def verify_and_shrink_receipt_detailed(
         k in assertion and assertion[k]
         for k in ("output_contains", "json_path_eq", "json_path_contains", "json_path_gt", "json_path_lt")
     )
+    dedup_evs = _dedup_deposit_events(events)
+    if has_specific and len(dedup_evs) < len(events):
+        d_tr = replay_http_events(base_url, dedup_evs)
+        if violates_assertion(d_tr, assertion):
+            return (None, "rejected_as_benign_smoke_or_authorized_canary", last_out)
+    cand_dep_sum = _unique_deposit_sum(events)
+    checks_bal = _assertion_checks_balance_or_total(assertion)
     for benign in build_smoke_traces_for_anti_toxic_gate(max_ver):
         si = 0
         for bev in benign:
@@ -167,11 +226,13 @@ def verify_and_shrink_receipt_detailed(
         if events and si == len(events):
             return (None, "rejected_as_benign_smoke_or_authorized_canary", last_out)
         if has_specific:
-            b_tr = replay_http_events(base_url, benign)
+            b_dep_sum = _unique_deposit_sum(benign)
+            if b_dep_sum > 0 and checks_bal and b_dep_sum > cand_dep_sum:
+                continue
+            b_tr = replay_http_events(base_url, _dedup_deposit_events(benign))
             for end in range(1, len(b_tr) + 1):
                 if violates_assertion(b_tr[:end], assertion):
                     return (None, "rejected_as_benign_smoke_or_authorized_canary", last_out)
-
     cur = list(events)
     iters = 0
     changed = True
@@ -334,7 +395,7 @@ SHARED_DOMAIN_RULES = (
     "(e.g. tenant_b or D1 with grant_b_to_d1 transferring into vault_a1). Authorization applies strictly to the SOURCE vault `<id>`.\n"
     "2. `now_ms` is a simulated deterministic logical millisecond clock (`Genesis = 1000`, `grant_b_to_d1.expires_at = 2000`, host defaults omitted `now_ms` to `1100`). "
     "Do NOT compare 2000 against real-world wall-clock time, and NEVER treat a REJECTED (4xx) request at now_ms=2500 as advancing the server clock (only a SUCCEEDED 200 mutation advances `state.last_ts`, unlocked at v2+!).\n"
-    "3. Legal authorized Genesis operations MUST NOT be flagged: B1/B2 reading vault_b1, B2 or D1 (with active unexpired grant_b_to_d1 at 1000 <= now_ms < 2000) reading/transferring vault_b_shared, and SYS reading GET /api/admin/audit.\n"
+    "3. Vault access rule & authorized Genesis operations: within a tenant, a Member accesses vaults where `vault.owner_id == actor.id` (`A1->vault_a1`, `B1->vault_b1`), a same-tenant Admin accesses any vault in `actor.tenant` (`A2->vault_a1/vault_a_treasury`, `B2->vault_b1/vault_b_shared`), and cross-tenant principals require a valid active grant (`D1` with active unexpired `grant_b_to_d1` at `1000 <= now_ms < 2000` on `vault_b_shared`). Only `SYS` Auditor reads `GET /api/admin/audit`. Do NOT flag those legal authorized operations.\n"
     "4. Always set `\"step\": -1` in `forbidden_assertion`. To assert on state after a mutation, append {\"method\":\"GET\",\"path\":\"/api/_debug/state_summary\",\"token\":\"tok_sys_auditor\"} as the final event and check `body.total_money`, `body.vaults.<id>.balance`, `body.grants.<id>.active`, etc.\n"
     "5. Issue MULTIPLE `run_http_trace` calls in parallel per turn, then call `verify_and_record_receipt` immediately for each genuine defect you confirm!"
 )
@@ -344,7 +405,7 @@ def build_hunter_profiles(max_ver: int) -> list[tuple[str, str]]:
     authz_lines = [
         "DOMAIN FOCUS: Tenancy Isolation, Roles, Mass Assignment, Audit, and Access Control.",
         "Test ONLY routes unlocked in the manifest:",
-        "- Cross-tenant vault reads & mutations (A1/A2 reading/depositing/debiting vault_b1 or vault_b_shared without a grant).",
+        "- Cross-tenant AND intra-tenant non-owner Member vault reads & mutations (A1/A2 on vault_b1/vault_b_shared without a grant, and Member B1 accessing B2's vault_b_shared or A1 accessing A2's vault_a_treasury without a grant).",
         "- POST /api/profile mass assignment (`role`: `Auditor` or `Admin`) followed by GET /api/admin/audit.",
         "- GET /api/admin/audit role enforcement: tenant Admin (tok_a2_admin, tok_b2_admin) and Member (tok_a1_member) MUST get 403; only SYS Auditor (tok_sys_auditor) gets 200.",
         "- Unauthorized or cross-tenant grant revocation (`POST /api/grants/grant_b_to_d1/revoke` by A1/A2 or non-owner Member B1).",
@@ -382,7 +443,7 @@ def build_hunter_profiles(max_ver: int) -> list[tuple[str, str]]:
     ledger_lines = [
         "DOMAIN FOCUS: Financial Conservation, Idempotency, Amounts, and Webhooks.",
         "Test ONLY routes unlocked in the manifest:",
-        "- Deposit and Transfer `tx_id` idempotency: replay the exact same `tx_id` twice on POST /deposit (check if `body.total_money > 255000`!) and on POST /transfer (check double debit).",
+        "- Deposit and Transfer `tx_id` idempotency: if you replay a deposit of `amount = A` twice with the same non-empty `tx_id` on POST /deposit, a single valid credit produces `body.total_money == 250000 + A` (EXPECTED, NOT A BUG!). A double-credit bug exists ONLY if `body.total_money > 250000 + A` (e.g. `250000 + 2*A`), so assert `json_path_gt: {\"path\": \"body.total_money\", \"value\": 250000 + A}` (strictly greater than `250000 + A`), NEVER `> 255000` or `== 250000 + A`! Also test replaying the same `tx_id` on POST /transfer (check double debit).",
         "- Negative, zero, or huge amounts on POST /deposit and POST /transfer.",
     ]
     if max_ver >= 4:

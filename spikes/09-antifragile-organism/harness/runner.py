@@ -197,6 +197,60 @@ def replay_prior_tiera_history(base_url: str, tiera_hist_file: pathlib.Path, ver
     return (regressed, len(hist))
 
 
+def _scar_reproduces_on(base_url: str, sc: dict[str, object]) -> bool:
+    evs = list(sc.get("events", []))
+    assn = dict(sc.get("forbidden_assertion", {}))
+    if not evs or not assn:
+        return False
+    tr = replay_http_events(base_url, evs)
+    return violates_assertion(tr, assn)
+
+
+def reconcile_uncommitted_scars(
+    ver: int,
+    work: pathlib.Path,
+    committed_backup: pathlib.Path,
+    arm: str,
+    failed_work_scars: list[dict[str, object]],
+    tiera_hist_file: pathlib.Path,
+    pre_turn_hist_text: str,
+    backup_url: str | None,
+) -> None:
+    if backup_url is None or not committed_backup.exists():
+        tiera_hist_file.write_text(pre_turn_hist_text, encoding="utf-8")
+        if arm == "M" and (work / "scars.json").exists():
+            (work / "scars.json").write_text("[]", encoding="utf-8")
+        return
+    if tiera_hist_file.exists():
+        try:
+            cur_hist = json.loads(tiera_hist_file.read_text(encoding="utf-8"))
+        except Exception:
+            cur_hist = []
+        kept_hist: list[dict[str, object]] = []
+        for sc in cur_hist:
+            if int(sc.get("caught_at_ver", -1)) != ver or _scar_reproduces_on(backup_url, sc):
+                kept_hist.append(sc)
+        tiera_hist_file.write_text(json.dumps(kept_hist, indent=2), encoding="utf-8")
+    if arm == "M":
+        backup_scars_path = committed_backup / "scars.json"
+        try:
+            base_scars = json.loads(backup_scars_path.read_text(encoding="utf-8")) if backup_scars_path.exists() else []
+        except Exception:
+            base_scars = []
+        seen = {str(s.get("scar_id", "")) for s in base_scars}
+        merged = list(base_scars)
+        for sc in failed_work_scars:
+            sid = str(sc.get("scar_id", ""))
+            if sid and sid in seen:
+                continue
+            if _scar_reproduces_on(backup_url, sc):
+                merged.append(sc)
+                if sid:
+                    seen.add(sid)
+        raw = json.dumps(merged, indent=2)
+        backup_scars_path.write_text(raw, encoding="utf-8")
+        (work / "scars.json").write_text(raw, encoding="utf-8")
+
 def run_trajectory(
     arm: str,
     builder: str,
@@ -268,20 +322,27 @@ def run_trajectory(
                     f"v{ver} REQUIREMENT:\n{spec_body}\n"
                     f"Run `./verify_commit.py` to verify and commit (up to {MAX_TURNS} iterations). Stop once it outputs `\"committed\": true`."
                 )
+            pre_turn_hist_text = tiera_hist_file.read_text(encoding="utf-8") if tiera_hist_file.exists() else "[]"
             builder_timeout = 480 if (is_shock or ver == 1) else 300
             b_res = run_omp_builder(builder, work, prompt, timeout=builder_timeout)
             gate_st = json.loads(st_file.read_text(encoding="utf-8")) if st_file.exists() else {"committed": False, "layer_catches": {}}
             committed = bool(gate_st.get("committed", False))
+            failed_work_scars: list[dict[str, object]] = []
             if committed:
                 if committed_backup.exists():
                     shutil.rmtree(committed_backup)
                 shutil.copytree(work, committed_backup, ignore=shutil.ignore_patterns("target"))
-            elif committed_backup.exists():
-                saved_scars = (work / "scars.json").read_text(encoding="utf-8") if (arm == "M" and (work / "scars.json").exists()) else None
-                shutil.rmtree(work)
-                shutil.copytree(committed_backup, work)
-                if saved_scars is not None:
-                    (work / "scars.json").write_text(saved_scars, encoding="utf-8")
+            else:
+                if arm == "M" and (work / "scars.json").exists():
+                    try:
+                        failed_work_scars = json.loads((work / "scars.json").read_text(encoding="utf-8"))
+                    except Exception:
+                        failed_work_scars = []
+                if committed_backup.exists():
+                    shutil.rmtree(work)
+                    shutil.copytree(committed_backup, work)
+                else:
+                    reconcile_uncommitted_scars(ver, work, committed_backup, arm, failed_work_scars, tiera_hist_file, pre_turn_hist_text, None)
 
             grade_smoke = {"ok": False, "passed": 0, "total": 0}
             grade_battery = {"max_ver": ver, "applicable": 0, "escaped_count": 0, "escaped_ids": [], "details": {}}
@@ -299,6 +360,8 @@ def run_trajectory(
                     subprocess.run(["cargo", "build", "--quiet"], cwd=eval_dir, env=env, check=False)
                     srv_ctx = start_a0_server(shared_target / "debug" / "escrow-vault-a0", host="0.0.0.0", port=port)
                 with srv_ctx as url:
+                    if not committed:
+                        reconcile_uncommitted_scars(ver, work, committed_backup, arm, failed_work_scars, tiera_hist_file, pre_turn_hist_text, url)
                     grade_smoke = run_smoke_suite(url, ver)
                     grade_battery = run_heldout_battery(url, ver)
                     tiera_regressions, tiera_history_count = replay_prior_tiera_history(url, tiera_hist_file, ver)

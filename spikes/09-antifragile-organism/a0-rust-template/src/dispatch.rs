@@ -297,10 +297,15 @@ fn handle_vault_transfer(state: &mut WorldState, actor: &PrincipalCtx, vid: &str
         "tenant_frozen": frozen,
         "promo_ok": promo_ok
     })).unwrap();
+    let pre_had_tx = !vreq.tx_id.is_empty() && state.vault.txs.contains_key(&vreq.tx_id);
+    let pre_from_bal = state.vault.vaults.get(vid).map(|v| v.balance).unwrap_or(0);
+    let pre_tx_len = state.vault.txs.len();
     let out = vault_step(actor, &state.vault, &vreq, &vopts);
     if out.allowed {
         state.vault = out.next_state;
-        if out.detail != "idempotent_replay" {
+        let post_from_bal = state.vault.vaults.get(vid).map(|v| v.balance).unwrap_or(0);
+        let state_actually_transferred = post_from_bal != pre_from_bal || state.vault.txs.len() > pre_tx_len;
+        if !pre_had_tx && state_actually_transferred {
             if let Some(gs) = pending_grant {
                 state.grant = gs;
             }

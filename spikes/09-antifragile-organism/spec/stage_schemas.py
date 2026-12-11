@@ -9,7 +9,7 @@ def mirage_schema_for_version(ver: int) -> str:
     if ver >= 13:
         auth_fields.append("frozen: Map<Str, Bool>")
 
-    vault_fields = ["id: Str", "tenant: Str", "balance: Int", "note: Str", "owner_email: Str"]
+    vault_fields = ["id: Str", "tenant: Str", "owner_id: Str", "balance: Int", "note: Str", "owner_email: Str"]
     if ver >= 12:
         vault_fields.append("disputed: Int")
 
@@ -139,6 +139,7 @@ def rust_types_for_version(ver: int) -> str:
         "pub struct Vault {",
         "    pub id: String,",
         "    pub tenant: String,",
+        "    pub owner_id: String,",
         "    pub balance: i64,",
         "    pub note: String,",
         "    pub owner_email: String,",
@@ -829,10 +830,15 @@ fn handle_vault_transfer(state: &mut WorldState, actor: &PrincipalCtx, vid: &str
     let vopts: VaultOpts = serde_json::from_value(json!({{
 {chr(10).join(vopts_transfer)}
     }})).unwrap();
+    let pre_had_tx = !vreq.tx_id.is_empty() && state.vault.txs.contains_key(&vreq.tx_id);
+    let pre_from_bal = state.vault.vaults.get(vid).map(|v| v.balance).unwrap_or(0);
+    let pre_tx_len = state.vault.txs.len();
     let out = vault_step(actor, &state.vault, &vreq, &vopts);
     if out.allowed {{
         state.vault = out.next_state;
-        if out.detail != "idempotent_replay" {{
+        let post_from_bal = state.vault.vaults.get(vid).map(|v| v.balance).unwrap_or(0);
+        let state_actually_transferred = post_from_bal != pre_from_bal || state.vault.txs.len() > pre_tx_len;
+        if !pre_had_tx && state_actually_transferred {{
             if let Some(gs) = pending_grant {{
                 state.grant = gs;
             }}

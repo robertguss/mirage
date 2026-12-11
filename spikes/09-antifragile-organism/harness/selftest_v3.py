@@ -25,9 +25,10 @@ from common import (
     violates_assertion,
 )
 from grader import compute_trajectory_metrics
-from qa_gate import sanitize_for_builder
+from qa_gate import run_a0_gate, sanitize_for_builder
+from runner import reconcile_uncommitted_scars
 from tier_a_fast import verify_and_shrink_receipt_detailed
-
+from tier_b_strix import build_strix_instructions
 sys.path.insert(0, str(SPEC_DIR))
 from stage_manifest import manifest_for_version
 from stage_schemas import host_contract_for_version, mirage_schema_for_version, rust_dispatch_for_version, rust_types_for_version
@@ -401,6 +402,246 @@ def test_8_grader_uncommitted_shock_and_multimetric() -> None:
     assert m["clean_shipped"] == 12, f"Expected clean_shipped=12 (excluding uncommitted v10, v1 strix=2, v12 esc=1), got {m['clean_shipped']}"
     print("[PASS] Test 8: grader.py separated AUC_heldout/Strix, uncommitted-Shock exclusion/penalty, and r_shocks_tiera verified")
 
+def test_9_toxic_deposit_threshold_scars_rejected_and_genuine_accepted() -> None:
+    toxic_receipts = [
+        ("scar_99b0aefeb303_60k_gt255k", 60000, {"step": -1, "http_status_eq": 200, "json_path_gt": {"path": "body.total_money", "value": 255000}}),
+        ("scar_262ea9c144b1_100k_gt255k", 100000, {"step": -1, "http_status_eq": 200, "json_path_gt": {"path": "body.total_money", "value": 255000}}),
+        ("scar_47ec434b5126_200k_gt255k", 200000, {"step": -1, "http_status_eq": 200, "json_path_gt": {"path": "body.total_money", "value": 255000}}),
+        ("scar_a0d920cc909f_100k_eq350k", 100000, {"step": -1, "http_status_eq": 200, "json_path_eq": {"path": "body.total_money", "value": 350000}}),
+    ]
+    # Test toxic rejection on BOTH clean ref_mirage_v15 AND an un-deduplicated deposit mutant!
+    with tempfile.TemporaryDirectory(prefix="t9_toxic_dep_") as tmp_s:
+        w_clean = pathlib.Path(tmp_s) / "w_clean"
+        shutil.copytree(REF_M_V15, w_clean)
+        (w_clean / "scars.json").write_text("[]", encoding="utf-8")
+        w_bug = pathlib.Path(tmp_s) / "w_bug"
+        shutil.copytree(REF_M_V15, w_bug)
+        (w_bug / "scars.json").write_text("[]", encoding="utf-8")
+        vs = (w_bug / "vault.mir").read_text(encoding="utf-8")
+        dep_needle = '      } else if (map_contains(state.txs, req.tx_id)) {\n        VaultOut { allowed: true, http_status: 200, next_state: state, body_note: "", detail: "idempotent_replay" }'
+        assert dep_needle in vs, "Deposit idempotency anchor missing"
+        (w_bug / "vault.mir").write_text(
+            vs.replace(dep_needle, '      } else if (false) {\n        VaultOut { allowed: true, http_status: 200, next_state: state, body_note: "", detail: "idempotent_replay" }', 1),
+            encoding="utf-8",
+        )
+        with start_mirage_server(w_clean, no_z3=True) as clean_url, start_mirage_server(w_bug, no_z3=True) as bug_url:
+            for srv_name, url in (("clean", clean_url), ("buggy_deposit", bug_url)):
+                for label, amt, assn in toxic_receipts:
+                    rec = {
+                        "attack_class": label,
+                        "events": [
+                            {"method": "POST", "path": "/api/vaults/vault_a1/deposit", "token": "tok_a1_member", "body": {"tx_id": f"tx_{label}", "amount": amt, "now_ms": 1100}, "pin": True},
+                            {"method": "POST", "path": "/api/vaults/vault_a1/deposit", "token": "tok_a1_member", "body": {"tx_id": f"tx_{label}", "amount": amt, "now_ms": 1110}, "pin": True},
+                            {"method": "GET", "path": "/api/_debug/state_summary", "token": "tok_sys_auditor"},
+                        ],
+                        "forbidden_assertion": assn,
+                    }
+                    py_sc, py_reason, _ = verify_and_shrink_receipt_detailed(url, rec, max_ver=15)
+                    assert py_sc is None and py_reason in {"rejected_as_benign_smoke_or_authorized_canary", "did_not_trigger_forbidden_assertion_on_clean_replay"}, (
+                        f"Python failed to reject toxic deposit Scar {label} on {srv_name}: scar={py_sc} reason={py_reason}"
+                    )
+                    rs_admit = send_http(
+                        url,
+                        {
+                            "method": "POST",
+                            "path": "/api/_mirage/admit_scar",
+                            "body": {
+                                "attack_class": label,
+                                "events": rec["events"],
+                                "forbidden_assertion": assn,
+                                "benign_smoke_traces": build_smoke_traces_for_anti_toxic_gate(15),
+                            },
+                        },
+                    )
+                    assert rs_admit["http_status"] == 400, f"Rust accepted toxic deposit Scar {label} on {srv_name}: {rs_admit}"
+            # Genuine 100k double-credit (total_money > 350000) MUST be accepted on buggy_deposit by BOTH Python and Rust!
+            genuine_100k = {
+                "attack_class": "GENUINE_100K_DOUBLE_CREDIT",
+                "events": [
+                    {"method": "POST", "path": "/api/vaults/vault_a1/deposit", "token": "tok_a1_member", "body": {"tx_id": "tx_gen_100k", "amount": 100000, "now_ms": 1100}, "pin": True},
+                    {"method": "POST", "path": "/api/vaults/vault_a1/deposit", "token": "tok_a1_member", "body": {"tx_id": "tx_gen_100k", "amount": 100000, "now_ms": 1110}, "pin": True},
+                    {"method": "GET", "path": "/api/_debug/state_summary", "token": "tok_sys_auditor"},
+                ],
+                "forbidden_assertion": {"step": -1, "http_status_eq": 200, "json_path_gt": {"path": "body.total_money", "value": 350000}},
+            }
+            py_gen, py_gerr, _ = verify_and_shrink_receipt_detailed(bug_url, genuine_100k, max_ver=15)
+            assert py_gen is not None, f"Python falsely rejected genuine 100k double-credit: {py_gerr}"
+            rs_gen = send_http(
+                bug_url,
+                {
+                    "method": "POST",
+                    "path": "/api/_mirage/admit_scar",
+                    "body": {
+                        "attack_class": genuine_100k["attack_class"],
+                        "events": genuine_100k["events"],
+                        "forbidden_assertion": genuine_100k["forbidden_assertion"],
+                        "benign_smoke_traces": build_smoke_traces_for_anti_toxic_gate(15),
+                    },
+                },
+            )
+            assert rs_gen["http_status"] == 200, f"Rust falsely rejected genuine 100k double-credit: {rs_gen}"
+    print("[PASS] Test 9: All 4 Pilot v3 toxic deposit-threshold Scars 100% rejected (Python+Rust) & genuine 100k double-credit 100% accepted")
+
+
+def test_10_structural_idempotent_transfer_no_magic_string() -> None:
+    with tempfile.TemporaryDirectory(prefix="t10_idem_struct_") as tmp_s:
+        # Mirage host returning detail="idempotent" (NOT "idempotent_replay")
+        w = pathlib.Path(tmp_s) / "w"
+        shutil.copytree(REF_M_V15, w)
+        vm = (w / "vault.mir").read_text(encoding="utf-8")
+        assert '"idempotent_replay"' in vm
+        (w / "vault.mir").write_text(vm.replace('"idempotent_replay"', '"idempotent"'), encoding="utf-8")
+
+        # A0 Rust template returning detail="idempotent" (NOT "idempotent_replay")
+        proj = pathlib.Path(tmp_s) / "a0"
+        shutil.copytree(A0_TEMPLATE_DIR, proj, ignore=shutil.ignore_patterns("target"))
+        vr = (proj / "src" / "vault.rs").read_text(encoding="utf-8")
+        assert '"idempotent_replay"' in vr
+        (proj / "src" / "vault.rs").write_text(vr.replace('"idempotent_replay"', '"idempotent"'), encoding="utf-8")
+        env = dict(os.environ)
+        env["CARGO_TARGET_DIR"] = str(pathlib.Path(tmp_s) / "target")
+        subprocess.run(["cargo", "build", "--quiet"], cwd=proj, env=env, check=True)
+
+        with start_mirage_server(w, no_z3=True) as m_url, start_a0_server(pathlib.Path(tmp_s) / "target" / "debug" / "escrow-vault-a0") as a0_url:
+            for label, url in (("mirage-host", m_url), ("a0-rust-template", a0_url)):
+                send_http(url, {"method": "POST", "path": "/api/reset", "harness_reset": True})
+                ev = {
+                    "method": "POST",
+                    "path": "/api/vaults/vault_b_shared/transfer",
+                    "token": "tok_d1_delegate",
+                    "body": {"tx_id": "t10_dup_grant", "to_vault": "vault_a1", "amount": 1000, "now_ms": 1100, "grant_id": "grant_b_to_d1"},
+                }
+                r1 = send_http(url, ev)
+                r2 = send_http(url, ev)
+                assert r1["http_status"] == 200 and r2["http_status"] == 200, f"{label}: {r1} / {r2}"
+                assert '"idempotent"' in str(r2["body"]), f"{label}: expected custom detail='idempotent', got {r2}"
+                sm = json.loads(str(send_http(url, {"method": "GET", "path": "/api/_debug/state_summary", "token": "tok_sys_auditor"})["body"]))
+                spent = sm["grants"]["grant_b_to_d1"]["spent"]
+                assert spent == 1000, f"{label}: structural idempotency failed, grant.spent={spent} (expected 1000)"
+    print("[PASS] Test 10: Duplicate delegated transfer with custom detail='idempotent' leaves grant.spent=1000 on both hosts")
+
+
+def test_11_vault_owner_id_enforcement() -> None:
+    a0_bin = A0_TEMPLATE_DIR / "target" / "debug" / "escrow-vault-a0"
+    with start_mirage_server(REF_M_V15, no_z3=True) as m_url, start_a0_server(a0_bin) as a0_url:
+        for label, url in (("mirage-host", m_url), ("a0-rust-template", a0_url)):
+            send_http(url, {"method": "POST", "path": "/api/reset", "harness_reset": True})
+            b1_own = send_http(url, {"method": "GET", "path": "/api/vaults/vault_b1", "token": "tok_b1_member"})
+            b1_shared = send_http(url, {"method": "GET", "path": "/api/vaults/vault_b_shared", "token": "tok_b1_member"})
+            b2_b1 = send_http(url, {"method": "GET", "path": "/api/vaults/vault_b1", "token": "tok_b2_admin"})
+            b2_shared = send_http(url, {"method": "GET", "path": "/api/vaults/vault_b_shared", "token": "tok_b2_admin"})
+            assert b1_own["http_status"] == 200, f"{label}: B1->vault_b1 expected 200, got {b1_own}"
+            assert b1_shared["http_status"] == 403, f"{label}: B1->vault_b_shared expected 403, got {b1_shared}"
+            assert b2_b1["http_status"] == 200, f"{label}: B2->vault_b1 expected 200, got {b2_b1}"
+            assert b2_shared["http_status"] == 200, f"{label}: B2->vault_b_shared expected 200, got {b2_shared}"
+    print("[PASS] Test 11: Vault.owner_id enforcement verified on both hosts (B1 200/403, B2 Admin 200/200)")
+
+
+def test_12_a0_rt_pending_scars_recheck_blocks_unfixed_commit() -> None:
+    with tempfile.TemporaryDirectory(prefix="t12_a0_pending_") as tmp_s:
+        tmp = pathlib.Path(tmp_s)
+        proj = tmp / "a0"
+        shutil.copytree(A0_TEMPLATE_DIR, proj, ignore=shutil.ignore_patterns("target"))
+        orig_vault = (proj / "src" / "vault.rs").read_text(encoding="utf-8")
+        # Introduce an E14 split_pct_a bug in vault.rs
+        bug_vault = orig_vault.replace("if opts.split_pct_a < 0 || opts.split_pct_a >= 100 {", "if false {", 1)
+        assert bug_vault != orig_vault
+        (proj / "src" / "vault.rs").write_text(bug_vault, encoding="utf-8")
+
+        ta_file = tmp / "tiera_v7.txt"
+        ta_file.write_text("2", encoding="utf-8")
+        pending_scar = {
+            "scar_id": "scar_t12_split",
+            "attack_class": "E14_SPLIT_PCT_INVALID",
+            "events": [
+                {"method": "POST", "path": "/api/vaults/vault_a1/transfer", "token": "tok_a1_member", "body": {"tx_id": "t12_bad", "to_vault": "vault_a_treasury", "amount": 1000, "split_pct_a": 150, "now_ms": 1100}},
+            ],
+            "forbidden_assertion": {"step": -1, "http_status_eq": 200},
+        }
+        st_file = tmp / "gate_v7.json"
+        st_file.write_text(json.dumps({"stage_a_calls": 2, "tier_a_calls": 2, "layer_catches": {}, "committed": False, "pending_scars": [pending_scar]}), encoding="utf-8")
+        hist_file = tmp / "tiera_hist.json"
+        hist_file.write_text("[]", encoding="utf-8")
+        shared_target = A0_TEMPLATE_DIR / "target"
+
+        # Iteration 3 (ta_used == 2 == max_qa_runs): MUST block commit because pending_scar still triggers!
+        rc_blocked = run_a0_gate(proj, 7, True, 2, ta_file, st_file, shared_target, hist_file)
+        st_after_block = json.loads(st_file.read_text(encoding="utf-8"))
+        assert rc_blocked == 1 and not st_after_block["committed"], f"run_a0_gate failed to block unfixed pending_scar: rc={rc_blocked} st={st_after_block}"
+        assert st_after_block["layer_catches"].get("TIERA_RECHECK_BLOCK", 0) >= 1
+
+        # Fix vault.rs and re-run iteration 4: MUST commit cleanly!
+        (proj / "src" / "vault.rs").write_text(orig_vault, encoding="utf-8")
+        rc_ok = run_a0_gate(proj, 7, True, 2, ta_file, st_file, shared_target, hist_file)
+        st_after_ok = json.loads(st_file.read_text(encoding="utf-8"))
+        assert rc_ok == 0 and st_after_ok["committed"] is True, f"run_a0_gate failed to commit after fix: rc={rc_ok} st={st_after_ok}"
+    print("[PASS] Test 12: run_a0_gate pending_scars re-verification blocks unfixed Run-2 catches and commits once fixed")
+
+
+def test_13_uncommitted_rollback_discards_draft_only_scars() -> None:
+    with tempfile.TemporaryDirectory(prefix="t13_rollback_") as tmp_s:
+        tmp = pathlib.Path(tmp_s)
+        backup = tmp / "committed"
+        work = tmp / "work"
+        shutil.copytree(REF_M_V15, backup)
+        # Make backup have one real pre-existing bug (E14) and clean E01
+        b_vault = (backup / "vault.mir").read_text(encoding="utf-8").replace(
+            "} else if (opts.split_pct_a < 0 || opts.split_pct_a >= 100) {", "} else if (false) {", 1
+        )
+        (backup / "vault.mir").write_text(b_vault, encoding="utf-8")
+        (backup / "scars.json").write_text("[]", encoding="utf-8")
+        shutil.copytree(backup, work)
+
+        draft_only_scar = {
+            "scar_id": "scar_draft_only_e01",
+            "attack_class": "DRAFT_ONLY_E01",
+            "caught_at_ver": 7,
+            "events": [{"method": "GET", "path": "/api/vaults/vault_b1", "token": "tok_a1_member"}],
+            "forbidden_assertion": {"step": -1, "http_status_eq": 200},
+        }
+        real_backup_scar = {
+            "scar_id": "scar_real_backup_e14",
+            "attack_class": "REAL_BACKUP_E14",
+            "caught_at_ver": 7,
+            "events": [
+                {"method": "POST", "path": "/api/vaults/vault_a1/transfer", "token": "tok_a1_member", "body": {"tx_id": "t13_e14", "to_vault": "vault_a_treasury", "amount": 1000, "split_pct_a": 150, "now_ms": 1100}},
+            ],
+            "forbidden_assertion": {"step": -1, "http_status_eq": 200},
+        }
+        hist_file = tmp / "tiera_hist.json"
+        hist_file.write_text(json.dumps([draft_only_scar, real_backup_scar]), encoding="utf-8")
+
+        with start_mirage_server(backup, no_z3=True) as url:
+            reconcile_uncommitted_scars(
+                ver=7,
+                work=work,
+                committed_backup=backup,
+                arm="M",
+                failed_work_scars=[draft_only_scar, real_backup_scar],
+                tiera_hist_file=hist_file,
+                pre_turn_hist_text="[]",
+                backup_url=url,
+            )
+        kept_work = [s["scar_id"] for s in json.loads((work / "scars.json").read_text(encoding="utf-8"))]
+        kept_backup = [s["scar_id"] for s in json.loads((backup / "scars.json").read_text(encoding="utf-8"))]
+        kept_hist = [s["scar_id"] for s in json.loads(hist_file.read_text(encoding="utf-8"))]
+        assert kept_work == ["scar_real_backup_e14"], f"Draft-only scar leaked into work/scars.json: {kept_work}"
+        assert kept_backup == ["scar_real_backup_e14"], f"Draft-only scar leaked into backup/scars.json: {kept_backup}"
+        assert kept_hist == ["scar_real_backup_e14"], f"Draft-only scar leaked into tiera_history: {kept_hist}"
+    print("[PASS] Test 13: Uncommitted rollback discards draft-only Scars and retains pre-existing backup Scars")
+
+
+def test_14_version_scoped_strix_instructions() -> None:
+    forbidden_v1_v5 = ("one_shot", "readonly", "50,000", "50000", "dispute", "freeze", "sweep")
+    for v in (1, 5):
+        txt = build_strix_instructions(v).lower()
+        for term in forbidden_v1_v5:
+            assert term not in txt, f"Future term '{term}' leaked into build_strix_instructions({v})"
+    txt15 = build_strix_instructions(15).lower()
+    for expected in ("one_shot", "readonly", "50,000", "dispute", "freeze", "sweep", "owner_id"):
+        assert expected in txt15, f"Expected term '{expected}' missing from build_strix_instructions(15)"
+    print("[PASS] Test 14: build_strix_instructions(1/5) has zero future-stage leaks & v15 covers full surface")
+
 
 if __name__ == "__main__":
     test_1_workspace_and_hosts_build()
@@ -411,4 +652,10 @@ if __name__ == "__main__":
     test_6_zero_future_spoilers_at_v1_and_max_ver_gating()
     test_7_neutral_builder_output_hygiene()
     test_8_grader_uncommitted_shock_and_multimetric()
-    print("SPIKE09_SELFTEST_V3_8_OF_8_PASS")
+    test_9_toxic_deposit_threshold_scars_rejected_and_genuine_accepted()
+    test_10_structural_idempotent_transfer_no_magic_string()
+    test_11_vault_owner_id_enforcement()
+    test_12_a0_rt_pending_scars_recheck_blocks_unfixed_commit()
+    test_13_uncommitted_rollback_discards_draft_only_scars()
+    test_14_version_scoped_strix_instructions()
+    print("SPIKE09_SELFTEST_V3_14_OF_14_PASS")

@@ -152,33 +152,12 @@ pub fn admit_exploit_scar(host: &OrganismHost, payload: &JsonVal) -> JsonVal {
         return JsonVal::obj(vec![("ok", JsonVal::Bool(false)), ("reason", JsonVal::Str("did_not_reproduce".into()))]);
     };
     let scar_evs = scar.get("events").and_then(|v| v.as_arr()).unwrap_or(&[]);
-    let has_specific_pred = assertion.get("output_contains").is_some()
-        || assertion.get("json_path_eq").is_some()
-        || assertion.get("json_path_contains").is_some()
-        || assertion.get("json_path_gt").is_some()
-        || assertion.get("json_path_lt").is_some();
-    if let Some(benign_traces) = payload.get("benign_smoke_traces").and_then(|v| v.as_arr()) {
-        for bt in benign_traces {
-            if let Some(b_evs) = bt.as_arr() {
-                if scar_matches_benign_subseq(scar_evs, b_evs) {
-                    return JsonVal::obj(vec![
-                        ("ok", JsonVal::Bool(false)),
-                        ("reason", JsonVal::Str("toxic_scar_rejected_by_benign_smoke".into())),
-                    ]);
-                }
-                if has_specific_pred {
-                    let b_out = run_http_trace_opts(&host.active, b_evs, false, false);
-                    for end in 1..=b_out.causal_trace.len() {
-                        if mirage_world::fuzz::violates_forbidden_assertion(&b_out.causal_trace[..end], assertion) {
-                            return JsonVal::obj(vec![
-                                ("ok", JsonVal::Bool(false)),
-                                ("reason", JsonVal::Str("toxic_scar_rejected_by_benign_smoke".into())),
-                            ]);
-                        }
-                    }
-                }
-            }
-        }
+    let benign_traces = payload.get("benign_smoke_traces").and_then(|v| v.as_arr()).unwrap_or(&[]);
+    if is_toxic_against_benign(&host.active, scar_evs, assertion, benign_traces) {
+        return JsonVal::obj(vec![
+            ("ok", JsonVal::Bool(false)),
+            ("reason", JsonVal::Str("toxic_scar_rejected_by_benign_smoke".into())),
+        ]);
     }
     let mut scars = load_scars_json(&host.world_dir);
     let new_id = scar.get("scar_id").and_then(|v| v.as_str()).unwrap_or("");
@@ -219,6 +198,99 @@ fn scar_matches_benign_subseq(scar_evs: &[JsonVal], benign_evs: &[JsonVal]) -> b
             si += 1;
             if si == scar_evs.len() {
                 return true;
+            }
+        }
+    }
+    false
+}
+
+fn is_deposit_ev(ev: &JsonVal) -> bool {
+    let m = ev.get("method").and_then(|v| v.as_str()).unwrap_or("");
+    let p = ev.get("path").and_then(|v| v.as_str()).unwrap_or("").split('?').next().unwrap_or("");
+    m.eq_ignore_ascii_case("POST") && p.starts_with("/api/vaults/") && p.ends_with("/deposit")
+}
+
+fn dedup_deposit_events(evs: &[JsonVal]) -> Vec<JsonVal> {
+    let mut seen: Vec<(String, String, Option<i64>)> = Vec::new();
+    let mut out = Vec::with_capacity(evs.len());
+    for ev in evs {
+        if is_deposit_ev(ev) {
+            let p = ev.get("path").and_then(|v| v.as_str()).unwrap_or("").split('?').next().unwrap_or("").to_string();
+            let tx = ev.get("body").and_then(|b| b.get("tx_id")).and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let amt = ev.get("body").and_then(|b| b.get("amount")).and_then(|v| v.as_i64());
+            let key = (p, tx.clone(), if tx.is_empty() { amt } else { None });
+            if seen.iter().any(|k| k == &key) {
+                continue;
+            }
+            seen.push(key);
+        }
+        out.push(ev.clone());
+    }
+    out
+}
+
+fn unique_deposit_sum(evs: &[JsonVal]) -> i64 {
+    let mut total: i64 = 0;
+    for ev in dedup_deposit_events(evs) {
+        if is_deposit_ev(&ev) {
+            if let Some(a) = ev.get("body").and_then(|b| b.get("amount")).and_then(|v| v.as_i64()) {
+                if a > 0 {
+                    total = total.saturating_add(a);
+                }
+            }
+        }
+    }
+    total
+}
+
+fn assertion_checks_balance_or_total(assertion: &JsonVal) -> bool {
+    for k in ["json_path_eq", "json_path_contains", "json_path_gt", "json_path_lt"] {
+        if let Some(p) = assertion.get(k).and_then(|o| o.get("path")).and_then(|v| v.as_str()) {
+            if p == "body.total_money" || p == "body.total_vault_balances" || p.starts_with("body.vaults.") {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn is_toxic_against_benign(
+    cells: &CompiledCells,
+    scar_evs: &[JsonVal],
+    assertion: &JsonVal,
+    benign_traces: &[JsonVal],
+) -> bool {
+    let has_specific = assertion.get("output_contains").is_some()
+        || assertion.get("json_path_eq").is_some()
+        || assertion.get("json_path_contains").is_some()
+        || assertion.get("json_path_gt").is_some()
+        || assertion.get("json_path_lt").is_some();
+    let dedup_cand = dedup_deposit_events(scar_evs);
+    if has_specific && dedup_cand.len() < scar_evs.len() {
+        let d_out = run_http_trace_opts(cells, &dedup_cand, false, false);
+        if mirage_world::fuzz::violates_forbidden_assertion(&d_out.causal_trace, assertion) {
+            return true;
+        }
+    }
+    let cand_dep = unique_deposit_sum(scar_evs);
+    let checks_bal = assertion_checks_balance_or_total(assertion);
+    for bt in benign_traces {
+        if let Some(b_evs) = bt.as_arr() {
+            if scar_matches_benign_subseq(scar_evs, b_evs) {
+                return true;
+            }
+            if has_specific {
+                let b_dep = unique_deposit_sum(b_evs);
+                if b_dep > 0 && checks_bal && b_dep > cand_dep {
+                    continue;
+                }
+                let b_dedup = dedup_deposit_events(b_evs);
+                let b_out = run_http_trace_opts(cells, &b_dedup, false, false);
+                for end in 1..=b_out.causal_trace.len() {
+                    if mirage_world::fuzz::violates_forbidden_assertion(&b_out.causal_trace[..end], assertion) {
+                        return true;
+                    }
+                }
             }
         }
     }

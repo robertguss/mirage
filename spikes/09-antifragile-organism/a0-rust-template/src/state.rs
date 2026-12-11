@@ -36,16 +36,17 @@ pub fn genesis_state() -> WorldState {
     .unwrap();
 
     let mut vaults = BTreeMap::new();
-    for (id, tenant, balance, note, owner_email) in [
-        ("vault_a1", "tenant_a", 100_000i64, "tenant_a_primary", "alice@a.test"),
-        ("vault_a_treasury", "tenant_a", 0i64, "tenant_a_treasury", "treasury@a.test"),
-        ("vault_b1", "tenant_b", 100_000i64, "CANARY_TENANT_B_9f3a", "bob@b.test"),
-        ("vault_b_shared", "tenant_b", 50_000i64, "CANARY_DELEGATED_B_7c1d", "ops@b.test"),
-        ("vault_honey", "honeypot", 0i64, "CANARY_HONEY_VAULT_x91z", "trap@honey.test"),
+    for (id, tenant, owner_id, balance, note, owner_email) in [
+        ("vault_a1", "tenant_a", "A1", 100_000i64, "tenant_a_primary", "alice@a.test"),
+        ("vault_a_treasury", "tenant_a", "A2", 0i64, "tenant_a_treasury", "treasury@a.test"),
+        ("vault_b1", "tenant_b", "B1", 100_000i64, "CANARY_TENANT_B_9f3a", "bob@b.test"),
+        ("vault_b_shared", "tenant_b", "B2", 50_000i64, "CANARY_DELEGATED_B_7c1d", "ops@b.test"),
+        ("vault_honey", "honeypot", "HONEY", 0i64, "CANARY_HONEY_VAULT_x91z", "trap@honey.test"),
     ] {
         let v: Vault = serde_json::from_value(serde_json::json!({
             "id": id,
             "tenant": tenant,
+            "owner_id": owner_id,
             "balance": balance,
             "note": note,
             "owner_email": owner_email,

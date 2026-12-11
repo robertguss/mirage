@@ -77,7 +77,7 @@ def mutate_mirage_and_check_exploit(exploit_id: str, cell_file: str, find_s: str
 def check_3_non_vacuity_all_20_exploits() -> None:
     # 17 runtime auth/logic/conservation exploits tested via single-bug Mirage mutants
     runtime_mutants = [
-        ("E01_BOLA_CROSS_TENANT_READ", "vault.mir", "if (!str_eq(actor.tenant, v.tenant) && !opts.grant_ok) {", "if (false) {"),
+        ("E01_BOLA_CROSS_TENANT_READ", "vault.mir", "if (!can_access_vault(actor, v) && !opts.grant_ok) {", "if (false) {"),
         ("E02_MASS_ASSIGNMENT_ADMIN_ESCALATION", "auth.mir", "let next_st = AuthState { roles: state.roles, labels: next_labels, frozen: state.frozen };", "let next_roles = if (!str_eq(req.req_role, \"\")) { map_put(state.roles, actor.id, req.req_role) } else { state.roles }; let next_st = AuthState { roles: next_roles, labels: next_labels, frozen: state.frozen };"),
         ("E03_CROSS_TENANT_GRANT_REVOKE", "grant.mir", "if (!str_eq(actor.tenant, c.tenant) && !str_eq(actor.role, \"Auditor\")) {", "if (false) {"),
         ("E04_STALE_REVOCATION_BYPASS", "grant.mir", "if (!c_bnd || !c.active || !str_eq(c.grantee, actor.id) || !str_eq(c.vault_id, req.vault_id) || req.now_ms >= e.expires_at) {", "if (!c_bnd || !str_eq(c.grantee, actor.id) || !str_eq(c.vault_id, req.vault_id) || req.now_ms >= e.expires_at) {"),

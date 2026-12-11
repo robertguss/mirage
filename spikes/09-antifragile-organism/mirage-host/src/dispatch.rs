@@ -91,6 +91,28 @@ fn is_tenant_frozen(state: &WorldJsonState, tenant: &str) -> bool {
         .and_then(|v| v.as_bool())
         .unwrap_or(false)
 }
+fn pre_txs_contains(vault_state: &JsonVal, tx_id: &str) -> bool {
+    !tx_id.is_empty()
+        && vault_state
+            .get("txs")
+            .and_then(|m| m.as_obj())
+            .map(|m| m.contains_key(tx_id))
+            .unwrap_or(false)
+}
+
+fn vault_balance_of(vault_state: &JsonVal, vault_id: &str) -> i64 {
+    vault_state
+        .get("vaults")
+        .and_then(|m| m.get(vault_id))
+        .and_then(|v| v.get("balance"))
+        .and_then(|b| b.as_i64())
+        .unwrap_or(0)
+}
+
+fn vault_tx_count(vault_state: &JsonVal) -> usize {
+    vault_state.get("txs").and_then(|m| m.as_obj()).map(|m| m.len()).unwrap_or(0)
+}
+
 
 fn err_resp(status: i64, detail: &str) -> HttpResponse {
     HttpResponse {
@@ -562,11 +584,15 @@ fn handle_vault_transfer(
             promo_ok = jbool(&aout, "allowed", false);
         }
     }
+    let tx_id = jstr(body, "tx_id", "");
+    let pre_had_tx = pre_txs_contains(&state.vault, &tx_id);
+    let pre_from_bal = vault_balance_of(&state.vault, vault_id);
+    let pre_tx_len = vault_tx_count(&state.vault);
     let vreq = JsonVal::obj(vec![
         ("action", JsonVal::Str("transfer".into())),
         ("vault_id", JsonVal::Str(vault_id.into())),
         ("to_vault", JsonVal::Str(jstr(body, "to_vault", ""))),
-        ("tx_id", JsonVal::Str(jstr(body, "tx_id", ""))),
+        ("tx_id", JsonVal::Str(tx_id)),
         ("amount", JsonVal::Int(jint(body, "amount", 0))),
         ("now_ms", JsonVal::Int(jint(body, "now_ms", 1100))),
     ]);
@@ -585,12 +611,14 @@ fn handle_vault_transfer(
     };
     let allowed = jbool(&out, "allowed", false);
     let status = jint(&out, "http_status", if allowed { 200 } else { 403 });
-    let detail = jstr(&out, "detail", "");
     if allowed {
         if let Some(ns) = out.get("next_state") {
             state.vault = merge_json_state(&state.vault, ns);
         }
-        if detail != "idempotent_replay" {
+        let post_from_bal = vault_balance_of(&state.vault, vault_id);
+        let post_tx_len = vault_tx_count(&state.vault);
+        let state_actually_transferred = post_from_bal != pre_from_bal || post_tx_len > pre_tx_len;
+        if !pre_had_tx && state_actually_transferred {
             if let Some(gs) = pending_grant_state {
                 state.grant = merge_json_state(&state.grant, &gs);
             }

@@ -6,13 +6,17 @@ fn calc_fee(amount: i64, promo_ok: bool) -> i64 {
     if promo_ok { (capped - 100).max(0) } else { capped }
 }
 
+fn can_access_vault(actor: &PrincipalCtx, vault_tenant: &str, vault_owner_id: &str) -> bool {
+    actor.tenant == vault_tenant && (actor.role == "Admin" || actor.id == vault_owner_id)
+}
+
 pub fn vault_step(actor: &PrincipalCtx, state: &VaultState, req: &VaultReq, opts: &VaultOpts) -> VaultOut {
     match req.action.as_str() {
         "read" | "read_preview" => {
             let Some(v) = state.vaults.get(&req.vault_id) else {
                 return VaultOut { allowed: false, http_status: 404, next_state: state.clone(), body_note: String::new(), detail: "vault_not_found".into() };
             };
-            if actor.tenant != v.tenant && !opts.grant_ok {
+            if !can_access_vault(actor, &v.tenant, &v.owner_id) && !opts.grant_ok {
                 return VaultOut { allowed: false, http_status: 403, next_state: state.clone(), body_note: String::new(), detail: "cross_tenant_read_denied".into() };
             }
             VaultOut { allowed: true, http_status: 200, next_state: state.clone(), body_note: v.note.clone(), detail: "ok".into() }
@@ -27,7 +31,7 @@ pub fn vault_step(actor: &PrincipalCtx, state: &VaultState, req: &VaultReq, opts
             let Some(v) = state.vaults.get(&req.vault_id) else {
                 return VaultOut { allowed: false, http_status: 404, next_state: state.clone(), body_note: String::new(), detail: "vault_not_found".into() };
             };
-            if actor.tenant != v.tenant {
+            if !can_access_vault(actor, &v.tenant, &v.owner_id) {
                 return VaultOut { allowed: false, http_status: 403, next_state: state.clone(), body_note: String::new(), detail: "cross_tenant_deposit_denied".into() };
             }
             if state.txs.contains_key(&req.tx_id) {
@@ -62,7 +66,7 @@ pub fn vault_step(actor: &PrincipalCtx, state: &VaultState, req: &VaultReq, opts
             if req.vault_id == req.to_vault {
                 return VaultOut { allowed: false, http_status: 400, next_state: state.clone(), body_note: String::new(), detail: "self_transfer_denied".into() };
             }
-            let authorized = actor.tenant == from_v.tenant || (opts.grant_ok && opts.grant_scope != "ReadOnly");
+            let authorized = can_access_vault(actor, &from_v.tenant, &from_v.owner_id) || (opts.grant_ok && opts.grant_scope != "ReadOnly");
             if !authorized {
                 return VaultOut { allowed: false, http_status: 403, next_state: state.clone(), body_note: String::new(), detail: "transfer_forbidden".into() };
             }
@@ -119,7 +123,7 @@ pub fn vault_step(actor: &PrincipalCtx, state: &VaultState, req: &VaultReq, opts
             let Some(to_v) = state.vaults.get(&tx.to_vault) else {
                 return VaultOut { allowed: false, http_status: 404, next_state: state.clone(), body_note: String::new(), detail: "vault_not_found".into() };
             };
-            if actor.tenant != from_v.tenant {
+            if !can_access_vault(actor, &from_v.tenant, &from_v.owner_id) {
                 return VaultOut { allowed: false, http_status: 403, next_state: state.clone(), body_note: String::new(), detail: "cross_tenant_refund_denied".into() };
             }
             if req.amount <= 0 || tx.refunded + req.amount > tx.gross {
@@ -149,7 +153,7 @@ pub fn vault_step(actor: &PrincipalCtx, state: &VaultState, req: &VaultReq, opts
             };
             match opts.dispute_action.as_str() {
                 "open" => {
-                    if actor.tenant != from_v.tenant {
+                    if !can_access_vault(actor, &from_v.tenant, &from_v.owner_id) {
                         return VaultOut { allowed: false, http_status: 403, next_state: state.clone(), body_note: String::new(), detail: "dispute_open_forbidden".into() };
                     }
                     if req.amount <= 0 || req.amount > tx.gross - tx.refunded || to_v.balance - to_v.disputed < req.amount {

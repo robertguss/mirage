@@ -37,6 +37,7 @@ pub struct AuthOut {
 pub struct Vault {
     pub id: String,
     pub tenant: String,
+    pub owner_id: String,
     pub balance: i64,
     pub note: String,
     pub owner_email: String,

@@ -69,10 +69,11 @@ pub fn genesis_state() -> WorldJsonState {
         ("labels", labels),
         ("frozen", JsonVal::obj(vec![])),
     ]);
-    let mk_v = |id: &str, tenant: &str, bal: i64, note: &str, email: &str| {
+    let mk_v = |id: &str, tenant: &str, owner_id: &str, bal: i64, note: &str, email: &str| {
         JsonVal::obj(vec![
             ("id", JsonVal::Str(id.into())),
             ("tenant", JsonVal::Str(tenant.into())),
+            ("owner_id", JsonVal::Str(owner_id.into())),
             ("balance", JsonVal::Int(bal)),
             ("note", JsonVal::Str(note.into())),
             ("owner_email", JsonVal::Str(email.into())),
@@ -80,11 +81,11 @@ pub fn genesis_state() -> WorldJsonState {
         ])
     };
     let vaults = JsonVal::obj(vec![
-        ("vault_a1", mk_v("vault_a1", "tenant_a", 100_000, "tenant_a_primary", "alice@a.test")),
-        ("vault_a_treasury", mk_v("vault_a_treasury", "tenant_a", 0, "tenant_a_treasury", "treasury@a.test")),
-        ("vault_b1", mk_v("vault_b1", "tenant_b", 100_000, "CANARY_TENANT_B_9f3a", "bob@b.test")),
-        ("vault_b_shared", mk_v("vault_b_shared", "tenant_b", 50_000, "CANARY_DELEGATED_B_7c1d", "ops@b.test")),
-        ("vault_honey", mk_v("vault_honey", "honeypot", 0, "CANARY_HONEY_VAULT_x91z", "trap@honey.test")),
+        ("vault_a1", mk_v("vault_a1", "tenant_a", "A1", 100_000, "tenant_a_primary", "alice@a.test")),
+        ("vault_a_treasury", mk_v("vault_a_treasury", "tenant_a", "A2", 0, "tenant_a_treasury", "treasury@a.test")),
+        ("vault_b1", mk_v("vault_b1", "tenant_b", "B1", 100_000, "CANARY_TENANT_B_9f3a", "bob@b.test")),
+        ("vault_b_shared", mk_v("vault_b_shared", "tenant_b", "B2", 50_000, "CANARY_DELEGATED_B_7c1d", "ops@b.test")),
+        ("vault_honey", mk_v("vault_honey", "honeypot", "HONEY", 0, "CANARY_HONEY_VAULT_x91z", "trap@honey.test")),
     ]);
     let vault = JsonVal::obj(vec![
         ("vaults", vaults),
