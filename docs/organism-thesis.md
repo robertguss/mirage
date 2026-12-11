@@ -52,7 +52,7 @@ An antifragile organism cannot simply be bolted onto Node.js, Python, or standar
 
 ## 4. Standing on Mo's Shoulders (Exact Boundary With Sibling Project `Mo`)
 
-Sibling project **[Mo](../../mo/README.md)** (`/Users/robertguss/Projects/startups/mo`) already built and formally verified major BEAM-inspired living-service mechanics. Mirage must **learn from and build beyond Mo**, never blindly duplicate it:
+Sibling project **[Mo](https://github.com/robertguss/mo)** already built and formally verified major BEAM-inspired living-service mechanics. Mirage must **learn from and build beyond Mo**, never blindly duplicate it:
 
 | Capability | Already Built & Proven in `Mo` | How Mirage Leaps Beyond `Mo` |
 | --- | --- | --- |

@@ -1,7 +1,7 @@
 # Mirage Nucleus & Phase-0 Empirical Spike Plan
 
-> **Status: Phase-0 Empirical Spike Lab Complete (`8/8` Spikes Archived, `225` Blind Runs) · Entering Phase-0.5 Organism & External Red-Team Lab.** Human PR-review lenses (`H9`) are intentionally deferred to Ring 1 in favor of zero-human-review autonomous verification (humans touch only business intent & critical capability escalations).  
-> **Vocabulary:** Active architecture uses Mirage's unified Organism vocabulary (**`Organism`**, **`Cell`**, **`Pure Fn`**, **`Channel`**) defined in [`docs/glossary.md`](glossary.md); archived Phase-0 spike directories and telemetry retain their original Phase-0 aliases (`World`, `Box`, `Brick`, `Cable`). See [`docs/organism-thesis.md`](organism-thesis.md) and [`docs/phase-0.5-lab-plan.md`](phase-0.5-lab-plan.md) for the active experimental protocol.
+> **Status: Phase-0 Empirical Spike Lab Complete (`8/8` Spikes Archived, `225` Blind Runs).** For live post-Phase-0 execution status (Gate 0/1, Spike 09 Pilot v3, Step 2 Ergonomics, and Waves 1–5), see [`docs/ROADMAP.md`](ROADMAP.md). Human PR-review lenses (`H9`) remain deferred to Ring 1 in favor of autonomous verification (revisited via Direct Reality interrogation in [`docs/goat-architecture.md`](goat-architecture.md)).  
+> **Vocabulary:** Active architecture uses Mirage's unified Organism vocabulary (**`Organism`**, **`Cell`**, **`Pure Fn`**, **`Channel`**) defined in [`docs/glossary.md`](glossary.md); archived Phase-0 spike directories and telemetry retain their original Phase-0 aliases (`World`, `Box`, `Brick`, `Cable`). See [`docs/organism-thesis.md`](organism-thesis.md) and [`docs/ROADMAP.md`](ROADMAP.md) for active direction.
 
 ---
 

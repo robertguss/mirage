@@ -1,7 +1,7 @@
 # Spike 09 Pilot v3 Calibration & Remediation Specification
 
 > **Date:** 2026-12-11  
-> **Prerequisite Audit:** [`docs/audits/spike-09-pilot-v2-audit.md`](spike-09-pilot-v2-audit.md)  
+> **Prerequisite Audit:** [`docs/audits/spike-09-pilot-v2-audit.md`](../../audits/spike-09-pilot-v2-audit.md)  
 > **Target Scope:** `crates/mirage-world/src/fuzz.rs`, `spikes/09-antifragile-organism/{mirage-host,a0-rust-template,spec,harness}`, and `tools/redteam/strix_api_logic.md`.  
 > **Goal:** Eliminate all 7 confounders and measurement bugs exposed in Pilot v2—fixing the false-positive `E09` CaMeL SSRF oracle, unlocking genuine multi-hunter Tier-A Scar generation (`Bet #1`), closing host/prompt asymmetries, eliminating spec-contradicting Strix noise, and hardening Shock/Strix execution—verified via a deterministic `$0` local pre-flight test suite before running `Pilot v3 (k = 1)` (`~$4.50`) and Wave 2 (`k = 5`).
 

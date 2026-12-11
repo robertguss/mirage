@@ -3,8 +3,8 @@
 - **Date:** 2026-12-11
 - **Author:** Carbon (Independent Adversarial Auditor)
 - **Implementer Target:** Neon (Builder Agent)
-- **Grounded In:** [`docs/audits/spike-09-pilot-v3-audit.md`](spike-09-pilot-v3-audit.md), `crates/mirage-{core,ir,lang,z3,world,cli}`, and `spikes/09-antifragile-organism/`
-- **TigerStyle Mandate:** Adhere strictly to [`docs/style.md`](../style.md) — Safety -> Performance -> Experience, `<= 70`-line function cap, paired assertions, explicit bounds, zero inline comments in production Rust crates, and `100%` backward compatibility with `gate0_soundness` + `ring0_integration`.
+- **Grounded In:** [`docs/audits/spike-09-pilot-v3-audit.md`](../../audits/spike-09-pilot-v3-audit.md), `crates/mirage-{core,ir,lang,z3,world,cli}`, and `spikes/09-antifragile-organism/`
+- **TigerStyle Mandate:** Adhere strictly to [`docs/style.md`](../../style.md) — Safety -> Performance -> Experience, `<= 70`-line function cap, paired assertions, explicit bounds, zero inline comments in production Rust crates, and `100%` backward compatibility with `gate0_soundness` + `ring0_integration`.
 
 ---
 
@@ -145,4 +145,4 @@ Pilot v3 (`k = 1`, commit `c8f2835`) proved **Bet #1** (`0` Mirage vs. `13` de-c
    - `cargo test` across entire workspace (including `gate0_soundness`, `ring0_integration`, plus new unit/integration tests for `guard`, `Record { ..base }` + linear `Budget` non-drop, `Int[LO..=HI]` Z3 load/store + `Value::from_json` boundary rejection, new builtins, and Z3 `failed_span` line/col reporting).
    - `python3 spikes/09-antifragile-organism/harness/selftest_v3.py` (`14/14` pass, including progressive `v1..v15` compilation sweep for both Mirage schemas and Rust types/dispatch).
    - `python3 spikes/09-antifragile-organism/harness/test_spike09.py` (`100%` pass).
-   - Update `docs/spec/ring0-spec.md` and `docs/README.md` to document the Step 2 language extensions and index [`spike-09-pilot-v3-audit.md`](spike-09-pilot-v3-audit.md) + this blueprint.
+   - Update `docs/spec/ring0-spec.md` and `docs/README.md` to document the Step 2 language extensions and index [`spike-09-pilot-v3-audit.md`](../../audits/spike-09-pilot-v3-audit.md) + this blueprint.

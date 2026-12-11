@@ -1,10 +1,10 @@
 # Mirage Phase-0.5 Organism & Independent Red-Team Lab Plan
 
 > **Date:** 2026-12-10 (Revised post-audit incorporating all 7 fixes from [`docs/audits/phase-0.5-organism-audit.md`](audits/phase-0.5-organism-audit.md))  
-> **Status:** Locked Pre-Execution Experimental Protocol  
+> **Status:** Active Experimental Reference Protocol *(Gate 0 ✅, Gate 1 ✅, Spike 09 Pilot v3 ✅, Step 2 Ergonomics ✅ — full `k = 5` Spikes `09–12` scheduled in [`docs/ROADMAP.md`](ROADMAP.md) Wave 5)*  
 > **Vocabulary:** [`docs/glossary.md`](glossary.md) (`Organism`, `Cell`, `Pure Fn`, `Channel`, `Membrane`, `Scar`)  
 > **Prerequisite Thesis:** [`docs/organism-thesis.md`](organism-thesis.md)  
-> **Forensic Audits:** [`docs/audits/critical-audit.md`](audits/critical-audit.md) · [`docs/audits/phase1-remediation-plan.md`](audits/phase1-remediation-plan.md) · [`docs/audits/phase-0.5-organism-audit.md`](audits/phase-0.5-organism-audit.md)  
+> **Forensic Audits:** [`docs/audits/critical-audit.md`](audits/critical-audit.md) · [`docs/archive/plans/phase1-remediation-plan.md`](archive/plans/phase1-remediation-plan.md) · [`docs/audits/phase-0.5-organism-audit.md`](audits/phase-0.5-organism-audit.md)
 > **Goal:** Empirically test whether a post-text, membrane-enforced, continuously red-teamed software **Organism** **inverts Lehman's Laws** across financial *and* non-financial domains, supports **liquid-to-solid crystallization**, and supports **E-Class proof auctions**—before locking any permanent Phase-1+ compiler or runtime architecture.
 
 ---

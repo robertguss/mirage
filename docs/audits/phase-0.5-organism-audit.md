@@ -2,7 +2,7 @@
 
 > **Audit Date:** 2026-12-10  
 > **Reviewed Artifacts:** [`docs/organism-thesis.md`](../organism-thesis.md) · [`docs/phase-0.5-lab-plan.md`](../phase-0.5-lab-plan.md) · [`docs/research/2026-organism-and-redteam-landscape.md`](../research/2026-organism-and-redteam-landscape.md) · [`docs/hypotheses.md`](../hypotheses.md) (`H31`–`H34`)  
-> **Prerequisite Baseline:** [`docs/audits/critical-audit.md`](critical-audit.md) · [`docs/audits/phase1-remediation-plan.md`](phase1-remediation-plan.md)  
+> **Prerequisite Baseline:** [`docs/audits/critical-audit.md`](critical-audit.md) · [`docs/archive/plans/phase1-remediation-plan.md`](../archive/plans/phase1-remediation-plan.md)
 > **Overall Verdict:** The *Software as an Antifragile Living Organism* synthesis elevates Mirage into a genuinely original, top-venue systems-research program—**but seven hidden systems paradoxes and experimental traps inside Gate 1 and Spikes 09–12 will break delta-shrinking, waste 50+ hours of Docker compute on irrelevant SQLi/XSS payloads, or produce confounded/overfitted results unless patched before Gate 1 executes.**
 
 ---
