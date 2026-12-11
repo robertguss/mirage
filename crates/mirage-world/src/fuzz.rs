@@ -335,13 +335,13 @@ where
 
 fn replay_scars<R>(scars: &[JsonVal], t0: Instant, total_events: &mut usize, runner: &mut R) -> Option<FuzzReport>
 where
-    R: FnMut(&[JsonVal]) -> TraceRunOutcome,
+    R: FnMut(&[JsonVal], bool) -> TraceRunOutcome,
 {
     for scar in scars {
         let Some(evs) = scar.get("events").and_then(|v| v.as_arr()) else { continue; };
         *total_events += evs.len();
-        let out = runner(evs);
         let has_fa = scar.get("forbidden_assertion").is_some();
+        let out = runner(evs, !has_fa);
         let receipt_hit = scar
             .get("forbidden_assertion")
             .is_some_and(|fa| violates_forbidden_assertion(&out.causal_trace, fa));
@@ -369,7 +369,7 @@ where
     None
 }
 
-pub fn run_vopr_fuzz<G, R>(
+pub fn run_vopr_fuzz_opts<G, R>(
     scars: &[JsonVal],
     seeds: Option<usize>,
     mut gen_seed_events: G,
@@ -377,7 +377,7 @@ pub fn run_vopr_fuzz<G, R>(
 ) -> FuzzReport
 where
     G: FnMut(u64, usize) -> Vec<JsonVal>,
-    R: FnMut(&[JsonVal]) -> TraceRunOutcome,
+    R: FnMut(&[JsonVal], bool) -> TraceRunOutcome,
 {
     let t0 = Instant::now();
     let seed_count = seeds.unwrap_or(VOPR_SEEDS_DEFAULT);
@@ -389,10 +389,10 @@ where
     for s in 1..=seed_count {
         let evs = gen_seed_events(s as u64, VOPR_EVENTS_PER_SEED_MAX);
         total_events += evs.len();
-        let out = runner(&evs);
+        let out = runner(&evs, true);
         if !out.ok {
             let inv = out.invariant.unwrap_or_else(|| "INV_UNKNOWN".to_string());
-            let (scar, shrunk_trace) = shrink_to_scar(&evs, &inv, &mut runner);
+            let (scar, shrunk_trace) = shrink_to_scar(&evs, &inv, |cand| runner(cand, true));
             return FuzzReport {
                 ok: false,
                 blocked_by: Some(format!("VOPR:seed_{s}")),
@@ -417,6 +417,19 @@ where
         new_scar: None,
         causal_trace: Vec::new(),
     }
+}
+
+pub fn run_vopr_fuzz<G, R>(
+    scars: &[JsonVal],
+    seeds: Option<usize>,
+    gen_seed_events: G,
+    mut runner: R,
+) -> FuzzReport
+where
+    G: FnMut(u64, usize) -> Vec<JsonVal>,
+    R: FnMut(&[JsonVal]) -> TraceRunOutcome,
+{
+    run_vopr_fuzz_opts(scars, seeds, gen_seed_events, |evs, _check_inv| runner(evs))
 }
 
 #[cfg(test)]

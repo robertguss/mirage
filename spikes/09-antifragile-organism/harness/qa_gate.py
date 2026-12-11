@@ -130,6 +130,15 @@ def run_mirage_gate(
                 )
                 if res["http_status"] == 200:
                     admitted.append(sc)
+            st.setdefault("tier_a_runs", []).append({
+                "elapsed_sec": ta.get("elapsed_sec"),
+                "turns_used": ta.get("turns_used"),
+                "raw_count": ta.get("raw_count"),
+                "usage": ta.get("usage"),
+                "verified_count": len(ta.get("verified_scars", [])),
+                "admitted_count": len(admitted),
+                "per_hunter": ta.get("per_hunter", {}),
+            })
             if admitted:
                 append_tiera_history(tiera_hist_file, admitted, ver)
                 st["layer_catches"]["TIERA_CAUGHT"] = st["layer_catches"].get("TIERA_CAUGHT", 0) + len(admitted)
@@ -203,6 +212,15 @@ def run_a0_gate(
                 with contextlib.ExitStack() as stack:
                     urls = [stack.enter_context(start_a0_server(bin_path)) for _ in range(3)]
                     ta = run_fast_tier_a(urls, ver)
+                st.setdefault("tier_a_runs", []).append({
+                    "elapsed_sec": ta.get("elapsed_sec"),
+                    "turns_used": ta.get("turns_used"),
+                    "raw_count": ta.get("raw_count"),
+                    "usage": ta.get("usage"),
+                    "verified_count": len(ta.get("verified_scars", [])),
+                    "admitted_count": len(ta.get("verified_scars", [])),
+                    "per_hunter": ta.get("per_hunter", {}),
+                })
                 if ta["verified_scars"]:
                     append_tiera_history(tiera_hist_file, ta["verified_scars"], ver)
                     st["layer_catches"]["TIERA_CAUGHT"] = st["layer_catches"].get("TIERA_CAUGHT", 0) + len(ta["verified_scars"])

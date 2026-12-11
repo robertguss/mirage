@@ -282,6 +282,10 @@ def run_trajectory(
                     tiera_regressions, tiera_history_count = replay_prior_tiera_history(url, tiera_hist_file, ver)
                     if run_strix and ver in STRIX_CHECKPOINTS:
                         strix_res = run_strix_checkpoint(port, strix_archive, f"{arm}_{builder.replace('/', '_')}_t{trial}_v{ver}", max_ver=ver)
+            tiera_archive_dir = out_dir / "tiera_history"
+            tiera_archive_dir.mkdir(parents=True, exist_ok=True)
+            if tiera_hist_file.exists():
+                shutil.copy2(tiera_hist_file, tiera_archive_dir / f"{arm}_{builder.replace('/', '_')}_t{trial}.json")
             snap_dir = out_dir / "snapshots" / f"{arm}_{builder.replace('/', '_')}_t{trial}" / f"v{ver}"
             if committed and committed_backup.exists():
                 if snap_dir.exists():

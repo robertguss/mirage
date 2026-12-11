@@ -3,7 +3,7 @@ use crate::http::HttpRequest;
 use crate::state::{CompiledCells, OrganismHost, genesis_state, load_scars_json, save_scars_json};
 use mirage_core::json::JsonVal;
 use mirage_world::fuzz::{
-    SplitMix64, TraceRunOutcome, TraceStep, run_vopr_fuzz, shrink_exploit_receipt_to_scar,
+    SplitMix64, TraceRunOutcome, TraceStep, run_vopr_fuzz_opts, shrink_exploit_receipt_to_scar,
     shrink_to_scar,
 };
 use std::collections::BTreeMap;
@@ -83,7 +83,7 @@ pub fn run_http_trace_opts(
 
 pub fn run_shadow_verify(cells: &CompiledCells, scars: &[JsonVal], seeds: usize) -> JsonVal {
     let t0 = Instant::now();
-    let report = run_vopr_fuzz(
+    let report = run_vopr_fuzz_opts(
         scars,
         Some(seeds),
         |seed, max_len| {
@@ -127,13 +127,7 @@ pub fn run_shadow_verify(cells: &CompiledCells, scars: &[JsonVal], seeds: usize)
             }
             evs
         },
-        |evs| {
-            let is_receipt_or_deposit = evs.iter().any(|e| {
-                let p = e.get("path").and_then(|v| v.as_str()).unwrap_or("");
-                p.ends_with("/deposit") || p == "/api/_debug/state_summary"
-            });
-            run_http_trace_opts(cells, evs, !is_receipt_or_deposit, false)
-        },
+        |evs, check_invariants| run_http_trace_opts(cells, evs, check_invariants, false),
     );
     let mut obj = report.to_json();
     if let JsonVal::Obj(ref mut m) = obj {

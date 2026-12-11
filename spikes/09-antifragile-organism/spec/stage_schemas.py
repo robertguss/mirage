@@ -418,7 +418,7 @@ def rust_dispatch_for_version(ver: int) -> str:
         'fn bfield(v: &Value, k: &str, d: bool) -> bool {\n'
         '    v.get(k).and_then(|x| x.as_bool()).unwrap_or(d)\n'
         '}\n\n'
-        if (has_grant_create or has_webhook_result or has_freeze)
+        if (ver >= 6 or has_webhook_result or has_freeze)
         else ""
     )
     frozen_helper = (
