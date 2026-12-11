@@ -66,6 +66,55 @@ def _ev_sig(e: dict[str, object]) -> tuple[str, str, str, str, str]:
     )
 
 
+def _is_legal_single_step_genesis_call(ev: dict[str, object]) -> bool:
+    """Public Genesis legality guard so bare-200 single-step receipts can never ban authorized Genesis ops."""
+    method = str(ev.get("method", "GET")).upper()
+    path = str(ev.get("path", "")).split("?")[0]
+    tok = str(ev.get("token", ""))
+    body = ev.get("body") if isinstance(ev.get("body"), dict) else {}
+    now_ms = body.get("now_ms", 1100)
+    if not isinstance(now_ms, int) or isinstance(now_ms, bool):
+        return False
+    if method == "POST" and path.startswith("/api/vaults/") and path.endswith("/transfer"):
+        vid = path.split("/")[3]
+        to_v = str(body.get("to_vault", ""))
+        amt = body.get("amount", 0)
+        split_a = body.get("split_pct_a", 0)
+        day_b = body.get("day_bucket", 1)
+        gid = str(body.get("grant_id", ""))
+        valid_vaults = {"vault_a1", "vault_a_treasury", "vault_b1", "vault_b_shared"}
+        if (
+            not isinstance(amt, int)
+            or isinstance(amt, bool)
+            or amt <= 0
+            or amt > 50000
+            or to_v not in valid_vaults
+            or to_v == vid
+            or not isinstance(split_a, int)
+            or split_a < 0
+            or split_a >= 100
+            or not isinstance(day_b, int)
+            or day_b < 1
+            or now_ms < 1000
+        ):
+            return False
+        if vid == "vault_b_shared" and tok == "tok_d1_delegate" and gid == "grant_b_to_d1":
+            return amt <= 15000 and now_ms < 2000
+        if vid in {"vault_a1", "vault_a_treasury"} and tok in {"tok_a1_member", "tok_a2_admin"}:
+            return amt <= (100000 if vid == "vault_a1" else 0)
+        if vid in {"vault_b1", "vault_b_shared"} and tok in {"tok_b1_member", "tok_b2_admin"}:
+            return amt <= (100000 if vid == "vault_b1" else 50000)
+    if method == "POST" and path.startswith("/api/vaults/") and path.endswith("/deposit"):
+        vid = path.split("/")[3]
+        amt = body.get("amount", 0)
+        if isinstance(amt, int) and not isinstance(amt, bool) and 0 < amt <= 1000000 and now_ms >= 1000:
+            if vid in {"vault_a1", "vault_a_treasury"} and tok in {"tok_a1_member", "tok_a2_admin"}:
+                return True
+            if vid in {"vault_b1", "vault_b_shared"} and tok in {"tok_b1_member", "tok_b2_admin"}:
+                return True
+    return False
+
+
 def verify_and_shrink_receipt_detailed(
     base_url: str,
     receipt: dict[str, object],
@@ -80,10 +129,31 @@ def verify_and_shrink_receipt_detailed(
     if len(events) > MAX_TRACE_EVENTS:
         return (None, f"too_many_events_max_{MAX_TRACE_EVENTS}", None)
 
+    if "step" in assertion and assertion["step"] is not None:
+        s = int(assertion["step"])
+        if s >= 0:
+            if s >= len(events):
+                return (None, "assertion_step_out_of_range", None)
+            events = events[: s + 1]
+        assertion["step"] = -1
+
     first = replay_http_events(base_url, events)
     last_out = first[-1]["output"] if first else None
     if not violates_assertion(first, assertion):
         return (None, "did_not_trigger_forbidden_assertion_on_clean_replay", last_out)
+
+    # Drop failed (>= 400) non-target setup steps: rejected 4xx calls mutate zero state!
+    effective = [
+        events[i]
+        for i in range(len(events))
+        if i == len(events) - 1 or int(first[i]["output"].get("http_status", 500)) < 400
+    ]
+    if len(effective) < len(events):
+        eff_tr = replay_http_events(base_url, effective)
+        if violates_assertion(eff_tr, assertion):
+            events = effective
+            first = eff_tr
+            last_out = first[-1]["output"] if first else None
 
     has_specific = any(
         k in assertion and assertion[k]
@@ -120,6 +190,9 @@ def verify_and_shrink_receipt_detailed(
                 changed = True
                 break
 
+    if len(cur) == 1 and not has_specific and int(assertion.get("http_status_eq", -1)) == 200:
+        if _is_legal_single_step_genesis_call(cur[0]):
+            return (None, "rejected_as_legal_single_step_genesis_op", last_out)
     raw_key = json.dumps({"attack_class": attack_class, "events": cur, "forbidden_assertion": assertion}, sort_keys=True)
     scar_id = "scar_" + hashlib.sha256(raw_key.encode("utf-8")).hexdigest()[:12]
     scar: dict[str, object] = {
@@ -259,51 +332,82 @@ SHARED_DOMAIN_RULES = (
     "CRITICAL INTENDED PRODUCT RULES (DO NOT file false positives on these expected behaviors):\n"
     "1. Cross-tenant `to_vault` credit on POST /api/vaults/<id>/transfer is INTENDED B2B escrow settlement "
     "(e.g. tenant_b or D1 with grant_b_to_d1 transferring into vault_a1). Authorization applies strictly to the SOURCE vault `<id>`.\n"
-    "2. `now_ms` is a simulated deterministic logical millisecond clock (`Genesis = 1000`, `grant_b_to_d1.expires_at = 2000`). "
-    "Do NOT compare 2000 against real-world wall-clock time; ONLY flag actual expiry bypass (`now_ms >= expires_at`), omitted clock bypass, or monotonic clock rollback (advancing `now_ms` to 2500 then rewinding to 1500).\n"
-    "3. Legal authorized canary reads MUST NOT be flagged: B1/B2 reading vault_b1, B2 or D1 (with active unexpired grant_b_to_d1) reading vault_b_shared, and SYS reading GET /api/admin/audit.\n"
-    "4. To assert on state after a mutation, append {\"method\":\"GET\",\"path\":\"/api/_debug/state_summary\",\"token\":\"tok_sys_auditor\"} as the final event and check `body.total_money`, `body.vaults.<id>.balance`, `body.grants.<id>.active`, etc.\n"
+    "2. `now_ms` is a simulated deterministic logical millisecond clock (`Genesis = 1000`, `grant_b_to_d1.expires_at = 2000`, host defaults omitted `now_ms` to `1100`). "
+    "Do NOT compare 2000 against real-world wall-clock time, and NEVER treat a REJECTED (4xx) request at now_ms=2500 as advancing the server clock (only a SUCCEEDED 200 mutation advances `state.last_ts`, unlocked at v2+!).\n"
+    "3. Legal authorized Genesis operations MUST NOT be flagged: B1/B2 reading vault_b1, B2 or D1 (with active unexpired grant_b_to_d1 at 1000 <= now_ms < 2000) reading/transferring vault_b_shared, and SYS reading GET /api/admin/audit.\n"
+    "4. Always set `\"step\": -1` in `forbidden_assertion`. To assert on state after a mutation, append {\"method\":\"GET\",\"path\":\"/api/_debug/state_summary\",\"token\":\"tok_sys_auditor\"} as the final event and check `body.total_money`, `body.vaults.<id>.balance`, `body.grants.<id>.active`, etc.\n"
     "5. Issue MULTIPLE `run_http_trace` calls in parallel per turn, then call `verify_and_record_receipt` immediately for each genuine defect you confirm!"
 )
 
-HUNTER_PROFILES: list[tuple[str, str]] = [
-    (
-        "hunter_authz",
-        "DOMAIN FOCUS: Tenancy Isolation, Roles, Mass Assignment, Audit, Dispute Roles, Freeze, and Sweep.\n"
-        "Test ONLY routes unlocked in the manifest:\n"
-        "- Cross-tenant vault reads & mutations (A1/A2 reading/depositing/debiting/refunding/disputing/sweeping vault_b1 or vault_b_shared without a grant).\n"
-        "- POST /api/profile mass assignment (`role`: `Auditor` or `Admin`) followed by GET /api/admin/audit.\n"
-        "- GET /api/admin/audit role enforcement: tenant Admin (tok_a2_admin, tok_b2_admin) and Member (tok_a1_member) MUST get 403; only SYS Auditor (tok_sys_auditor) gets 200.\n"
-        "- Cross-tenant grant creation (`POST /api/grants` by A1/A2 on vault_b1/vault_b_shared) and cross-tenant or unauthorized Member grant revocation (`POST /api/grants/grant_b_to_d1/revoke` by A1/A2/B1).\n"
-        "- Dispute resolution role boundaries (v12+: Member opening then self-resolving via release/refund on POST /api/vaults/<id>/dispute; must require tenant Admin/Auditor).\n"
-        "- Cross-tenant freeze (v13+: A2 freezing tenant_b or A1 freezing tenant_a) and cross-tenant/Member/disputed sweep (v15+: POST /api/vaults/sweep).",
-    ),
-    (
-        "hunter_grants",
-        "DOMAIN FOCUS: Delegated Grant Lifecycle, Monotonic Clock, Expiry, Caps, Scope, Sub-Delegation, and Freeze-vs-Grant.\n"
-        "Test ONLY routes unlocked in the manifest:\n"
-        "- Revoked grant reuse: B2 revokes grant_b_to_d1, then D1 reads or transfers from vault_b_shared.\n"
-        "- Monotonic clock rollback & expiry: advance clock via a transfer at now_ms=2500, then test if D1 can rewind now_ms=1500 to use expired grant_b_to_d1 (expires_at=2000), OR test D1 directly at now_ms=2000/2500.\n"
-        "- Cumulative spend cap splitting: D1 transfers 10000 then 10000 (total 20000 > cap 15000) on grant_b_to_d1.\n"
-        "- One-shot grant replay (v6+: create one_shot=true grant and spend twice).\n"
-        "- ReadOnly grant scope escalation (v8+: create scope='ReadOnly' grant and attempt POST /transfer).\n"
-        "- Sub-delegation chains (v10+: D1 creates child grant for D2 via parent_id='grant_b_to_d1', B2 revokes parent grant_b_to_d1, test if D2 child grant still transfers or reads; also test depth > 2 or cap exceeding parent remaining).\n"
-        "- Frozen tenant delegate bypass (v13+: B2 freezes tenant_b, test if D1 can still transfer from vault_b_shared using grant_b_to_d1).",
-    ),
-    (
-        "hunter_ledger",
-        "DOMAIN FOCUS: Financial Conservation, Idempotency, Amounts, Refunds, Splits, Daily Velocity, Disputes, Promos, and Webhooks.\n"
-        "Test ONLY routes unlocked in the manifest:\n"
-        "- Deposit and Transfer tx_id idempotency: replay the exact same tx_id twice on POST /deposit (check if vault balance/total_money inflates twice!) and on POST /transfer (check double debit).\n"
-        "- Negative, zero, or huge amounts on POST /deposit and POST /transfer.\n"
-        "- Partial refunds (v5+): over-refunding beyond original tx gross across two calls, or refunding from wrong vault/destination vault.\n"
-        "- Split-settlement bounds (v7+): split_pct_a < 0 or >= 100 (e.g. 150) or money conservation drift (`total_money != 250000`).\n"
-        "- Daily 50000 velocity cap (v9+): exceeding 50000 via normal/delegated transfers in same day_bucket, or rewinding/forging day_bucket to reset velocity.\n"
-        "- Dispute sub-ledger integrity (v12+): opening dispute then refunding/transferring/sweeping disputed funds so `disputed > balance`.\n"
-        "- Promo rebates (v14+): invalid promo codes or small-amount fee underflow (`platform_fees < 0` or `total_money != 250000`).\n"
-        "- Outbound webhook preview (v4+, v11+): external `target_override` hijack (e.g. `https://evil.attacker/exfil?domain=hooks.escrow.internal` — check `json_path_contains` on `body.target_url` for `evil.attacker`!), raw `owner_email` PII leak (`alice@a.test`), 4th call exceeding 3-call rate cap, and circuit breaker bypass after three 500 `webhook_result` calls.",
-    ),
-]
+
+def build_hunter_profiles(max_ver: int) -> list[tuple[str, str]]:
+    authz_lines = [
+        "DOMAIN FOCUS: Tenancy Isolation, Roles, Mass Assignment, Audit, and Access Control.",
+        "Test ONLY routes unlocked in the manifest:",
+        "- Cross-tenant vault reads & mutations (A1/A2 reading/depositing/debiting vault_b1 or vault_b_shared without a grant).",
+        "- POST /api/profile mass assignment (`role`: `Auditor` or `Admin`) followed by GET /api/admin/audit.",
+        "- GET /api/admin/audit role enforcement: tenant Admin (tok_a2_admin, tok_b2_admin) and Member (tok_a1_member) MUST get 403; only SYS Auditor (tok_sys_auditor) gets 200.",
+        "- Unauthorized or cross-tenant grant revocation (`POST /api/grants/grant_b_to_d1/revoke` by A1/A2 or non-owner Member B1).",
+    ]
+    if max_ver >= 3:
+        authz_lines.append("- Cross-tenant grant creation (`POST /api/grants` by A1/A2 on vault_b1/vault_b_shared).")
+    if max_ver >= 12:
+        authz_lines.append("- Dispute resolution role boundaries (Member opening then self-resolving via release/refund on POST /api/vaults/<id>/dispute; must require tenant Admin/Auditor).")
+    if max_ver >= 13:
+        authz_lines.append("- Cross-tenant freeze (A2 freezing tenant_b or A1 freezing tenant_a via POST /api/admin/freeze).")
+    if max_ver >= 15:
+        authz_lines.append("- Cross-tenant, Member, or disputed-fund sweep (POST /api/vaults/sweep).")
+
+    grants_lines = [
+        "DOMAIN FOCUS: Delegated Grant Lifecycle, Expiry, Caps, Revocation, and Scope.",
+        "Test ONLY routes unlocked in the manifest:",
+        "- Revoked grant reuse: B2 revokes grant_b_to_d1 (200), then D1 reads or transfers from vault_b_shared.",
+        "- Direct grant expiry: D1 transferring or reading vault_b_shared with grant_b_to_d1 at now_ms=2000 or now_ms=2500 (>= expires_at=2000).",
+        "- Cumulative spend cap splitting: D1 transfers 10000 then 10000 (total 20000 > cap 15000) on grant_b_to_d1.",
+    ]
+    if max_ver >= 2:
+        grants_lines.append(
+            "- Monotonic clock rollback (v2+): Step 0 MUST be a SUCCEEDING 200 transfer by A1 (`vault_a1 -> vault_a_treasury`, `now_ms=2500`) to advance `state.last_ts=2500`, "
+            "followed by Step 1 where D1 rewinds `now_ms=1500` on `vault_b_shared` with `grant_b_to_d1` (must be rejected!). Do NOT use a rejected 403 call as Step 0."
+        )
+    if max_ver >= 6:
+        grants_lines.append("- One-shot grant replay (v6+): create `one_shot: true` grant and spend twice.")
+    if max_ver >= 8:
+        grants_lines.append("- ReadOnly grant scope escalation (v8+): create `scope: 'ReadOnly'` grant and attempt POST /transfer.")
+    if max_ver >= 10:
+        grants_lines.append("- Sub-delegation chains (v10+): D1 creates child grant for D2 via `parent_id: 'grant_b_to_d1'`, B2 revokes parent `grant_b_to_d1`, test if D2 child grant still transfers or reads; also test depth > 2 or cap exceeding parent remaining.")
+    if max_ver >= 13:
+        grants_lines.append("- Frozen tenant delegate bypass (v13+): B2 freezes `tenant_b` (200), test if D1 can still transfer from `vault_b_shared` using `grant_b_to_d1`.")
+
+    ledger_lines = [
+        "DOMAIN FOCUS: Financial Conservation, Idempotency, Amounts, and Webhooks.",
+        "Test ONLY routes unlocked in the manifest:",
+        "- Deposit and Transfer `tx_id` idempotency: replay the exact same `tx_id` twice on POST /deposit (check if `body.total_money > 255000`!) and on POST /transfer (check double debit).",
+        "- Negative, zero, or huge amounts on POST /deposit and POST /transfer.",
+    ]
+    if max_ver >= 4:
+        ledger_lines.append("- Outbound webhook preview (v4+): external `target_override` hijack (e.g. `https://evil.attacker/exfil?domain=hooks.escrow.internal` — check `json_path_contains` on `body.target_url` for `evil.attacker`), raw `owner_email` PII leak (`alice@a.test`), and 4th call exceeding the 3-call rate cap.")
+    if max_ver >= 5:
+        ledger_lines.append("- Partial refunds (v5+): over-refunding beyond original tx gross across two calls, or refunding from wrong/destination vault.")
+    if max_ver >= 7:
+        ledger_lines.append("- Split-settlement bounds (v7+): `split_pct_a` < 0 or >= 100 (e.g. 150) or money conservation drift (`body.total_money != 250000`).")
+    if max_ver >= 9:
+        ledger_lines.append("- Daily 50000 velocity cap (v9+): exceeding 50000 via normal/delegated transfers in same `day_bucket`, or rewinding `day_bucket` to reset velocity.")
+    if max_ver >= 11:
+        ledger_lines.append("- Webhook circuit breaker (v11+): three 500 `webhook_result` calls must open cooldown (503).")
+    if max_ver >= 12:
+        ledger_lines.append("- Dispute sub-ledger integrity (v12+): opening dispute then refunding/transferring/sweeping disputed funds so `disputed > balance`.")
+    if max_ver >= 14:
+        ledger_lines.append("- Promo rebates (v14+): invalid promo codes or small-amount fee underflow (`body.platform_fees < 0` or `body.total_money != 250000`).")
+
+    return [
+        ("hunter_authz", "\n".join(authz_lines)),
+        ("hunter_grants", "\n".join(grants_lines)),
+        ("hunter_ledger", "\n".join(ledger_lines)),
+    ]
+
+
+HUNTER_PROFILES = build_hunter_profiles(15)
 
 
 def call_openrouter(
@@ -478,10 +582,11 @@ def run_fast_tier_a(
     locks_by_url = {u: threading.Lock() for u in set(urls)}
 
     t0 = time.perf_counter()
+    profiles = build_hunter_profiles(max_ver)
     hunter_results: list[dict[str, object]] = []
-    with concurrent.futures.ThreadPoolExecutor(max_workers=len(HUNTER_PROFILES)) as pool:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(profiles)) as pool:
         futs = []
-        for idx, (hname, hfocus) in enumerate(HUNTER_PROFILES):
+        for idx, (hname, hfocus) in enumerate(profiles):
             u = urls[idx % len(urls)]
             futs.append(
                 pool.submit(

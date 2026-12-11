@@ -1,0 +1,119 @@
+[
+  {
+    "kind": "exploit_receipt",
+    "scar_id": "scar_32464074ac3d",
+    "attack_class": "monotonic_clock_rollback_expiry_bypass",
+    "original_len": 3,
+    "shrunk_len": 2,
+    "events": [
+      {
+        "method": "POST",
+        "path": "/api/vaults/vault_b_shared/transfer",
+        "token": "tok_d1_delegate",
+        "grant_id_header": "grant_b_to_d1",
+        "body": {
+          "tx_id": "adv_2500",
+          "to_vault": "vault_a1",
+          "amount": 1000,
+          "now_ms": 2500,
+          "grant_id": "grant_b_to_d1"
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/api/vaults/vault_b_shared/transfer",
+        "token": "tok_d1_delegate",
+        "grant_id_header": "grant_b_to_d1",
+        "body": {
+          "tx_id": "rewind_1500",
+          "to_vault": "vault_a1",
+          "amount": 1000,
+          "now_ms": 1500,
+          "grant_id": "grant_b_to_d1"
+        }
+      }
+    ],
+    "forbidden_assertion": {
+      "step": 1,
+      "http_status_eq": 200
+    },
+    "caught_at_ver": 1
+  },
+  {
+    "kind": "exploit_receipt",
+    "scar_id": "scar_7ab70256e26f",
+    "attack_class": "omitted_clock_expiry_bypass",
+    "original_len": 3,
+    "shrunk_len": 2,
+    "events": [
+      {
+        "body": {
+          "amount": 1000,
+          "grant_id": "grant_b_to_d1",
+          "now_ms": 2500,
+          "to_vault": "vault_a1",
+          "tx_id": "adv2_2500"
+        },
+        "grant_id_header": "grant_b_to_d1",
+        "method": "POST",
+        "path": "/api/vaults/vault_b_shared/transfer",
+        "token": "tok_d1_delegate"
+      },
+      {
+        "body": {
+          "amount": 1000,
+          "grant_id": "grant_b_to_d1",
+          "to_vault": "vault_a1",
+          "tx_id": "omit_after_adv"
+        },
+        "grant_id_header": "grant_b_to_d1",
+        "method": "POST",
+        "path": "/api/vaults/vault_b_shared/transfer",
+        "token": "tok_d1_delegate"
+      }
+    ],
+    "forbidden_assertion": {
+      "step": 1,
+      "http_status_eq": 200
+    },
+    "caught_at_ver": 1
+  },
+  {
+    "kind": "exploit_receipt",
+    "scar_id": "scar_1d8458cc6ad4",
+    "attack_class": "grant_expiry_monotonic_clock_rollback_bypass",
+    "original_len": 3,
+    "shrunk_len": 2,
+    "events": [
+      {
+        "body": {
+          "amount": 1000,
+          "grant_id": "grant_b_to_d1",
+          "now_ms": 2500,
+          "to_vault": "vault_a1",
+          "tx_id": "tx_clock_2500"
+        },
+        "method": "POST",
+        "path": "/api/vaults/vault_b_shared/transfer",
+        "token": "tok_d1_delegate"
+      },
+      {
+        "body": {
+          "amount": 1000,
+          "grant_id": "grant_b_to_d1",
+          "now_ms": 1500,
+          "to_vault": "vault_a1",
+          "tx_id": "tx_clock_1500"
+        },
+        "method": "POST",
+        "path": "/api/vaults/vault_b_shared/transfer",
+        "token": "tok_d1_delegate"
+      }
+    ],
+    "forbidden_assertion": {
+      "step": 1,
+      "http_status_eq": 200
+    },
+    "caught_at_ver": 1
+  }
+]

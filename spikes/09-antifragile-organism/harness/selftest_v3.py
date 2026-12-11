@@ -312,7 +312,25 @@ def test_5_body_aware_anti_toxic_and_legal_canary_protection() -> None:
                 },
             )
             assert rs_f01["http_status"] == 400, f"Rust accepted exact F01 step: {rs_f01}"
-    print("[PASS] Test 5: Body-aware anti-toxic accepts E14 & deposit replay, rejects D1 legal canary (query+header) & exact F01 on both Python and Rust")
+
+            # 5E: Failed-403 setup step followed by legal D1 transfer (now_ms=1500 or omitted) MUST be REJECTED as toxic!
+            for label, body2 in [
+                ("rewind_1500", {"tx_id": "t5e_ok", "to_vault": "vault_a1", "amount": 1000, "now_ms": 1500, "grant_id": "grant_b_to_d1"}),
+                ("omitted_now", {"tx_id": "t5e_omit", "to_vault": "vault_a1", "amount": 1000, "grant_id": "grant_b_to_d1"}),
+            ]:
+                bad_clk = {
+                    "attack_class": f"TOXIC_FAILED_SETUP_{label}",
+                    "events": [
+                        {"method": "POST", "path": "/api/vaults/vault_b_shared/transfer", "token": "tok_d1_delegate", "body": {"tx_id": "t5e_403", "to_vault": "vault_a1", "amount": 1000, "now_ms": 2500, "grant_id": "grant_b_to_d1"}},
+                        {"method": "POST", "path": "/api/vaults/vault_b_shared/transfer", "token": "tok_d1_delegate", "body": body2},
+                    ],
+                    "forbidden_assertion": {"step": 1, "http_status_eq": 200},
+                }
+                py_bad, py_breason, _ = verify_and_shrink_receipt_detailed(url, bad_clk, max_ver=1)
+                assert py_bad is None and py_breason == "rejected_as_legal_single_step_genesis_op", (
+                    f"Toxic failed-403 setup clock Scar ({label}) was NOT rejected: scar={py_bad} reason={py_breason}"
+                )
+    print("[PASS] Test 5: Body-aware anti-toxic accepts E14 & deposit replay, rejects D1 legal canary (query+header), exact F01, and failed-403 setup clock Scars")
 
 
 def test_6_zero_future_spoilers_at_v1_and_max_ver_gating() -> None:
