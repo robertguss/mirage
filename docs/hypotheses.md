@@ -1,6 +1,6 @@
 # Mirage Hypothesis Register & Future Spike Lab
 
-> **Current Phase: Phase 0 (`8/8`) ✅ · Gate 0/1 ✅ · Spike 09 Pilot v3 (`H31`, `k = 1`) ✅ · Step 2 Ergonomics ✅ · GOAT Pillars 1–5 Aligned (`H35`–`H44`) ✅.** See [`docs/ROADMAP.md`](ROADMAP.md) for active Waves 1B–6. All Ring-0 hypotheses carry archived empirical verdicts below; `H9` (Human Lenses) is superseded by AX-first Direct Reality tools (`H37`–`H38`) in [`docs/goat-architecture.md`](goat-architecture.md).  
+> **Current Phase: Phase 0 (`8/8`) ✅ · Gate 0/1 ✅ · Spike 09 Pilot v3 (`H31`, `k = 1`) ✅ · Step 2 Ergonomics ✅ · GOAT Pillars 1–6 Aligned (`H35`–`H46`) ✅.** See [`docs/ROADMAP.md`](ROADMAP.md) for active Waves 1B–6. All Ring-0 hypotheses carry archived empirical verdicts below; `H9` (Human Lenses) is superseded by AX-first Direct Reality tools (`H37`–`H38`) in [`docs/goat-architecture.md`](goat-architecture.md).  
 > **Vocabulary:** Active and Phase-0.5+ hypotheses use Mirage's canonical Organism terminology (**`Organism`**, **`Cell`**, **`Pure Fn`**, **`Channel`**, **`Membrane`**, **`Scar`**) defined in [`docs/glossary.md`](glossary.md); archived Phase-0 verdicts retain verbatim historical filenames and CLI tokens (`.brick`, `./world`, `Box`, `Cable`) matching `spikes/01..08`.
 
 ---
@@ -151,7 +151,7 @@ To prevent self-deception and ensure publishable rigor across Phase 0 and Phase 
 
 ---
 
-## GOAT Discovery Hypotheses (`H35`–`H44`: AX-First, Direct Reality, Physics & Molting Scale)
+## GOAT Discovery Hypotheses (`H35`–`H46`: AX-First, Local Verifier-RL, Direct Reality, Physics & Molting Scale)
 
 ### H35 — Pretraining-Prior Wire Shootout Over Pure Operation Trees (`TypeScript` vs. `Typed Python` vs. `Flat Rust v2`) (Wave 1B — Planned)
 - **Question:** When source files are deleted in favor of pure canonical `IrExpr` operation-tree storage and syntax acts strictly as a disposable MCP transport packet, which pretraining-aligned wire projection—**`Strict Functional TypeScript`**, **`Strict Typed Python`**, or **`Flat Algebraic Rust v2`** (`guard`, `..base`, `hole!` + postfix `expr?`), or **polyglot per-model wire selection**—minimizes BPE decode tokens, wall-clock repair latency, and escaped logic bugs (`AUC_heldout`) across frontier and compact models on multi-mutation stateful edits?
@@ -182,3 +182,9 @@ To prevent self-deception and ensure publishable rigor across Phase 0 and Phase 
 
 ### H44 — Single-Graph Full-Stack Choreographies, DBSP Views & Legacy Strangler Cells (Wave 6 — Planned)
 - **Question:** Can AI agents build and evolve a complete end-to-end application (`@client` + `@server` + `@worker` **Choreography** with Lean-verified endpoint projection, `[pii]`-redacting incremental **DBSP** read views, and a `Landlock`/`seccomp` **Quarantined Legacy Cell**) inside one Mirage Organism with fewer cross-layer schema/auth bugs and lower token cost than multi-file TypeScript/Rust full-stack repositories?
+
+### H45 — Sovereign Local Mirage-RL Models (`3B–14B` GRPO Verifier-RL: Wire Skins vs. Direct Tree Opcodes vs. `2T` Cloud APIs) (Wave 1C — Planned)
+- **Question:** Because Mirage isolates per-action scope to `~300` tokens, bans third-party library trivia, and scores 16 parallel candidates in `< 100 ms` via a staged anti-gaming reward ladder (Layer-1 Membranes + Layer-2 Z3 + `rule_audit.rs` mutant killing + Layer-3 VOPR/Scars + `fuel_used`), can an Apache-2.0 **`3B–14B` open-weight model** trained on Colab `A100`/`H100` GPUs (`LoRA SFT` + `TRL/Unsloth GRPO`) and quantized to consumer-laptop `GGUF`/`MLX` (`2.5–8 GB` RAM, `$0` API spend) match or beat untrained `2T` cloud frontier models on verified Cell synthesis, counterfactual repair, and E-Class optimization—and does training directly on **grammar-constrained canonical tree opcodes (`0%` parse errors)** outperform natural-language wire skins?
+
+### H46 — Co-Evolutionary `Builder-4B` vs. `Breaker-4B` Local Adversarial Self-Play & On-Device Liquid Holes (Wave 1C / Wave 5 — Planned)
+- **Question:** Training a local **`Mirage-Breaker-4B/8B`** model via GRPO (rewarded strictly when its `probe-trace` / `ExploitReceipt` sequences trigger Matzinger algebraic danger signals against `Mirage-Builder-4B/8B` inside `< 1 ms` Shadow Clones), does offline adversarial self-play monotonically reduce held-out `Strix`/`Shannon` escape rates at `$0` API spend with zero cloud `cyber_policy` refusals—and can the same local `4B` model serve Spike 10 runtime `Liquid Holes` 100% on-device until paths crystallize into `50 ns` deterministic trees?

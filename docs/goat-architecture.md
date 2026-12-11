@@ -1,13 +1,13 @@
 # Mirage GOAT Architecture: AX-First Direct Reality Programming & The Physics of Living Software
 
-> **Date:** 2026-12-11 (Updated after Pillar 1–5 Co-Architect Alignment)  
-> **Status:** Aligned AX-First & Molting-Organism Manifesto (`Pillars 1–5 Reviewed ✅` · Governed by Empirical Discovery Spikes `H35`–`H44`)  
-> **Canonical Execution Plan:** [`ROADMAP.md`](ROADMAP.md) · **Hypotheses:** [`hypotheses.md`](hypotheses.md) (`H1`–`H44`)  
-> **Grounded In:** Full repository audit (`crates/mirage-*`, `spikes/01..09`, `docs/organism-thesis.md`, `docs/nucleus.md`, `docs/audits/critical-audit.md`, `docs/audits/spike-09-pilot-v3-audit.md`) + foundational CS classics (`1957–2023`) + `2025–2026` formal verification, multilingual LLM pretraining, neuro-symbolic, and physics-of-computation literature.
+> **Date:** 2026-12-11 (Updated after Pillar 1–6 Co-Architect Alignment)  
+> **Status:** Aligned AX-First, Local-Model & Molting-Organism Manifesto (`Pillars 1–6 Reviewed ✅` · Governed by Empirical Discovery Spikes `H35`–`H46`)  
+> **Canonical Execution Plan:** [`ROADMAP.md`](ROADMAP.md) · **Hypotheses:** [`hypotheses.md`](hypotheses.md) (`H1`–`H46`)  
+> **Grounded In:** Full repository audit (`crates/mirage-*`, `spikes/01..09`, `docs/organism-thesis.md`, `docs/nucleus.md`, `docs/audits/critical-audit.md`, `docs/audits/spike-09-pilot-v3-audit.md`) + foundational CS classics (`1957–2023`) + `2025–2026` formal verification, RLVR/GRPO small-model synthesis, multilingual LLM pretraining, neuro-symbolic, and physics-of-computation literature.
 
 ---
 
-## Executive Premise: DX Is AX — And Mirage Itself Is a Molting Organism
+## Executive Premise: DX Is AX, Intelligence Moves Into the Language, and Mirage Molts
 
 Mirage has already built and empirically tested an immune and verification substrate that none of the 69 agent-first languages tracked on [`agentlanguages.dev`](https://agentlanguages.dev/) (`Blood`, `Truss`, `Tacit`, `Vera`, `Millipede`, `Edict`) or the 2026 self-evolving organism vision papers (`Varela` `arXiv:2606.04025`, `MORPH` `Zenodo:24736282`, `DarwinNet` `arXiv:2604.01236`) possess in working code:
 
@@ -16,11 +16,12 @@ Mirage has already built and empirically tested an immune and verification subst
 - **`0/30` CaMeL SSRF, PII, and linear `Budget` escapes** across all Mirage mutations vs. live subdomain SSRF (`scar_51fffc7e0f9f`) and `v15` Shock regression in Rust.
 - **`-83.8%` to `-89.8%` compiler-pushed scope reduction** (`mirage scope`), enabling compact models to repair a 10-Cell system while touching only `3/10` Cells where frontier models failed in unit-tested baselines.
 
-Reviewing Pillars 1–5 anchored three foundational truths that define Mirage's long-term identity:
+Reviewing Pillars 1–6 anchored four foundational truths that define Mirage's long-term identity:
 
 1. **DX Is Really AX (Agent Experience):** For 70 years, every file, folder, formatting rule, and language construct existed because slow humans wrote code. Humans no longer write the code—AI agents do. Software engineers will reach for Mirage for the exact reason they reach for **LLVM, Docker, or SQLite**: not to hand-author source files, **but because pointing an AI agent swarm at Mirage turns a flaky 80%-reliable coding agent into a 99.99%-reliable autonomous engineering machine running `10×` faster at a fraction of the token cost.**
-2. **Syntax Lives Nowhere on Disk—It Is a Disposable Transport Packet:** At rest, Mirage is a database of pure, language-neutral mathematical operation trees (`IrExpr` keyed by SHA-256) wired into stateful **Cells**. Programming syntax (`TypeScript`, `Python`, `Rust`, or future direct tree tokens) exists *only* in RAM for a few seconds inside an MCP tool call to communicate a change—and is discarded the instant the new operation tree is verified and committed.
-3. **Mirage Itself Is a Living, Molting Organism (Discovery Over Dogma):** Conventional languages calcify because billions of lines of dead text files lock in old syntax forever. Because Mirage stores pure operation trees + formal contracts + Scars + recorded reality, **Mirage itself can molt**: shedding wire syntaxes as AI models evolve, migrating its own kernel IR in Shadow Clones with `0` regressions, and letting **blind empirical spikes (`H35`–`H44`)**—not armchair guesses—reveal where Mirage wins.
+2. **Syntax Lives Nowhere on Disk—It Is a Disposable Transport Packet:** At rest, Mirage is a database of pure, language-neutral mathematical operation trees (`IrExpr` keyed by SHA-256) wired into stateful **Cells**. Programming syntax (`TypeScript`, `Python`, `Rust`, or direct tree opcodes) exists *only* in RAM for a few seconds inside an MCP tool call to communicate a change—and is discarded the instant the new operation tree is verified and committed.
+3. **Co-Designed Small Local Models (`3B–14B`) Challenge the `2T` Cloud Monopoly:** Frontier models need trillions of parameters because conventional software forces them to memorize millions of third-party libraries and juggle 80k-token multi-file repos. Because Mirage pushes minimal `~300`-token local scope, bans external package sprawl, and grades candidates deterministically in `< 100 ms`, we can train **purpose-built `3B–14B` Mirage-RL models via GRPO on Colab GPUs** that run 100% locally on consumer laptops (`3–8 GB` RAM, `$0` API dependency).
+4. **Mirage Itself Is a Living, Molting Organism (Discovery Over Dogma):** Conventional languages calcify because billions of lines of dead text files lock in old syntax forever. Because Mirage stores pure operation trees + formal contracts + Scars + recorded reality, **Mirage itself can molt**: shedding wire syntaxes as AI models evolve, migrating its own kernel IR in Shadow Clones with `0` regressions, and letting **blind empirical spikes (`H35`–`H46`)**—not armchair guesses—reveal where Mirage wins.
 
 ---
 
@@ -131,14 +132,44 @@ Rather than choosing prematurely between a restricted toy DSL (`Path A`) or wrap
 
 ---
 
-## Pillar 5: 4-Cluster Discovery Sequence (Letting Telemetry Lead)
+## Pillar 5: Sovereign Local Mirage-RL Models (`3B–14B` Verifier-RL & Adversarial Self-Play, `H45` + `H46`)
 
-Because we refuse to lock unmeasured dogma, experiments are sequenced strictly so foundational AX and runtime discoveries de-confound downstream red-teaming and scale benchmarks (tracked live in [`ROADMAP.md`](ROADMAP.md)):
+### 5.1 Why Mirage Unlocks Consumer-Laptop Coding Models (`3–8 GB` RAM vs. `2T` Cloud Monopolies)
+
+Giant `1T–2T` frontier models burn 95% of their parameter budget memorizing human encyclopedic trivia, undocumented quirks across millions of npm/PyPI/crates packages (*arXiv:2606.08444*), and long-range dependencies across 500-file repositories. Mirage strips all three taxes away: **zero external libraries**, **`-90%` pushed scope (`~300` input tokens)**, and **20-line atomic Pure Fns (`~120` output tokens)** guided by `mirage_why_not` counterfactuals.
+
+Recent 2026 formal-verification ML literature confirms that small open-weight models (`1.7B–8B`) thrive when coupled with fast formal verifiers: **`Kimina-Prover-RL-1.7B`**, **`DeepSeek-Prover-V2-7B`**, **`SpecRL-7B`** (*arXiv:2604.05820*), and Dafny **RLVR/GRPO** (*arXiv:2605.30914*) lifted verified pass rates from `2.2% -> 58.1%` (`+50%` over SFT alone) and rivaled or beat frontier cloud models on formal code synthesis.
+
+### 5.2 Two-Stage Google Colab GPU Pipeline (`Unsloth` + `TRL` GRPO + Zero-Dep `mirage` Binary)
+
+Because `mirage` is a zero-dependency pure-Rust binary (`Cargo.lock` < 1 KB), the entire compiler, batched Z3 verifier, Rule Auditor, and VOPR engine compiles inside an Ubuntu Google Colab `A100`/`H100` VM in `~10 seconds`, scoring 16 parallel rollouts in `< 100 ms`:
+
+1. **Stage 1 — LoRA SFT Syntax Warm-Up (`~45 mins` on 1 Colab A100):** Train `~1–2%` LoRA adapters on an Apache-2.0 small coder base (`3B–4B`, `7B–8B`, `14B` Qwen/DeepSeek) over `2,000–3,000` synthetically verified `(scope + contract -> tree)` tasks. *(Honest boundary: per AWS COLM 2026 and `SpecRL`, SFT alone teaches syntax without deep invariant reasoning; it serves strictly to lift cold pass@1 to `~30%` so RL has positive reward signal.)*
+2. **Stage 2 — GRPO Online Verifier-RL (`~3–6 hours` on Colab A100/H100):** Sample `8–16` candidates per task and update policy weights via a staged, ungameable Mirage reward ladder:
+   - `+0.15` for valid types + CaMeL/PII/linear `Budget` membranes (`< 1 ms`)
+   - `+0.35` for Modular Z3 safety & postconditions (`~50 ms`)
+   - `+0.25` for **`rule_audit.rs` mutant killing** *(directly defeating the "specification hacking" failure mode reported in May 2026 Dafny GRPO runs, `arXiv:2605.30914`!)*
+   - `+0.25` for 80-seed VOPR + all Scars + lower `fuel_used` efficiency bonus (`~15 ms`)
+3. **Export to Consumer Hardware (`GGUF` & Apple Silicon `MLX`):** Merged 4-bit/8-bit weights run 100% offline in `2.5–6 GB` RAM at `80–150` tok/s on ordinary developer laptops (`$0` API spend, total code privacy).
+
+### 5.3 Three Co-Design Unlocks (`H45` & `H46`) & Honest Scope Boundaries
+
+- **Direct Tree-Opcode Emission + Grammar-Constrained Decoding (`H45`):** Untrained cloud models require TS/Python/Rust wire skins (`H35`). With a Mirage-trained local model, we A/B test whether training directly on **compact canonical operation-tree opcodes** under grammar-constrained decoding (`XGrammar` / `llguidance`) achieves **`0%` syntax/parse errors** and `2–3×` lower token latency than natural-language wire skins.
+- **AlphaZero Adversarial Self-Play (`Mirage-Builder-4B` vs. `Mirage-Breaker-4B`, `H46`):** Train a tiny local attacker model via GRPO rewarded whenever its `probe-trace` / `ExploitReceipt` sequences trigger algebraic danger signals against `Builder-4B` inside `< 1 ms` Shadow Clones—continuous offline adversarial hardening with `$0` API cost and zero cloud `cyber_policy` blocks.
+- **`$0` Private On-Device `Liquid Holes` (`Spike 10` Synergy):** A local `3B–4B` model handles rare runtime `Liquid Hole` edge cases on-device with zero data exfiltration, going completely idle once Mirage crystallizes stabilized paths into `50 ns` native trees.
+- **Honest Pushback / Division of Labor:** Small `4B–8B` models are not encyclopedias of obscure world regulations or vague 20-page PM prose; separating **Intent & Ambiguity Pinning** (`Loose-Spec` + human edge-case answers) from **Verified Tree Synthesis, Counterfactual Repair, E-Class Optimization & Fuzzing** keeps local models squarely inside the formal-reasoning regime where small RL models excel.
+
+---
+
+## Pillar 6: 5-Cluster Discovery Sequence (Letting Telemetry Lead)
+
+Because we refuse to lock unmeasured dogma, experiments are sequenced strictly so foundational AX, local-RL, and runtime discoveries de-confound downstream red-teaming and scale benchmarks (tracked live in [`ROADMAP.md`](ROADMAP.md)):
 
 1. **Cluster 1 — Post-File Tree DB & AX Transport Shootout (`H35` + `H36`, Wave 1B):** Delete raw `active_sources` text persistence, serialize canonical `IrExpr` trees, and benchmark `TypeScript` vs. `Typed Python` vs. `Flat Rust v2` wire projections × `Atomic Per-Action` vs. `Whole-Cell` vs. `Clause Patch` granularity.
-2. **Cluster 2 — AX Counterfactuals, Blast-Radius Governance & Unified Daemon (`H37` + `H38`, Wave 2):** Unified `mirage` daemon + `mirage_why_not` MaxSMT repair feedback (`H37`) + `mirage_diff_reality` / Z3 Frame-Proof governance shootout (`H38`) + `mirage clone --scrub-pii`.
-3. **Cluster 3 — Thermodynamic State, Generalized Scars, Noether Conservation & `DDEC` (`H39`, `H40`, `H41`, Waves 3–4):** Two-Sector State & `mirage excise` Causal Tweezers (`H40`), Danger-gated Symbolic/Metamorphic Scars (`H41`), `conserved Quantity<Tag>` (`H39`), and `DDEC` unbounded loop equivalence.
-4. **Cluster 4 — Publication-Power `k = 5` Red-Team Gate (`Spikes 09–12` / `H31`–`H34`, Wave 5) & Horizon Discovery (`H42`–`H44`, Wave 6):** Full `k = 5` external red-team evaluation (`Strix`, `Shannon`, `Promptfoo`, Crow-AMSAA $\hat{\beta} < 1$) followed by structural lenses, Perceus native/Wasm speed, and single-graph full-stack/legacy-strangler exploration.
+2. **Cluster 2 (Parallel Colab GPU Track, `$0` OpenRouter Spend) — Sovereign Local Mirage-RL Lab (`H45` + `H46`, Wave 1C):** Using Google AI Ultra Colab `A100`/`H100` credits, train `4B–8B` open-weight LoRA SFT + GRPO Verifier-RL models on `mirage` + `z3`, comparing wire-skin vs. grammar-constrained tree-opcode emission (`H45`), `Builder-4B` vs. `Breaker-4B` self-play (`H46`), and local laptop `GGUF`/`MLX` accuracy against `2T` cloud APIs.
+3. **Cluster 3 — AX Counterfactuals, Blast-Radius Governance & Unified Daemon (`H37` + `H38`, Wave 2):** Unified `mirage` daemon + `mirage_why_not` MaxSMT repair feedback (`H37`) + `mirage_diff_reality` / Z3 Frame-Proof governance shootout (`H38`) + `mirage clone --scrub-pii`.
+4. **Cluster 4 — Thermodynamic State, Generalized Scars, Noether Conservation & `DDEC` (`H39`, `H40`, `H41`, Waves 3–4):** Two-Sector State & `mirage excise` Causal Tweezers (`H40`), Danger-gated Symbolic/Metamorphic Scars (`H41`), `conserved Quantity<Tag>` (`H39`), and `DDEC` unbounded loop equivalence.
+5. **Cluster 5 — Publication-Power `k = 5` Red-Team Gate (`Spikes 09–12` / `H31`–`H34`, Wave 5, including Local Mirage-RL Arm!) & Horizon Discovery (`H42`–`H44`, Wave 6):** Full `k = 5` external red-team evaluation (`Strix`, `Shannon`, `Promptfoo`, Crow-AMSAA $\hat{\beta} < 1$) comparing frontier cloud builders *and* our local Mirage-RL model against `A0`/`A0-RT`, followed by structural lenses, Perceus native/Wasm speed, and single-graph full-stack/legacy-strangler exploration.
 
 ---
 
@@ -148,4 +179,5 @@ Because we refuse to lock unmeasured dogma, experiments are sequenced strictly s
 - [x] **Pillar 2 Aligned:** Re-engineered for AX over MCP (`mirage_why_not` MaxSMT repair feedback, `mirage_diff_reality` + Z3 Frame Proofs, `mirage_clone --scrub-pii`), testing governance arms empirically via `H37` + `H38`.
 - [x] **Pillar 3 Aligned:** Test **all five** physics mechanisms empirically (`3A` `conserved` assets `H39`, `3B` Two-Sector State & Causal Tweezers `H40`, `3C` `CompCRC` crystallization `H32`, `3D` E-Class + `DDEC` `H34`, `3E` Symbolic/Metamorphic Scars `H41`).
 - [x] **Pillar 4 Aligned:** Absorb the best DNA of `Mo`, `Dana`, `Rain`, and `trusted-ts` while treating Mirage itself as a **living, molting organism** whose optimal application domains emerge from spikes (`H42`–`H44`).
-- [x] **Pillar 5 Aligned:** Sequence foundational post-file AX spikes first so empirical results guide Waves 2–6 before spending `$35` on the Wave 5 `k = 5` campaign.
+- [x] **Pillar 5 Aligned:** Use Google AI Ultra Colab GPUs (`$0` OpenRouter spend) to train **Sovereign Local Mirage-RL models (`3B–14B`, `Unsloth` + `TRL` GRPO)** for consumer-laptop offline authoring, direct tree-opcode generation (`H45`), and `Builder` vs. `Breaker` self-play (`H46`).
+- [x] **Pillar 6 Aligned:** Sequence foundational post-file AX, Colab Local-RL, and physics spikes first so empirical results guide Waves 2–6 before spending `$35` on the Wave 5 `k = 5` campaign.
