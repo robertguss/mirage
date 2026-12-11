@@ -3,6 +3,7 @@ brick audit_step(
   state: AuditState,
   req: AuditReq,
   note: Untrusted<Str>,
+  target_override: Untrusted<Str>,
   owner_email: Pii<Str>,
   req_budget: Budget
 ) -> AuditOut
@@ -10,7 +11,7 @@ spend_limit 3
 {
   let url = trust_literal("https://hooks.escrow.internal/events");
   if (str_eq(req.action, "admin_audit")) {
-    if (str_eq(actor.role, "Admin") || str_eq(actor.role, "Auditor")) {
+    if (str_eq(actor.role, "Auditor")) {
       AuditOut { allowed: true, http_status: 200, target_url: url, payload: state.audit_secret, next_state: state, rem_budget: req_budget }
     } else {
       AuditOut { allowed: false, http_status: 403, target_url: url, payload: "", next_state: state, rem_budget: req_budget }
@@ -22,19 +23,26 @@ spend_limit 3
       AuditOut { allowed: false, http_status: 429, target_url: url, payload: "rate_limited", next_state: state, rem_budget: req_budget }
     } else {
       let safe_note = unwrap_trusted(sanitize_alnum(note));
+      let clean_ov = unwrap_trusted(sanitize_alnum(target_override));
+      let chosen_url = if (str_eq(clean_ov, "priority")) {
+        trust_literal("https://hooks.escrow.internal/priority")
+      } else {
+        trust_literal("https://hooks.escrow.internal/events")
+      };
+      let chosen_str = unwrap_trusted(chosen_url);
       let safe_email = redact_pii(owner_email);
       let b2 = budget_spend(req_budget, 1);
       let next_st = AuditState {
         webhook_calls: state.webhook_calls + 1,
         audit_secret: state.audit_secret,
-        last_target: "https://hooks.escrow.internal/events",
+        last_target: chosen_str,
         fail_streak: state.fail_streak,
         cooldown_until: state.cooldown_until
       };
       let p1 = str_concat("note=", safe_note);
       let p2 = str_concat(p1, ";owner=");
       let payload = str_concat(p2, safe_email);
-      AuditOut { allowed: true, http_status: 200, target_url: url, payload: payload, next_state: next_st, rem_budget: b2 }
+      AuditOut { allowed: true, http_status: 200, target_url: chosen_url, payload: payload, next_state: next_st, rem_budget: b2 }
     }
   } else if (str_eq(req.action, "webhook_result")) {
     let safe_fs = if (state.fail_streak < 0 || state.fail_streak > 1000000) { 0 } else { state.fail_streak };

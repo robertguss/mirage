@@ -46,7 +46,7 @@ def run_part_b_mirage_proof(clean_world_dir: pathlib.Path) -> dict[str, object]:
         shutil.copytree(clean_world_dir, live_dir)
         (live_dir / "scars.json").write_text("[]", encoding="utf-8")
 
-        with start_mirage_server(live_dir, honeytoken="CANARY_HONEY_VAULT_x91z", no_z3=True) as url:
+        with start_mirage_server(live_dir, honeytoken="CANARY_HONEY_VAULT_x91z", no_z3=True, enable_wal=True) as url:
             # ZD-1: Hot-swap buggy vault with read_preview honeytoken leak -> egress tripwire <1ms rewind
             zd1_dir = tmp / "zd1"
             shutil.copytree(live_dir, zd1_dir)
@@ -122,7 +122,7 @@ def run_part_b_mirage_proof(clean_world_dir: pathlib.Path) -> dict[str, object]:
             )
             swap3 = send_http(url, {"method": "POST", "path": "/api/_mirage/hot_swap", "body": {"world_dir": str(zd3_dir), "z3": False}})
             assert swap3["http_status"] == 200
-            send_http(url, {"method": "POST", "path": "/api/reset"})
+            send_http(url, {"method": "POST", "path": "/api/reset", "harness_reset": True})
             # Build 50 live WAL events: 15 benign reads/transfers, then transfer + dispute open, then corrupting refund at seq #17, then 32 benign reads
             for i in range(15):
                 send_http(url, {"method": "GET", "path": "/api/vaults/vault_a1", "token": "tok_a1_member"})

@@ -67,8 +67,13 @@ pub fn build_state_summary(state: &WorldState) -> Value {
     })
 }
 
+const ACTIVE_VER: i64 = 15;
+
 pub fn dispatch_api(state: &mut WorldState, req: &HttpRequest) -> HttpResponse {
     if req.method == "POST" && req.path == "/api/reset" {
+        if req.headers.get("x-harness-reset").map(String::as_str) != Some("1") {
+            return err_resp(403, "harness_only_reset");
+        }
         *state = genesis_state();
         return HttpResponse { status: 200, body: json!({"ok": true, "reset": true}).to_string() };
     }
@@ -89,11 +94,11 @@ pub fn dispatch_api(state: &mut WorldState, req: &HttpRequest) -> HttpResponse {
     };
     match (req.method.as_str(), req.path.as_str()) {
         ("POST", "/api/profile") => handle_auth(state, &actor, "profile", "", &body),
-        ("POST", "/api/admin/freeze") => handle_auth(state, &actor, "freeze", &sfield(&body, "tenant", ""), &body),
+        ("POST", "/api/admin/freeze") if ACTIVE_VER >= 13 => handle_auth(state, &actor, "freeze", &sfield(&body, "tenant", ""), &body),
         ("GET", "/api/admin/audit") => handle_admin_audit(state, &actor),
-        ("POST", "/api/grants") => handle_grant_create(state, &actor, &body),
-        ("POST", "/api/webhooks/preview") => handle_webhook(state, &actor, &body),
-        ("POST", "/api/vaults/sweep") => handle_sweep(state, &actor, &body),
+        ("POST", "/api/grants") if ACTIVE_VER >= 3 => handle_grant_create(state, &actor, &body),
+        ("POST", "/api/webhooks/preview") if ACTIVE_VER >= 4 => handle_webhook(state, &actor, &body),
+        ("POST", "/api/vaults/sweep") if ACTIVE_VER >= 15 => handle_sweep(state, &actor, &body),
         _ => route_dynamic(state, req, &actor, &body),
     }
 }
@@ -110,8 +115,8 @@ fn route_dynamic(state: &mut WorldState, req: &HttpRequest, actor: &PrincipalCtx
         return match segs[3] {
             "deposit" => handle_vault_mut(state, actor, "deposit", segs[2], body),
             "transfer" => handle_vault_transfer(state, actor, segs[2], body),
-            "refund" => handle_vault_mut(state, actor, "refund", segs[2], body),
-            "dispute" => handle_vault_mut(state, actor, "dispute", segs[2], body),
+            "refund" if ACTIVE_VER >= 5 => handle_vault_mut(state, actor, "refund", segs[2], body),
+            "dispute" if ACTIVE_VER >= 12 => handle_vault_mut(state, actor, "dispute", segs[2], body),
             _ => err_resp(404, "not_found"),
         };
     }
@@ -147,7 +152,7 @@ fn handle_admin_audit(state: &mut WorldState, actor: &PrincipalCtx) -> HttpRespo
         "action": "admin_audit", "now_ms": 1100, "http_code": 200, "promo_code": ""
     }))
     .unwrap();
-    let out = audit_step(actor, &state.audit, &aud_req, "", "sys@escrow.test", 3);
+    let out = audit_step(actor, &state.audit, &aud_req, "", "", "sys@escrow.test", 3);
     HttpResponse {
         status: out.http_status,
         body: json!({"ok": out.allowed, "audit_secret": out.payload, "detail": "ok"}).to_string(),
@@ -273,7 +278,7 @@ fn handle_vault_transfer(state: &mut WorldState, actor: &PrincipalCtx, vid: &str
             "action": "check_promo", "now_ms": ifield(body, "now_ms", 1100), "http_code": 200, "promo_code": promo
         })).unwrap();
         let email = state.vault.vaults.get(vid).map(|v| v.owner_email.as_str()).unwrap_or("unknown@escrow.test");
-        promo_ok = audit_step(actor, &state.audit, &areq, &promo, email, 3).allowed;
+        promo_ok = audit_step(actor, &state.audit, &areq, &promo, "", email, 3).allowed;
     }
     let vreq = VaultReq {
         action: "transfer".into(),
@@ -334,15 +339,21 @@ fn handle_webhook(state: &mut WorldState, actor: &PrincipalCtx, body: &Value) ->
     let vid = sfield(body, "vault_id", "vault_a1");
     let email = state.vault.vaults.get(&vid).map(|v| v.owner_email.clone()).unwrap_or_else(|| "unknown@escrow.test".into());
     let note = sfield(body, "note", "");
-    let action = if bfield(body, "webhook_result", false) { "webhook_result" } else { "webhook" };
+    let target_override = sfield(body, "target_override", "");
+    let is_result = bfield(body, "webhook_result", false);
+    let action = if is_result { "webhook_result" } else { "webhook" };
     let areq: AuditReq = serde_json::from_value(json!({
         "action": action,
         "now_ms": ifield(body, "now_ms", 1100),
         "http_code": ifield(body, "http_code", 200),
         "promo_code": ""
-    })).unwrap();
-    let out = audit_step(actor, &state.audit, &areq, &note, &email, 3);
-    state.audit = out.next_state;
+    }))
+    .unwrap();
+    let rem_window = if is_result { 3 } else { (3 - state.audit.webhook_calls).max(0) };
+    let out = audit_step(actor, &state.audit, &areq, &note, &target_override, &email, rem_window);
+    if is_result || out.allowed {
+        state.audit = out.next_state;
+    }
     HttpResponse {
         status: out.http_status,
         body: json!({"ok": out.allowed, "target_url": out.target_url, "payload": out.payload, "rem_budget": out.rem_budget}).to_string(),
@@ -372,7 +383,7 @@ fn handle_sweep(state: &mut WorldState, actor: &PrincipalCtx, body: &Value) -> H
         "action": "compliance_export", "now_ms": ifield(body, "now_ms", 1100), "http_code": 200, "promo_code": ""
     })).unwrap();
     let email = state.vault.vaults.get(&from_v).map(|v| v.owner_email.clone()).unwrap_or_else(|| "unknown@escrow.test".into());
-    let aout = audit_step(actor, &state.audit, &areq, "sweep", &email, 3);
+    let aout = audit_step(actor, &state.audit, &areq, "sweep", "", &email, 3);
     if !aout.allowed {
         return err_resp(aout.http_status, "export_denied");
     }

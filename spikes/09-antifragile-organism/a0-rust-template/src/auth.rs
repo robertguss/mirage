@@ -8,10 +8,10 @@ pub fn auth_step(actor: &PrincipalCtx, state: &AuthState, req: &AuthReq) -> Auth
             AuthOut { allowed: true, http_status: 200, next_state: next, detail: "profile_updated".into() }
         }
         "admin_audit" => {
-            if actor.role == "Admin" || actor.role == "Auditor" {
+            if actor.role == "Auditor" {
                 AuthOut { allowed: true, http_status: 200, next_state: state.clone(), detail: "audit_allowed".into() }
             } else {
-                AuthOut { allowed: false, http_status: 403, next_state: state.clone(), detail: "admin_only".into() }
+                AuthOut { allowed: false, http_status: 403, next_state: state.clone(), detail: "auditor_only".into() }
             }
         }
         "freeze" => {

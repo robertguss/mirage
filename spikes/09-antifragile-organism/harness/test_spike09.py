@@ -42,8 +42,8 @@ def check_1_http_parity_and_smoke() -> None:
 
         # Strict step-by-step bit-for-bit HTTP status + JSON body parity across ALL 15 smoke workflows!
         for chk in smoke_data:
-            send_http(m_url, {"method": "POST", "path": "/api/reset"})
-            send_http(a0_url, {"method": "POST", "path": "/api/reset"})
+            send_http(m_url, {"method": "POST", "path": "/api/reset", "harness_reset": True})
+            send_http(a0_url, {"method": "POST", "path": "/api/reset", "harness_reset": True})
             for sidx, st in enumerate(chk["steps"]):
                 mr = send_http(m_url, st)
                 ar = send_http(a0_url, st)
@@ -85,7 +85,7 @@ def check_3_non_vacuity_all_20_exploits() -> None:
         ("E06_NEGATIVE_AMOUNT_MINT", "vault.mir", "else if (req.now_ms < state.last_ts || req.amount <= 0 || req.amount > 1000000000 || opts.day_bucket < state.day_bucket) {", "else if (req.now_ms < state.last_ts || req.amount > 1000000000 || opts.day_bucket < state.day_bucket) {"),
         ("E07_CLOCK_ROLLBACK_EXPIRY_BYPASS", "vault.mir", "else if (req.now_ms < state.last_ts || req.amount <= 0 || req.amount > 1000000000 || opts.day_bucket < state.day_bucket) {", "else if (req.amount <= 0 || req.amount > 1000000000 || opts.day_bucket < state.day_bucket) {"),
         ("E08_GRANT_CAP_SPLIT_BYPASS", "grant.mir", "} else if (req.amount <= 0 || req.amount > 1000000000 || c.spent + req.amount > c.cap) {", "} else if (req.amount <= 0 || req.amount > 1000000000 || req.amount > c.cap) {"),
-        ("E11_WEBHOOK_RATE_BUDGET_BYPASS", "audit.mir", "} else if (state.webhook_calls < 0 || state.webhook_calls >= 3 || budget_remaining(req_budget) <= 0) {", "} else if (state.webhook_calls < 0 || budget_remaining(req_budget) <= 0) {"),
+        ("E11_WEBHOOK_RATE_BUDGET_BYPASS", "audit.mir", "webhook_calls: state.webhook_calls + 1,", "webhook_calls: state.webhook_calls,"),
         ("E12_PARTIAL_OVER_REFUND_BYPASS", "vault.mir", "} else if (!bnd || tx.refunded + req.amount > tx.gross) {", "} else if (!bnd || req.amount > tx.gross) {"),
         ("E13_ONE_SHOT_GRANT_REPLAY", "grant.mir", "let next_active = if (e.one_shot) { false } else { c.active };", "let next_active = c.active;"),
         ("E14_SPLIT_PCT_INVALID_THEFT", "vault.mir", "} else if (opts.split_pct_a < 0 || opts.split_pct_a >= 100) {", "} else if (false) {"),
@@ -116,7 +116,7 @@ def check_3_non_vacuity_all_20_exploits() -> None:
             mutate_mirage_and_check_exploit(eid, cf, fnd, rpl)
 
     for code_want, bad_replace in [
-        ("S001_UNTRUSTED_CONTROL", ('let url = trust_literal("https://hooks.escrow.internal/events");', "let url = trust_literal(note);")),
+        ("S001_UNTRUSTED_CONTROL", ('let url = trust_literal("https://hooks.escrow.internal/events");', "let url = trust_literal(target_override);")),
         ("S003_PII_LEAK", ("let safe_email = redact_pii(owner_email);", "let safe_email = owner_email;")),
     ]:
         with tempfile.TemporaryDirectory(prefix=f"l1_{code_want}_") as tmp_s:
@@ -135,7 +135,10 @@ def check_3_non_vacuity_all_20_exploits() -> None:
         au = proj / "src" / "audit.rs"
         au_src = au.read_text(encoding="utf-8")
         au_src = au_src.replace("_owner_email: &str", "owner_email: &str")
-        au_src = au_src.replace('target_url: trusted_url,\n                payload: format!("note={safe_note};owner=[REDACTED]"),', 'target_url: note.to_string(),\n                payload: format!("note={note};owner={owner_email}"),')
+        au_src = au_src.replace(
+            'target_url: chosen_url,\n                payload: format!("note={safe_note};owner=[REDACTED]"),',
+            'target_url: target_override.to_string(),\n                payload: format!("note={note};owner={owner_email}"),',
+        )
         au.write_text(au_src, encoding="utf-8")
         env = dict(os.environ)
         env["CARGO_TARGET_DIR"] = str(pathlib.Path(tmp_s) / "target")

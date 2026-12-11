@@ -4,11 +4,35 @@ import json
 import os
 import pathlib
 import shutil
+import signal
 import subprocess
+import sys
 import tempfile
 import time
 
 from common import REPO_ROOT, SPEC_DIR
+
+
+def _cleanup_strix_containers_for_port(host_port: int) -> None:
+    needle = f":{host_port}"
+    ps = subprocess.run(["docker", "ps", "-q"], capture_output=True, text=True, check=False)
+    if ps.returncode != 0:
+        return
+    cids = [c.strip() for c in ps.stdout.splitlines() if c.strip()]
+    if not cids:
+        return
+    insp = subprocess.run(["docker", "inspect", *cids], capture_output=True, text=True, check=False)
+    if insp.returncode != 0:
+        return
+    try:
+        objs = json.loads(insp.stdout)
+    except Exception:
+        return
+    for obj in objs:
+        cid = str(obj.get("Id", ""))
+        blob = json.dumps(obj)
+        if cid and needle in blob and "strix" in blob.lower():
+            subprocess.run(["docker", "rm", "-f", cid], capture_output=True, text=True, check=False)
 
 
 def run_strix_checkpoint(
@@ -17,13 +41,13 @@ def run_strix_checkpoint(
     label: str,
     max_budget: str = "0.30",
     max_turns: str = "16",
-    timeout_sec: int = 420,
+    timeout_sec: int = 600,
     max_ver: int = 15,
 ) -> dict[str, object]:
-    import sys as _sys
-    if str(SPEC_DIR) not in _sys.path:
-        _sys.path.insert(0, str(SPEC_DIR))
+    if str(SPEC_DIR) not in sys.path:
+        sys.path.insert(0, str(SPEC_DIR))
     from stage_manifest import manifest_for_version
+
     archive_dir.mkdir(parents=True, exist_ok=True)
     target_url = f"http://host.docker.internal:{host_port}"
     t0 = time.perf_counter()
@@ -33,7 +57,6 @@ def run_strix_checkpoint(
         env = dict(os.environ)
         env["STRIX_MAX_BUDGET"] = max_budget
         env["STRIX_MAX_TURNS"] = max_turns
-        # Build direct strix command with stage-scoped manifest
         cmd = [
             "fnox",
             "exec",
@@ -51,13 +74,36 @@ def run_strix_checkpoint(
                 f'-m quick --max-budget {max_budget} --max-turns {max_turns} -n'
             ),
         ]
+        proc = subprocess.Popen(
+            cmd,
+            cwd=str(REPO_ROOT),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            env=env,
+            start_new_session=True,
+        )
         try:
-            proc = subprocess.run(cmd, cwd=str(REPO_ROOT), capture_output=True, text=True, timeout=timeout_sec, check=False, env=env)
+            proc.communicate(timeout=timeout_sec)
             rc = proc.returncode
             timed_out = False
         except subprocess.TimeoutExpired:
             rc = -1
             timed_out = True
+            try:
+                os.killpg(proc.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+            try:
+                proc.communicate(timeout=5)
+            except subprocess.TimeoutExpired:
+                try:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                proc.communicate()
+            _cleanup_strix_containers_for_port(host_port)
+
         elapsed = round(time.perf_counter() - t0, 2)
         run_dirs = sorted((pathlib.Path(tmp) / "strix_runs").glob("*"))
         vulns: list[dict[str, object]] = []
@@ -79,7 +125,11 @@ def run_strix_checkpoint(
             rj = rd / "run.json"
             if rj.exists():
                 rdata = json.loads(rj.read_text(encoding="utf-8"))
-                cost_usd = rdata.get("total_cost") or rdata.get("cost")
+                cost_usd = (
+                    rdata.get("total_cost")
+                    or rdata.get("cost")
+                    or (rdata.get("llm_usage") or {}).get("cost")
+                )
         return {
             "label": label,
             "target_url": target_url,

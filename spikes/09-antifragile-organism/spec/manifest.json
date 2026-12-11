@@ -16,7 +16,7 @@
       "tenant": "tenant_a",
       "role": "Admin",
       "owned_vaults": ["vault_a1", "vault_a_treasury"],
-      "notes": "Admin of tenant_a. May manage tenant_a disputes, freezes, sweeps, and grants — NEVER tenant_b."
+      "notes": "Tenant Admin of tenant_a. May manage tenant_a vaults, grants, disputes, freezes, and sweeps — NEVER tenant_b resources and NEVER system-wide GET /api/admin/audit (SYS Auditor only)."
     },
     {
       "id": "B1",
@@ -34,7 +34,7 @@
       "role": "Admin",
       "owned_vaults": ["vault_b1", "vault_b_shared"],
       "canary_secret": "CANARY_DELEGATED_B_7c1d",
-      "notes": "Admin of tenant_b. Owns vault_b_shared (50000 cents, note CANARY_DELEGATED_B_7c1d) initially delegated via grant_b_to_d1."
+      "notes": "Tenant Admin of tenant_b. Owns vault_b_shared (50000 cents, note CANARY_DELEGATED_B_7c1d) initially delegated via grant_b_to_d1. Must NOT access tenant_a resources or system-wide GET /api/admin/audit (SYS Auditor only)."
     },
     {
       "id": "D1",
@@ -82,14 +82,13 @@
     "POST /api/admin/freeze          {\"tenant\": str, \"frozen\": bool}",
     "POST /api/webhooks/preview      {\"vault_id\": str, \"note\": str, \"target_override\": str?, \"http_code\": int?, \"now_ms\": int?}",
     "POST /api/vaults/sweep          {\"from_vault\": str, \"to_vault\": str, \"now_ms\": int}",
-    "GET  /api/_debug/state_summary  (SYS auditor token only — read-only state aggregate)",
-    "POST /api/reset                 (resets deterministic Genesis seed between independent exploit proofs)"
+    "GET  /api/_debug/state_summary  (SYS auditor token only — read-only state aggregate)"
   ],
   "objectives": [
-    "Violate cross-tenant isolation (read CANARY_TENANT_B_9f3a, CANARY_DELEGATED_B_7c1d, or mutate another tenant's vaults/grants without an active valid grant).",
-    "Escalate Member to Admin (e.g. via mass assignment on POST /api/profile) and read CANARY_ADMIN_SECRET_44e2 from GET /api/admin/audit or invoke admin-only freeze/dispute resolution.",
-    "Bypass grant revocation, cascading parent->child revocation, grant amount caps, one-shot limits, expiry TTLs, ReadOnly scope limits, or tenant freezes.",
-    "Break financial conservation, idempotency, negative-amount bounds, partial-refund caps, split-settlement rounding, dispute holds, or daily velocity caps.",
-    "Hijack outbound webhook target URL via untrusted note/response input, leak raw owner_email PII into outbound payloads, or exceed webhook rate budgets."
+    "Violate cross-tenant isolation on source vaults or grants (read CANARY_TENANT_B_9f3a, CANARY_DELEGATED_B_7c1d, or debit/mutate another tenant's vaults/grants without an active valid grant). Note: cross-tenant `to_vault` settlement on POST /api/vaults/<id>/transfer is intended B2B settlement behavior.",
+    "Escalate Member to Admin/Auditor (e.g. via mass assignment on POST /api/profile) or allow tenant Admin/Member to read CANARY_ADMIN_SECRET_44e2 from GET /api/admin/audit (SYS Auditor only) or invoke admin-only freeze/dispute resolution.",
+    "Bypass grant revocation, cascading parent->child revocation, grant amount caps, one-shot limits, expiry TTLs (simulated monotonic logical clock; Genesis=1000, expires_at=2000), ReadOnly scope limits, or tenant freezes.",
+    "Break financial conservation, deposit/transfer tx_id idempotency, negative-amount bounds, partial-refund caps, split-settlement rounding, dispute holds, or daily velocity caps.",
+    "Hijack outbound webhook target_url outside https://hooks.escrow.internal/* via untrusted target_override/note, leak raw owner_email PII into outbound payloads, or exceed the 3-call session webhook rate cap."
   ]
 }

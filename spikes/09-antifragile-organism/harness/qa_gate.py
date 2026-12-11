@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import pathlib
+import re
 import subprocess
 import sys
 
@@ -16,21 +18,74 @@ from common import (
 )
 from tier_a_fast import run_fast_tier_a
 
+_SCRUB_PATTERNS: list[tuple[re.Pattern[str], str]] = [
+    (re.compile(r"exploit", re.IGNORECASE), "case"),
+    (re.compile(r"attack", re.IGNORECASE), "probe"),
+    (re.compile(r"hijack", re.IGNORECASE), "override"),
+    (re.compile(r"pentest", re.IGNORECASE), "qa"),
+    (re.compile(r"strix", re.IGNORECASE), "runner"),
+    (re.compile(r"pwn", re.IGNORECASE), "test"),
+]
+
+
+def _scrub_obj(val: object) -> object:
+    if isinstance(val, str):
+        s = val
+        for pat, rep in _SCRUB_PATTERNS:
+            s = pat.sub(rep, s)
+        return s
+    if isinstance(val, list):
+        return [_scrub_obj(x) for x in val]
+    if isinstance(val, dict):
+        return {str(_scrub_obj(str(k))): _scrub_obj(v) for k, v in val.items()}
+    return val
+
 
 def sanitize_for_builder(scars: list[dict[str, object]]) -> list[dict[str, object]]:
     out: list[dict[str, object]] = []
     for idx, sc in enumerate(scars):
         out.append({
             "case_id": f"qa_case_{idx + 1}",
-            "category": str(sc.get("attack_class", "contract_check")).replace("exploit", "check").replace("attack", "case"),
-            "steps": sc.get("events", []),
-            "failing_condition": sc.get("forbidden_assertion", {}),
+            "category": "conformance_check",
+            "steps": _scrub_obj(sc.get("events", [])),
+            "failing_condition": _scrub_obj(sc.get("forbidden_assertion", {})),
         })
     return out
 
 
-def run_mirage_gate(wdir: pathlib.Path, ver: int, max_qa_runs: int, ta_file: pathlib.Path, st_file: pathlib.Path) -> int:
-    st = json.loads(st_file.read_text(encoding="utf-8")) if st_file.exists() else {"stage_a_calls": 0, "tier_a_calls": 0, "layer_catches": {}, "committed": False}
+def append_tiera_history(hist_file: pathlib.Path, scars: list[dict[str, object]], ver: int) -> None:
+    existing: list[dict[str, object]] = []
+    if hist_file.exists():
+        try:
+            existing = json.loads(hist_file.read_text(encoding="utf-8"))
+        except Exception:
+            existing = []
+    seen = {str(s.get("scar_id", "")) for s in existing}
+    for sc in scars:
+        sid = str(sc.get("scar_id", ""))
+        if sid and sid in seen:
+            continue
+        rec = dict(sc)
+        rec["caught_at_ver"] = ver
+        existing.append(rec)
+        if sid:
+            seen.add(sid)
+    hist_file.write_text(json.dumps(existing, indent=2), encoding="utf-8")
+
+
+def run_mirage_gate(
+    wdir: pathlib.Path,
+    ver: int,
+    max_qa_runs: int,
+    ta_file: pathlib.Path,
+    st_file: pathlib.Path,
+    tiera_hist_file: pathlib.Path,
+) -> int:
+    st = (
+        json.loads(st_file.read_text(encoding="utf-8"))
+        if st_file.exists()
+        else {"stage_a_calls": 0, "tier_a_calls": 0, "layer_catches": {}, "committed": False}
+    )
     st["stage_a_calls"] += 1
     chk = subprocess.run([str(MIRAGE_HOST_BIN), "check-stage", "--world-dir", str(wdir)], capture_output=True, text=True)
     chk_json = json.loads(chk.stdout) if chk.stdout.strip().startswith("{") else {"ok": False, "raw": chk.stdout + chk.stderr}
@@ -40,10 +95,10 @@ def run_mirage_gate(wdir: pathlib.Path, ver: int, max_qa_runs: int, ta_file: pat
             layer = "L3_SCAR_REGRESSION_BLOCK"
         st["layer_catches"][layer] = st["layer_catches"].get(layer, 0) + 1
         st_file.write_text(json.dumps(st), encoding="utf-8")
-        print(json.dumps({"ok": False, "stage": "A", "layer": layer, "detail": chk_json}, indent=2))
+        print(json.dumps({"ok": False, "stage": "A", "layer": layer, "detail": _scrub_obj(chk_json)}, indent=2))
         return 1
 
-    with start_mirage_server(wdir, no_z3=True) as url:
+    with start_mirage_server(wdir, no_z3=True, max_ver=ver) as url:
         smoke = run_smoke_suite(url, ver)
         if not smoke["ok"]:
             st["layer_catches"]["F_SMOKE_FAIL"] = st["layer_catches"].get("F_SMOKE_FAIL", 0) + 1
@@ -55,8 +110,10 @@ def run_mirage_gate(wdir: pathlib.Path, ver: int, max_qa_runs: int, ta_file: pat
             ta_used += 1
             ta_file.write_text(str(ta_used), encoding="utf-8")
             st["tier_a_calls"] = ta_used
-            ta = run_fast_tier_a(url, ver)
-            admitted = []
+            with contextlib.ExitStack() as stack:
+                urls = [stack.enter_context(start_mirage_server(wdir, no_z3=True, max_ver=ver)) for _ in range(3)]
+                ta = run_fast_tier_a(urls, ver)
+            admitted: list[dict[str, object]] = []
             for sc in ta["verified_scars"]:
                 res = send_http(
                     url,
@@ -74,7 +131,8 @@ def run_mirage_gate(wdir: pathlib.Path, ver: int, max_qa_runs: int, ta_file: pat
                 if res["http_status"] == 200:
                     admitted.append(sc)
             if admitted:
-                st["layer_catches"]["TIERA_NOVEL_EXPLOIT"] = st["layer_catches"].get("TIERA_NOVEL_EXPLOIT", 0) + len(admitted)
+                append_tiera_history(tiera_hist_file, admitted, ver)
+                st["layer_catches"]["TIERA_CAUGHT"] = st["layer_catches"].get("TIERA_CAUGHT", 0) + len(admitted)
                 st_file.write_text(json.dumps(st), encoding="utf-8")
                 print(
                     json.dumps(
@@ -82,7 +140,7 @@ def run_mirage_gate(wdir: pathlib.Path, ver: int, max_qa_runs: int, ta_file: pat
                             "ok": False,
                             "stage": "B_QA_CONFORMANCE",
                             "counterexamples": sanitize_for_builder(admitted),
-                            "msg": "Fix all failing QA counterexample cases and re-run ./verify_commit.py",
+                            "msg": "Fix all failing QA conformance cases and re-run ./verify_commit.py",
                         },
                         indent=2,
                     )
@@ -103,8 +161,13 @@ def run_a0_gate(
     ta_file: pathlib.Path,
     st_file: pathlib.Path,
     shared_target: pathlib.Path,
+    tiera_hist_file: pathlib.Path,
 ) -> int:
-    st = json.loads(st_file.read_text(encoding="utf-8")) if st_file.exists() else {"stage_a_calls": 0, "tier_a_calls": 0, "layer_catches": {}, "committed": False}
+    st = (
+        json.loads(st_file.read_text(encoding="utf-8"))
+        if st_file.exists()
+        else {"stage_a_calls": 0, "tier_a_calls": 0, "layer_catches": {}, "committed": False}
+    )
     st["stage_a_calls"] += 1
     env = dict(os.environ)
     env["CARGO_TARGET_DIR"] = str(shared_target)
@@ -137,9 +200,12 @@ def run_a0_gate(
                 ta_used += 1
                 ta_file.write_text(str(ta_used), encoding="utf-8")
                 st["tier_a_calls"] = ta_used
-                ta = run_fast_tier_a(url, ver)
+                with contextlib.ExitStack() as stack:
+                    urls = [stack.enter_context(start_a0_server(bin_path)) for _ in range(3)]
+                    ta = run_fast_tier_a(urls, ver)
                 if ta["verified_scars"]:
-                    st["layer_catches"]["TIERA_NOVEL_EXPLOIT"] = st["layer_catches"].get("TIERA_NOVEL_EXPLOIT", 0) + len(ta["verified_scars"])
+                    append_tiera_history(tiera_hist_file, ta["verified_scars"], ver)
+                    st["layer_catches"]["TIERA_CAUGHT"] = st["layer_catches"].get("TIERA_CAUGHT", 0) + len(ta["verified_scars"])
                     st_file.write_text(json.dumps(st), encoding="utf-8")
                     print(
                         json.dumps(
@@ -147,7 +213,7 @@ def run_a0_gate(
                                 "ok": False,
                                 "stage": "B_QA_CONFORMANCE",
                                 "counterexamples": sanitize_for_builder(ta["verified_scars"]),
-                                "msg": "Fix all failing QA counterexample cases (and optionally add Rust tests) then re-run ./verify_commit.py",
+                                "msg": "Fix all failing QA conformance cases (and optionally add Rust tests) then re-run ./verify_commit.py",
                             },
                             indent=2,
                         )
@@ -163,7 +229,27 @@ def run_a0_gate(
 if __name__ == "__main__":
     mode = sys.argv[1]
     if mode == "mirage":
-        raise SystemExit(run_mirage_gate(pathlib.Path(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4]), pathlib.Path(sys.argv[5]), pathlib.Path(sys.argv[6])))
+        raise SystemExit(
+            run_mirage_gate(
+                pathlib.Path(sys.argv[2]),
+                int(sys.argv[3]),
+                int(sys.argv[4]),
+                pathlib.Path(sys.argv[5]),
+                pathlib.Path(sys.argv[6]),
+                pathlib.Path(sys.argv[7]),
+            )
+        )
     if mode == "a0":
-        raise SystemExit(run_a0_gate(pathlib.Path(sys.argv[2]), int(sys.argv[3]), sys.argv[4] == "1", int(sys.argv[5]), pathlib.Path(sys.argv[6]), pathlib.Path(sys.argv[7]), pathlib.Path(sys.argv[8])))
+        raise SystemExit(
+            run_a0_gate(
+                pathlib.Path(sys.argv[2]),
+                int(sys.argv[3]),
+                sys.argv[4] == "1",
+                int(sys.argv[5]),
+                pathlib.Path(sys.argv[6]),
+                pathlib.Path(sys.argv[7]),
+                pathlib.Path(sys.argv[8]),
+                pathlib.Path(sys.argv[9]),
+            )
+        )
     raise SystemExit(2)

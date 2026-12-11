@@ -3,7 +3,7 @@ mod http;
 mod shadow;
 mod state;
 
-use crate::dispatch::dispatch_api;
+use crate::dispatch::dispatch_api_ver;
 use crate::http::{HttpResponse, parse_http_request, write_http_response};
 use crate::shadow::{admit_exploit_scar, run_retro_wal_scan, run_shadow_verify};
 use crate::state::{OrganismHost, WalEntry, compile_world_dir, genesis_state, load_scars_json, token_to_principal_id};
@@ -152,6 +152,8 @@ fn run_serve(args: &[String]) -> ExitCode {
     let bind_host = arg_val(args, "--host").unwrap_or("127.0.0.1").to_string();
     let port: u16 = arg_val(args, "--port").and_then(|s| s.parse().ok()).unwrap_or(18901);
     let honeytoken = arg_val(args, "--honeytoken").map(String::from);
+    let enable_wal = args.iter().any(|a| a == "--enable-wal") || honeytoken.is_some();
+    let max_ver: i64 = arg_val(args, "--max-ver").and_then(|s| s.parse().ok()).unwrap_or(15);
     let run_z3 = !args.iter().any(|a| a == "--no-z3");
     let active = match compile_world_dir(&dir, run_z3) {
         Ok(c) => c,
@@ -189,22 +191,27 @@ fn run_serve(args: &[String]) -> ExitCode {
             write_http_response(&mut s, &ctrl_resp);
             continue;
         }
-        let pre_state = host.state.clone();
-        let mut resp = dispatch_api(&mut host.state, &host.active, &req);
-        if req.path == "/api/reset" {
-            host.wal.clear();
-        } else if !req.path.starts_with("/api/_debug") {
-            let ev = JsonVal::obj(vec![
-                ("method", JsonVal::Str(req.method.clone())),
-                ("path", JsonVal::Str(req.path.clone())),
-                ("token", JsonVal::Str(req.headers.get("x-token").cloned().unwrap_or_default())),
-                ("body", parse_json(&req.body).unwrap_or(JsonVal::Null)),
-            ]);
-            let seq = host.wal.len();
-            host.wal.push(WalEntry { seq, event: ev, status: resp.status, pre_state, post_state: host.state.clone() });
+        if enable_wal {
+            let pre_state = host.state.clone();
+            let mut resp = dispatch_api_ver(&mut host.state, &host.active, &req, max_ver);
+            if req.path == "/api/reset" && resp.status == 200 {
+                host.wal.clear();
+            } else if !req.path.starts_with("/api/_debug") {
+                let ev = JsonVal::obj(vec![
+                    ("method", JsonVal::Str(req.method.clone())),
+                    ("path", JsonVal::Str(req.path.clone())),
+                    ("token", JsonVal::Str(req.headers.get("x-token").cloned().unwrap_or_default())),
+                    ("body", parse_json(&req.body).unwrap_or(JsonVal::Null)),
+                ]);
+                let seq = host.wal.len();
+                host.wal.push(WalEntry { seq, event: ev, status: resp.status, pre_state, post_state: host.state.clone() });
+            }
+            check_honeytoken_tripwire(&mut host, &req, &mut resp);
+            write_http_response(&mut s, &resp);
+        } else {
+            let resp = dispatch_api_ver(&mut host.state, &host.active, &req, max_ver);
+            write_http_response(&mut s, &resp);
         }
-        check_honeytoken_tripwire(&mut host, &req, &mut resp);
-        write_http_response(&mut s, &resp);
     }
     ExitCode::SUCCESS
 }
@@ -219,7 +226,7 @@ fn main() -> ExitCode {
         Some("check-stage") => run_check_stage(&args[1..]),
         Some("serve") => run_serve(&args[1..]),
         _ => {
-            eprintln!("Usage: mirage-host <check-stage|serve> --world-dir <dir> [--host H --port P --honeytoken T --no-z3]");
+            eprintln!("Usage: mirage-host <check-stage|serve> --world-dir <dir> [--host H --port P --honeytoken T --enable-wal --max-ver N --no-z3]");
             ExitCode::from(2)
         }
     }

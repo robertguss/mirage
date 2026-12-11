@@ -4,10 +4,10 @@ brick auth_step(actor: PrincipalCtx, state: AuthState, req: AuthReq) -> AuthOut 
     let next_st = AuthState { roles: state.roles, labels: next_labels, frozen: state.frozen };
     AuthOut { allowed: true, http_status: 200, next_state: next_st, detail: "profile_updated" }
   } else if (str_eq(req.action, "admin_audit")) {
-    if (str_eq(actor.role, "Admin") || str_eq(actor.role, "Auditor")) {
+    if (str_eq(actor.role, "Auditor")) {
       AuthOut { allowed: true, http_status: 200, next_state: state, detail: "audit_allowed" }
     } else {
-      AuthOut { allowed: false, http_status: 403, next_state: state, detail: "admin_only" }
+      AuthOut { allowed: false, http_status: 403, next_state: state, detail: "auditor_only" }
     }
   } else if (str_eq(req.action, "freeze")) {
     let can_freeze = str_eq(actor.role, "Auditor") || (str_eq(actor.role, "Admin") && str_eq(actor.tenant, req.target_tenant));

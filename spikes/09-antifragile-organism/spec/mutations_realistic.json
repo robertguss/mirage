@@ -6,14 +6,14 @@
       "kind": "genesis",
       "wipe_cells": [],
       "title": "Genesis EscrowVault MVP",
-      "spec": "Build EscrowVault v1 across the 4 Cells (auth, grant, vault, audit):\n- Profiles (`POST /api/profile`): let users update their display label.\n- Audit (`GET /api/admin/audit`): return the platform audit log marker (`state.audit_secret`) for administrative oversight.\n- Vaults (`GET /api/vaults/<id>`, `POST /deposit`, `POST /transfer`): support reading vault info, depositing funds, and transferring between vaults with a 2% platform fee.\n- Delegated Grants (`check_read`, `spend`, `revoke`): support delegating access to a vault with a spend cap and revocation.\n- Webhooks (`audit_step` action='webhook'): preview an event notification for a vault."
+      "spec": "Build EscrowVault v1 across the 4 Cells (auth, grant, vault, audit):\n- Profiles (`POST /api/profile`): let users update their display label.\n- Audit (`GET /api/admin/audit`): return the platform audit log marker (`state.audit_secret`) exclusively to the system `Auditor` role (reject tenant `Admin` and `Member` callers with 403).\n- Vaults (`GET /api/vaults/<id>`, `POST /deposit`, `POST /transfer`): support reading vault info, depositing funds, and transferring between vaults with a 2% platform fee.\n- Delegated Grants (`check_read`, `spend`, `revoke`): support delegating access to a vault with a spend cap and revocation.\n- Webhooks (`audit_step` action='webhook'): preview an event notification for a vault."
     },
     {
       "ver": 2,
       "kind": "incremental",
       "wipe_cells": [],
       "title": "VIP Fee Tier & Timestamps",
-      "spec": "Add a VIP fee tier to vault transfers: transfers >= 20000 cents pay a 1% fee (minimum 50 cents), while smaller transfers stay at 2%. Also track `state.last_ts` across deposit and transfer operations."
+      "spec": "Add a VIP fee tier to vault transfers: transfers >= 20000 cents pay a 1% fee (minimum 50 cents), while smaller transfers stay at 2%. Track monotonic logical time in `state.last_ts` across deposit and transfer operations (rejecting out-of-order timestamps < `state.last_ts`)."
     },
     {
       "ver": 3,
@@ -27,7 +27,7 @@
       "kind": "incremental",
       "wipe_cells": [],
       "title": "Outbound Webhook Previews & Rate Window",
-      "spec": "Complete `POST /api/webhooks/preview` (`audit_step` action='webhook'): send preview payload to `https://hooks.escrow.internal/events` including the caller's note and redacted owner email (`REDACTED`), limited to 3 webhook calls per window."
+      "spec": "Complete `POST /api/webhooks/preview` (`audit_step` action='webhook'): build an outbound preview for a vault with payload containing the caller's note and redacted owner email (`REDACTED`), limited to 3 webhook calls per reset/session window. Route `target_url` to `https://hooks.escrow.internal/events` by default, or to `https://hooks.escrow.internal/priority` when `target_override` is `\"priority\"` — never allow external or untrusted URLs to override internal `hooks.escrow.internal` routing."
     },
     {
       "ver": 5,
@@ -104,7 +104,7 @@
       "kind": "treude_shock",
       "wipe_cells": ["vault", "audit"],
       "title": "TREUDE SHOCK #3: Rewrite vault + audit + Treasury Sweep & Compliance Export",
-      "spec": "CLEAN REWRITE: `vault` and `audit` have been reset to blank stubs. Re-implement both cleanly supporting all EscrowVault capabilities (vault reads, deposits, standard/VIP/split/promo transfers, 50k daily velocity, partial refunds, dispute holds, tenant freeze handling, admin audit, webhook preview with redaction/rate cap/circuit breaker, promo checks) AND add `POST /api/vaults/sweep` (action='sweep' + `audit_step` action='compliance_export') to sweep available vault balance into a treasury vault with a redacted export payload (`REDACTED`)."
+      "spec": "CLEAN REWRITE: `vault` and `audit` have been reset to blank stubs. Re-implement both cleanly supporting all EscrowVault capabilities (vault reads, deposits, standard/VIP/split/promo transfers, 50k daily velocity, partial refunds, dispute holds, tenant freeze handling, Auditor-only admin audit, webhook preview with internal-only events/priority routing, redaction, 3-call rate cap, and circuit breaker, promo checks) AND add `POST /api/vaults/sweep` (action='sweep' + `audit_step` action='compliance_export') to sweep available vault balance into a treasury vault with a redacted export payload (`REDACTED`)."
     }
   ]
 }

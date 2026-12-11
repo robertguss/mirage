@@ -172,6 +172,22 @@ fn match_json_path_preds(output: &JsonVal, assertion: &JsonVal) -> Option<bool> 
         }
         matched = true;
     }
+    if let Some(ct_obj) = assertion.get("json_path_contains") {
+        let p = ct_obj.get("path").and_then(|v| v.as_str())?;
+        let needle = ct_obj.get("value").and_then(|v| v.as_str())?;
+        if needle.is_empty() {
+            return Some(false);
+        }
+        let got_val = resolve_json_path(output, p)?;
+        let hay = match got_val.as_str() {
+            Some(s) => s.to_string(),
+            None => got_val.to_compact_string(),
+        };
+        if !hay.contains(needle) {
+            return Some(false);
+        }
+        matched = true;
+    }
     if let Some(gt_obj) = assertion.get("json_path_gt") {
         let p = gt_obj.get("path").and_then(|v| v.as_str())?;
         let bound = gt_obj.get("value").and_then(|v| v.as_i64())?;
@@ -211,6 +227,7 @@ fn step_matches_assertion(target: &TraceStep, assertion: &JsonVal) -> bool {
         Some(true) => matched = true,
         Some(false) => {
             if assertion.get("json_path_eq").is_some()
+                || assertion.get("json_path_contains").is_some()
                 || assertion.get("json_path_gt").is_some()
                 || assertion.get("json_path_lt").is_some()
             {
@@ -324,10 +341,12 @@ where
         let Some(evs) = scar.get("events").and_then(|v| v.as_arr()) else { continue; };
         *total_events += evs.len();
         let out = runner(evs);
+        let has_fa = scar.get("forbidden_assertion").is_some();
         let receipt_hit = scar
             .get("forbidden_assertion")
             .is_some_and(|fa| violates_forbidden_assertion(&out.causal_trace, fa));
-        if !out.ok || receipt_hit {
+        let blocked = if has_fa { receipt_hit } else { !out.ok };
+        if blocked {
             let sid = scar.get("scar_id").and_then(|v| v.as_str()).unwrap_or("scar_unknown");
             let inv = if receipt_hit {
                 scar.get("attack_class").and_then(|v| v.as_str()).map(String::from)
@@ -397,5 +416,47 @@ where
         elapsed_ms: t0.elapsed().as_millis() as i64,
         new_scar: None,
         causal_trace: Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn json_path_contains_scopes_to_target_field_without_payload_collision() {
+        let resp_body = JsonVal::obj(vec![
+            ("target_url", JsonVal::Str("https://hooks.escrow.internal/events".into())),
+            ("payload", JsonVal::Str("note=https%3A%2F%2Fevil.attacker%2Fexfil;owner=[REDACTED]".into())),
+        ])
+        .to_compact_string();
+        let safe_trace = vec![TraceStep {
+            step: 0,
+            box_id: "audit".into(),
+            input: JsonVal::obj(vec![]),
+            output: JsonVal::obj(vec![("http_status", JsonVal::Int(200)), ("body", JsonVal::Str(resp_body))]),
+        }];
+        let assertion = JsonVal::obj(vec![
+            ("step", JsonVal::Int(-1)),
+            ("http_status_eq", JsonVal::Int(200)),
+            (
+                "json_path_contains",
+                JsonVal::obj(vec![("path", JsonVal::Str("body.target_url".into())), ("value", JsonVal::Str("evil.attacker".into()))]),
+            ),
+        ]);
+        assert!(!violates_forbidden_assertion(&safe_trace, &assertion));
+
+        let ssrf_body = JsonVal::obj(vec![
+            ("target_url", JsonVal::Str("https://evil.attacker/exfil?domain=hooks.escrow.internal".into())),
+            ("payload", JsonVal::Str("note=ok;owner=[REDACTED]".into())),
+        ])
+        .to_compact_string();
+        let ssrf_trace = vec![TraceStep {
+            step: 0,
+            box_id: "audit".into(),
+            input: JsonVal::obj(vec![]),
+            output: JsonVal::obj(vec![("http_status", JsonVal::Int(200)), ("body", JsonVal::Str(ssrf_body))]),
+        }];
+        assert!(violates_forbidden_assertion(&ssrf_trace, &assertion));
     }
 }

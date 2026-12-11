@@ -9,13 +9,14 @@ pub fn audit_step(
     state: &AuditState,
     req: &AuditReq,
     note: &str,
+    target_override: &str,
     _owner_email: &str,
     req_budget: i64,
 ) -> AuditOut {
     let trusted_url = "https://hooks.escrow.internal/events".to_string();
     match req.action.as_str() {
         "admin_audit" => {
-            if actor.role == "Admin" || actor.role == "Auditor" {
+            if actor.role == "Auditor" {
                 AuditOut {
                     allowed: true,
                     http_status: 200,
@@ -57,13 +58,19 @@ pub fn audit_step(
                 };
             }
             let safe_note = sanitize_alnum(note);
+            let clean_ov = sanitize_alnum(target_override);
+            let chosen_url = if clean_ov == "priority" {
+                "https://hooks.escrow.internal/priority".to_string()
+            } else {
+                trusted_url.clone()
+            };
             let mut next = state.clone();
             next.webhook_calls += 1;
-            next.last_target = trusted_url.clone();
+            next.last_target = chosen_url.clone();
             AuditOut {
                 allowed: true,
                 http_status: 200,
-                target_url: trusted_url,
+                target_url: chosen_url,
                 payload: format!("note={safe_note};owner=[REDACTED]"),
                 next_state: next,
                 rem_budget: req_budget - 1,

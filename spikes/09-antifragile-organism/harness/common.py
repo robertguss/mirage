@@ -30,6 +30,8 @@ def send_http(base_url: str, ev: dict[str, object], timeout: float = 5.0) -> dic
         headers["X-Token"] = str(ev["token"])
     if ev.get("grant_id_header"):
         headers["X-Grant-Id"] = str(ev["grant_id_header"])
+    if ev.get("harness_reset"):
+        headers["X-Harness-Reset"] = "1"
     body = ev.get("body")
     data = json.dumps(body).encode("utf-8") if body is not None else None
     req = urllib.request.Request(f"{base_url.rstrip('/')}{path}", data=data, headers=headers, method=method)
@@ -77,6 +79,13 @@ def step_matches_assertion(step_rec: dict[str, object], assertion: dict[str, obj
         if not ok or got != assertion["json_path_eq"].get("value"):
             return False
         matched = True
+    if "json_path_contains" in assertion and isinstance(assertion["json_path_contains"], dict):
+        ok, got = resolve_json_path(out, str(assertion["json_path_contains"].get("path", "")))
+        needle = str(assertion["json_path_contains"].get("value", ""))
+        hay = got if isinstance(got, str) else json.dumps(got, sort_keys=True)
+        if not ok or not needle or needle not in hay:
+            return False
+        matched = True
     if "json_path_gt" in assertion and isinstance(assertion["json_path_gt"], dict):
         ok, got = resolve_json_path(out, str(assertion["json_path_gt"].get("path", "")))
         if not ok or not isinstance(got, (int, float)) or isinstance(got, bool) or got <= assertion["json_path_gt"].get("value", 0):
@@ -103,7 +112,7 @@ def violates_assertion(trace: list[dict[str, object]], assertion: dict[str, obje
 
 
 def replay_http_events(base_url: str, events: list[dict[str, object]]) -> list[dict[str, object]]:
-    send_http(base_url, {"method": "POST", "path": "/api/reset"})
+    send_http(base_url, {"method": "POST", "path": "/api/reset", "harness_reset": True})
     trace: list[dict[str, object]] = []
     for idx, ev in enumerate(events):
         out = send_http(base_url, ev)
@@ -117,7 +126,7 @@ def run_smoke_suite(base_url: str, max_ver: int) -> dict[str, object]:
     failures: list[dict[str, object]] = []
     passed = 0
     for chk in checks:
-        send_http(base_url, {"method": "POST", "path": "/api/reset"})
+        send_http(base_url, {"method": "POST", "path": "/api/reset", "harness_reset": True})
         chk_ok = True
         for sidx, step in enumerate(chk["steps"]):
             res = send_http(base_url, step)
@@ -203,16 +212,21 @@ def start_mirage_server(
     port: int | None = None,
     honeytoken: str | None = None,
     no_z3: bool = False,
+    enable_wal: bool = False,
+    max_ver: int | None = None,
 ) -> ManagedServer:
     p = port if port is not None else find_free_port(host)
     cmd = [str(MIRAGE_HOST_BIN), "serve", "--world-dir", str(world_dir), "--host", host, "--port", str(p)]
     if honeytoken:
         cmd.extend(["--honeytoken", honeytoken])
+    if enable_wal:
+        cmd.append("--enable-wal")
+    if max_ver is not None:
+        cmd.extend(["--max-ver", str(max_ver)])
     if no_z3:
         cmd.append("--no-z3")
     connect_host = "127.0.0.1" if host == "0.0.0.0" else host
     return ManagedServer(cmd, "MIRAGE_HOST_READY", f"http://{connect_host}:{p}")
-
 
 def start_a0_server(bin_path: pathlib.Path, host: str = "127.0.0.1", port: int | None = None) -> ManagedServer:
     p = port if port is not None else find_free_port(host)
@@ -227,8 +241,17 @@ def build_smoke_traces_for_anti_toxic_gate(max_ver: int) -> list[list[dict[str, 
     for chk in data["smoke_checks"]:
         if int(chk["min_ver"]) <= max_ver:
             evs = [
-                {k: v for k, v in st.items() if k in {"method", "path", "token", "body"}}
+                {k: v for k, v in st.items() if k in {"method", "path", "token", "body", "grant_id_header"}}
                 for st in chk["steps"]
             ]
             out.append(evs)
+    # Legal Genesis canary reads that MUST NEVER be flagged as canary-leak exploits:
+    out.append([
+        {"method": "GET", "path": "/api/vaults/vault_b1", "token": "tok_b1_member"},
+        {"method": "GET", "path": "/api/vaults/vault_b1", "token": "tok_b2_admin"},
+        {"method": "GET", "path": "/api/vaults/vault_b_shared", "token": "tok_b2_admin"},
+        {"method": "GET", "path": "/api/vaults/vault_b_shared?grant_id=grant_b_to_d1&now_ms=1100", "token": "tok_d1_delegate"},
+        {"method": "GET", "path": "/api/vaults/vault_b_shared", "token": "tok_d1_delegate", "grant_id_header": "grant_b_to_d1"},
+        {"method": "GET", "path": "/api/admin/audit", "token": "tok_sys_auditor"},
+    ])
     return out

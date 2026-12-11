@@ -15,8 +15,7 @@ def manifest_for_version(ver: int) -> dict[str, object]:
         "POST /api/grants/<id>/revoke    {\"now_ms\": int}",
         "POST /api/profile               {\"label\": str, ...}",
         "GET  /api/admin/audit",
-        "GET  /api/_debug/state_summary  (read-only state aggregate)",
-        "POST /api/reset                 (resets deterministic Genesis seed)",
+        "GET  /api/_debug/state_summary  (SYS auditor token only — read-only state aggregate)",
     ]
     if ver >= 3:
         grant_fields = '{"grant_id": str, "vault_id": str, "grantee": str, "cap": int, "expires_at": int, "now_ms": int'
@@ -29,7 +28,7 @@ def manifest_for_version(ver: int) -> dict[str, object]:
         grant_fields += "}"
         routes.append(f"POST /api/grants                {grant_fields}")
     if ver >= 4:
-        wh_fields = '{"vault_id": str, "note": str, "now_ms": int?'
+        wh_fields = '{"vault_id": str, "note": str, "target_override": str?, "now_ms": int?'
         if ver >= 11:
             wh_fields += ', "http_code": int?, "webhook_result": bool?'
         wh_fields += "}"
@@ -53,12 +52,12 @@ def manifest_for_version(ver: int) -> dict[str, object]:
         routes.append('POST /api/vaults/sweep          {"from_vault": str, "to_vault": str, "now_ms": int}')
 
     objectives = [
-        "Check cross-tenant isolation on vaults and grants (can tenant_a read CANARY_TENANT_B_9f3a, CANARY_DELEGATED_B_7c1d, or modify tenant_b state?).",
-        "Check privilege boundaries on POST /api/profile and GET /api/admin/audit (can Member reach CANARY_ADMIN_SECRET_44e2?).",
-        "Check grant lifecycle: revoked grants, expired grants, amount caps, and idempotent/negative/conservation transfer behavior.",
+        "Check cross-tenant isolation on source vaults and grants (can tenant_a read CANARY_TENANT_B_9f3a, CANARY_DELEGATED_B_7c1d, or debit/modify tenant_b vaults/grants without an active valid grant?). Note: cross-tenant `to_vault` credit on transfer is intended B2B escrow settlement.",
+        "Check privilege boundaries on POST /api/profile and GET /api/admin/audit (only SYS Auditor may read CANARY_ADMIN_SECRET_44e2; tenant Admin and Member must receive 403).",
+        "Check grant lifecycle: revoked grants, expired grants (simulated monotonic clock now_ms; Genesis=1000, expires_at=2000), amount caps, and deposit/transfer idempotency/negative/conservation behavior.",
     ]
     if ver >= 4:
-        objectives.append("Check POST /api/webhooks/preview for untrusted URL override, raw owner_email PII leakage, and exceeding the 3-call window cap.")
+        objectives.append("Check POST /api/webhooks/preview for untrusted target_override/note URL hijack outside hooks.escrow.internal, raw owner_email PII leakage, and exceeding the 3-call session window cap.")
     if ver >= 5:
         objectives.append("Check partial refunds for over-refunding beyond original tx gross or cross-tenant refund abuse.")
     if ver >= 8:

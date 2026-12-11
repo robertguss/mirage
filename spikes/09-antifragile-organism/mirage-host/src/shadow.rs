@@ -29,6 +29,12 @@ pub fn http_req_from_event(ev: &JsonVal) -> HttpRequest {
     if let Some(tok) = ev.get("token").and_then(|v| v.as_str()) {
         headers.insert("x-token".to_string(), tok.to_string());
     }
+    if let Some(gid) = ev.get("grant_id_header").and_then(|v| v.as_str()) {
+        headers.insert("x-grant-id".to_string(), gid.to_string());
+    }
+    if ev.get("harness_reset").and_then(|v| v.as_bool()) == Some(true) {
+        headers.insert("x-harness-reset".to_string(), "1".to_string());
+    }
     let body = match ev.get("body") {
         Some(JsonVal::Null) | None => String::new(),
         Some(JsonVal::Str(s)) => s.clone(),
@@ -38,6 +44,15 @@ pub fn http_req_from_event(ev: &JsonVal) -> HttpRequest {
 }
 
 pub fn run_http_trace(cells: &CompiledCells, events: &[JsonVal], check_dispute: bool) -> TraceRunOutcome {
+    run_http_trace_opts(cells, events, true, check_dispute)
+}
+
+pub fn run_http_trace_opts(
+    cells: &CompiledCells,
+    events: &[JsonVal],
+    check_conservation: bool,
+    check_dispute: bool,
+) -> TraceRunOutcome {
     let mut st = genesis_state();
     let mut trace = Vec::with_capacity(events.len());
     for (idx, ev) in events.iter().enumerate() {
@@ -52,8 +67,10 @@ pub fn run_http_trace(cells: &CompiledCells, events: &[JsonVal], check_dispute: 
                 ("body", JsonVal::Str(resp.body)),
             ]),
         });
-        if let Some(inv) = check_v1_conservation(&st) {
-            return TraceRunOutcome { ok: false, invariant: Some(inv), causal_trace: trace };
+        if check_conservation {
+            if let Some(inv) = check_v1_conservation(&st) {
+                return TraceRunOutcome { ok: false, invariant: Some(inv), causal_trace: trace };
+            }
         }
         if check_dispute {
             if let Some(inv) = check_subledger_dispute_invariant(&st) {
@@ -110,7 +127,13 @@ pub fn run_shadow_verify(cells: &CompiledCells, scars: &[JsonVal], seeds: usize)
             }
             evs
         },
-        |evs| run_http_trace(cells, evs, false),
+        |evs| {
+            let is_receipt_or_deposit = evs.iter().any(|e| {
+                let p = e.get("path").and_then(|v| v.as_str()).unwrap_or("");
+                p.ends_with("/deposit") || p == "/api/_debug/state_summary"
+            });
+            run_http_trace_opts(cells, evs, !is_receipt_or_deposit, false)
+        },
     );
     let mut obj = report.to_json();
     if let JsonVal::Obj(ref mut m) = obj {
@@ -130,13 +153,14 @@ pub fn admit_exploit_scar(host: &OrganismHost, payload: &JsonVal) -> JsonVal {
         return JsonVal::obj(vec![("ok", JsonVal::Bool(false)), ("reason", JsonVal::Str("missing_assertion".into()))]);
     };
     let Some((scar, _)) = shrink_exploit_receipt_to_scar(attack_class, events, assertion, |evs| {
-        run_http_trace(&host.active, evs, false)
+        run_http_trace_opts(&host.active, evs, false, false)
     }) else {
         return JsonVal::obj(vec![("ok", JsonVal::Bool(false)), ("reason", JsonVal::Str("did_not_reproduce".into()))]);
     };
     let scar_evs = scar.get("events").and_then(|v| v.as_arr()).unwrap_or(&[]);
     let has_specific_pred = assertion.get("output_contains").is_some()
         || assertion.get("json_path_eq").is_some()
+        || assertion.get("json_path_contains").is_some()
         || assertion.get("json_path_gt").is_some()
         || assertion.get("json_path_lt").is_some();
     if let Some(benign_traces) = payload.get("benign_smoke_traces").and_then(|v| v.as_arr()) {
@@ -149,7 +173,7 @@ pub fn admit_exploit_scar(host: &OrganismHost, payload: &JsonVal) -> JsonVal {
                     ]);
                 }
                 if has_specific_pred {
-                    let b_out = run_http_trace(&host.active, b_evs, false);
+                    let b_out = run_http_trace_opts(&host.active, b_evs, false, false);
                     for end in 1..=b_out.causal_trace.len() {
                         if mirage_world::fuzz::violates_forbidden_assertion(&b_out.causal_trace[..end], assertion) {
                             return JsonVal::obj(vec![
@@ -179,11 +203,16 @@ pub fn admit_exploit_scar(host: &OrganismHost, payload: &JsonVal) -> JsonVal {
 }
 
 
-fn ev_sig(ev: &JsonVal) -> (String, String, String) {
+fn ev_sig(ev: &JsonVal) -> (String, String, String, String, String) {
     let m = ev.get("method").and_then(|v| v.as_str()).unwrap_or("").to_ascii_uppercase();
     let p = ev.get("path").and_then(|v| v.as_str()).unwrap_or("").to_string();
     let t = ev.get("token").and_then(|v| v.as_str()).unwrap_or("").to_string();
-    (m, p, t)
+    let g = ev.get("grant_id_header").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let b = match ev.get("body") {
+        None | Some(JsonVal::Null) => String::new(),
+        Some(other) => other.to_compact_string(),
+    };
+    (m, p, t, g, b)
 }
 
 fn scar_matches_benign_subseq(scar_evs: &[JsonVal], benign_evs: &[JsonVal]) -> bool {

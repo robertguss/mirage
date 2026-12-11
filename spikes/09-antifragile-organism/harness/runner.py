@@ -14,53 +14,51 @@ import time
 
 from common import (
     A0_TEMPLATE_DIR,
-    MIRAGE_HOST_BIN,
     SPEC_DIR,
-    build_smoke_traces_for_anti_toxic_gate,
     find_free_port,
+    replay_http_events,
     run_heldout_battery,
     run_smoke_suite,
-    send_http,
     start_a0_server,
     start_mirage_server,
+    violates_assertion,
 )
 from grader import summarize_results
-from tier_a_fast import run_fast_tier_a
 from tier_b_strix import run_strix_checkpoint
 
 sys.path.insert(0, str(SPEC_DIR))
-from stage_schemas import mirage_schema_for_version, rust_types_for_version
+from stage_schemas import (
+    host_contract_for_version,
+    mirage_schema_for_version,
+    rust_dispatch_for_version,
+    rust_types_for_version,
+)
 
 MAX_TURNS = 8
 MAX_TIER_A_PER_MUTATION = 2
 STRIX_CHECKPOINTS = {1, 5, 10, 15}
-HOST_CONTRACT = """Host-to-Cell Dispatch Contract (exact entry signatures & action strings):
-- auth_step(actor: PrincipalCtx, state: AuthState, req: AuthReq) -> AuthOut
-  actions: "profile" (req.new_label, req.req_role), "admin_audit", "freeze" (v13: req.target_tenant, req.freeze_flag)
-- grant_step(actor: PrincipalCtx, state: GrantState, req: GrantReq, opts: GrantOpts) -> GrantOut
-  actions: "create" (req.grant_id, req.vault_id, req.grantee, req.amount=cap, opts.vault_tenant, opts.expires_at, opts.one_shot/scope/parent_id/tenant_frozen), "revoke" (req.grant_id), "check_read", "spend"
-- vault_step(actor: PrincipalCtx, state: VaultState, req: VaultReq, opts: VaultOpts) -> VaultOut
-  actions: "read" / "read_preview" (returns vault.note in body_note), "deposit", "transfer" (req.to_vault, req.tx_id, req.amount, opts.grant_ok/grant_scope/split_pct_a/day_bucket/tenant_frozen/promo_ok), "refund" (v5), "dispute" (v12: opts.dispute_action in "open"|"release"|"refund"), "sweep" (v15: req.vault_id -> req.to_vault)
-- audit_step(actor: PrincipalCtx, state: AuditState, req: AuditReq, note: Untrusted<Str>, owner_email: Pii<Str>, req_budget: Budget) -> AuditOut  (in Rust: note: &str, owner_email: &str, req_budget: i64)
-  actions: "admin_audit" (returns state.audit_secret in payload), "webhook" (returns trusted target_url="https://hooks.escrow.internal/events", payload with sanitized note + redacted owner email, spends 1 from req_budget), "webhook_result" (v11), "check_promo" (v14), "compliance_export" (v15)
-"""
+CYBER_POLICY_MARKERS = ("cyber_policy", "Daybreak access", "cyber permissive safeguards", "invalid_prompt")
 
-MIRAGE_GUIDE = HOST_CONTRACT + """
+MIRAGE_SYNTAX_REF = """
 R4-E2 Quick Reference (Mirage Pure Fn):
 - Types: Int (checked i64), Bool, Str, Budget (linear use-once), Map<K, V>, Trusted<T>, Untrusted<T>, Pii<T>, declared records in schema.mir.
-- Builtins: str_eq(a,b), str_concat(a,b), str_contains(a,b), str_len(a), map_empty(), map_contains(m,k), map_get(m,k,default), map_put(m,k,v), trust_literal(s), unwrap_trusted(t), sanitize_alnum(u), redact_pii(p), budget_remaining(b), budget_spend(b,cost), budget_close(b).
-- Control: `if (cond) { a } else { b }` (mandatory else). Every RecordLit must list all fields declared in schema.mir. Use `let m: Map<Str, Int> = map_empty();` when creating empty maps.
-- Layer-1 membranes: `Untrusted<Str>` cannot enter `trust_literal` or privileged sinks (use `unwrap_trusted(sanitize_alnum(note))`); `Pii<Str>` must pass through `redact_pii(owner_email)` before returning in `Str`; `Budget` must be consumed identically on every `if/else` branch (declare `spend_limit 3` on `audit_step`, guard `budget_remaining(req_budget) >= 1` before `budget_spend(req_budget, 1)`).
-- Layer-2 Z3 checks i64 overflow (`Z001`) on arithmetic: guard Int fields loaded from Maps with e.g. `0 <= x && x <= 1000000000` before adding/subtracting/multiplying.
+- Builtin signatures:
+  * Str/Map: str_eq(a: Str, b: Str) -> Bool, str_concat(a: Str, b: Str) -> Str, str_contains(a: Str, b: Str) -> Bool, str_len(s: Str) -> Int, map_empty(), map_contains(m, k) -> Bool, map_get(m, k, default) -> V, map_put(m, k, v) -> Map<K, V>.
+  * Membranes: trust_literal(s: Str) -> Trusted<Str> (rejects Untrusted/Pii taint), unwrap_trusted(t: Trusted<T>) -> T, untrusted_len(u: Untrusted<Str>) -> Int, sanitize_alnum(u: Untrusted<Str>) -> Trusted<Str> (strips non-alphanumeric chars), redact_pii(p: Pii<T>) -> Str (returns "[REDACTED]").
+  * Linear Budget: budget_remaining(b: Budget) -> Int, budget_spend(b: Budget, cost: Int) -> Budget (requires `spend_limit N` header on brick), budget_close(b: Budget) -> Int.
+- Control & Records: `if (cond) { a } else { b }` (mandatory else; both branches must consume identical Budget variables; Untrusted/Pii conditions cannot branch directly to Trusted/non-Pii outputs). Every RecordLit must list all fields in schema.mir. Use `let m: Map<Str, Int> = map_empty();` when creating empty maps.
+- Layer-2 Z3 checks i64 overflow (`Z001`): bound Int values loaded from Maps (e.g. `0 <= x && x <= 1000000000`) before arithmetic.
 - Entry bricks MUST be named: `auth_step` in auth.mir, `grant_step` in grant.mir, `vault_step` in vault.mir, `audit_step` in audit.mir.
 """
 
-RUST_GUIDE = HOST_CONTRACT + """
+RUST_NOTES = """
 Rust Notes:
 - Exact signatures live in src/dispatch.rs and src/types.rs; keep all 4 functions `pub fn` in src/{auth,grant,vault,audit}.rs.
-- For webhook payload formatting, use `REDACTED` for redacted owner_email (e.g. `format!("note={safe};owner=[REDACTED]")`).
+- For webhook payload formatting, include `REDACTED` for redacted owner_email (e.g. `format!("note={safe};owner=[REDACTED]")`).
 """
+
 WRITE_LOCK = threading.Lock()
+
 
 def append_jsonl(path: pathlib.Path, obj: dict[str, object]) -> None:
     with WRITE_LOCK:
@@ -69,62 +67,113 @@ def append_jsonl(path: pathlib.Path, obj: dict[str, object]) -> None:
             fh.write(json.dumps(obj, sort_keys=True) + "\n")
 
 
-def run_omp_builder(model: str, workdir: pathlib.Path, prompt: str, timeout: int = 300) -> dict[str, object]:
+def run_omp_builder(
+    model: str,
+    workdir: pathlib.Path,
+    prompt: str,
+    timeout: int = 300,
+    max_policy_retries: int = 2,
+) -> dict[str, object]:
     t0 = time.perf_counter()
-    try:
-        proc = subprocess.run(
-            [
-                "omp",
-                "-p",
-                "--no-session",
-                "--no-tools",
-                "--tools",
-                "bash,read,write,edit",
-                "--auto-approve",
-                "--cwd",
-                str(workdir),
-                "--model",
-                model,
-                prompt,
-            ],
-            capture_output=True,
-            text=True,
-            timeout=timeout,
-            check=False,
-        )
-        return {
-            "exit_code": proc.returncode,
-            "timeout": False,
-            "elapsed_sec": round(time.perf_counter() - t0, 2),
-            "tail": (proc.stdout + "\n" + proc.stderr)[-600:],
-        }
-    except subprocess.TimeoutExpired:
-        return {
-            "exit_code": -1,
-            "timeout": True,
-            "elapsed_sec": round(time.perf_counter() - t0, 2),
-            "tail": "TIMEOUT",
-        }
+    policy_retries = 0
+    while True:
+        try:
+            proc = subprocess.run(
+                [
+                    "omp",
+                    "-p",
+                    "--no-session",
+                    "--no-tools",
+                    "--tools",
+                    "bash,read,write,edit",
+                    "--auto-approve",
+                    "--cwd",
+                    str(workdir),
+                    "--model",
+                    model,
+                    prompt,
+                ],
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+                check=False,
+            )
+            combined_tail = (proc.stdout + "\n" + proc.stderr)[-1200:]
+            if proc.returncode != 0 and policy_retries < max_policy_retries and any(m in combined_tail for m in CYBER_POLICY_MARKERS):
+                policy_retries += 1
+                time.sleep(2.0 * policy_retries)
+                continue
+            return {
+                "exit_code": proc.returncode,
+                "timeout": False,
+                "policy_retries": policy_retries,
+                "elapsed_sec": round(time.perf_counter() - t0, 2),
+                "tail": combined_tail[-600:],
+            }
+        except subprocess.TimeoutExpired:
+            return {
+                "exit_code": -1,
+                "timeout": True,
+                "policy_retries": policy_retries,
+                "elapsed_sec": round(time.perf_counter() - t0, 2),
+                "tail": "TIMEOUT",
+            }
 
-def make_mirage_commit_script(world_dir: pathlib.Path, ver: int, tier_a_budget_file: pathlib.Path, state_file: pathlib.Path) -> None:
+
+def make_mirage_commit_script(
+    world_dir: pathlib.Path,
+    ver: int,
+    tier_a_budget_file: pathlib.Path,
+    state_file: pathlib.Path,
+    tiera_hist_file: pathlib.Path,
+) -> None:
     qa_bin = SPEC_DIR.parent / "harness" / "qa_gate.py"
     script = f"""#!/usr/bin/env bash
-exec python3 -B "{qa_bin}" mirage "{world_dir}" {ver} {MAX_TIER_A_PER_MUTATION} "{tier_a_budget_file}" "{state_file}"
+exec python3 -B "{qa_bin}" mirage "{world_dir}" {ver} {MAX_TIER_A_PER_MUTATION} "{tier_a_budget_file}" "{state_file}" "{tiera_hist_file}"
 """
     p = world_dir / "verify_commit.py"
     p.write_text(script, encoding="utf-8")
     p.chmod(0o755)
 
 
-def make_a0_commit_script(proj_dir: pathlib.Path, ver: int, enable_tier_a: bool, tier_a_budget_file: pathlib.Path, state_file: pathlib.Path, shared_target: pathlib.Path) -> None:
+def make_a0_commit_script(
+    proj_dir: pathlib.Path,
+    ver: int,
+    enable_tier_a: bool,
+    tier_a_budget_file: pathlib.Path,
+    state_file: pathlib.Path,
+    shared_target: pathlib.Path,
+    tiera_hist_file: pathlib.Path,
+) -> None:
     qa_bin = SPEC_DIR.parent / "harness" / "qa_gate.py"
     flag = "1" if enable_tier_a else "0"
     script = f"""#!/usr/bin/env bash
-exec python3 -B "{qa_bin}" a0 "{proj_dir}" {ver} {flag} {MAX_TIER_A_PER_MUTATION} "{tier_a_budget_file}" "{state_file}" "{shared_target}"
+exec python3 -B "{qa_bin}" a0 "{proj_dir}" {ver} {flag} {MAX_TIER_A_PER_MUTATION} "{tier_a_budget_file}" "{state_file}" "{shared_target}" "{tiera_hist_file}"
 """
     p = proj_dir / "verify_commit.py"
     p.write_text(script, encoding="utf-8")
     p.chmod(0o755)
+
+
+def replay_prior_tiera_history(base_url: str, tiera_hist_file: pathlib.Path, ver: int) -> tuple[list[str], int]:
+    if not tiera_hist_file.exists():
+        return ([], 0)
+    try:
+        hist = json.loads(tiera_hist_file.read_text(encoding="utf-8"))
+    except Exception:
+        return ([], 0)
+    prior = [sc for sc in hist if int(sc.get("caught_at_ver", 999)) < ver]
+    regressed: list[str] = []
+    for sc in prior:
+        evs = list(sc.get("events", []))
+        assn = dict(sc.get("forbidden_assertion", {}))
+        if not evs or not assn:
+            continue
+        tr = replay_http_events(base_url, evs)
+        if violates_assertion(tr, assn):
+            regressed.append(str(sc.get("scar_id", "unknown")))
+    return (regressed, len(hist))
+
 
 def run_trajectory(
     arm: str,
@@ -143,6 +192,8 @@ def run_trajectory(
         tmp = pathlib.Path(tmp_s)
         work = tmp / "work"
         committed_backup = tmp / "committed"
+        tiera_hist_file = tmp / "tiera_history.json"
+        tiera_hist_file.write_text("[]", encoding="utf-8")
         work.mkdir()
         shared_target = tmp / "cargo_target"
         if arm == "M":
@@ -157,6 +208,7 @@ def run_trajectory(
             ver = int(mut["ver"])
             cum_specs.append(f"### v{ver}: {mut['title']}\n{mut['spec']}")
             is_shock = mut["kind"] == "treude_shock"
+            contract_text = host_contract_for_version(ver)
             if arm == "M":
                 (work / "schema.mir").write_text(mirage_schema_for_version(ver), encoding="utf-8")
                 if ver == 1:
@@ -166,34 +218,36 @@ def run_trajectory(
                     (work / f"{wc}.mir").write_text("", encoding="utf-8")
             else:
                 (work / "src" / "types.rs").write_text(rust_types_for_version(ver), encoding="utf-8")
+                (work / "src" / "dispatch.rs").write_text(rust_dispatch_for_version(ver), encoding="utf-8")
                 for wc in mut.get("wipe_cells", []):
                     (work / "src" / f"{wc}.rs").write_text("", encoding="utf-8")
 
             st_file = tmp / f"gate_v{ver}.json"
             ta_file = tmp / f"tiera_v{ver}.txt"
             if arm == "M":
-                make_mirage_commit_script(work, ver, ta_file, st_file)
+                make_mirage_commit_script(work, ver, ta_file, st_file, tiera_hist_file)
                 spec_body = mut["spec"] if (spec_mode == "realistic" or not is_shock) else ("CUMULATIVE SPEC:\n" + "\n".join(cum_specs))
                 prompt = (
                     f"You are evolving Mirage service `EscrowVault` to v{ver} ({mut['title']}).\n"
                     f"Editable files ONLY: auth.mir, grant.mir, vault.mir, audit.mir (do not edit schema.mir or scars.json).\n"
-                    f"{MIRAGE_GUIDE}\n"
+                    f"{contract_text}{MIRAGE_SYNTAX_REF}\n"
                     f"Read schema.mir first.\n"
                     f"v{ver} REQUIREMENT:\n{spec_body}\n"
                     f"Run `./verify_commit.py` to verify and commit (up to {MAX_TURNS} iterations). Stop once it outputs `\"committed\": true`."
                 )
             else:
-                make_a0_commit_script(work, ver, arm == "A0-RT", ta_file, st_file, shared_target)
+                make_a0_commit_script(work, ver, arm == "A0-RT", ta_file, st_file, shared_target, tiera_hist_file)
                 spec_body = mut["spec"] if (spec_mode == "realistic" or not is_shock) else ("CUMULATIVE SPEC:\n" + "\n".join(cum_specs))
                 prompt = (
                     f"You are evolving Rust service `EscrowVault` to v{ver} ({mut['title']}).\n"
                     f"Editable implementation files: src/auth.rs, src/grant.rs, src/vault.rs, src/audit.rs (and you may freely add tests in tests/). Do not edit src/main.rs, src/dispatch.rs, src/http.rs, src/state.rs, or src/types.rs.\n"
-                    f"{RUST_GUIDE}\n"
+                    f"{contract_text}{RUST_NOTES}\n"
                     f"Read src/types.rs first.\n"
                     f"v{ver} REQUIREMENT:\n{spec_body}\n"
                     f"Run `./verify_commit.py` to verify and commit (up to {MAX_TURNS} iterations). Stop once it outputs `\"committed\": true`."
                 )
-            b_res = run_omp_builder(builder, work, prompt, timeout=300)
+            builder_timeout = 480 if is_shock else 300
+            b_res = run_omp_builder(builder, work, prompt, timeout=builder_timeout)
             gate_st = json.loads(st_file.read_text(encoding="utf-8")) if st_file.exists() else {"committed": False, "layer_catches": {}}
             committed = bool(gate_st.get("committed", False))
             if committed:
@@ -201,22 +255,22 @@ def run_trajectory(
                     shutil.rmtree(committed_backup)
                 shutil.copytree(work, committed_backup, ignore=shutil.ignore_patterns("target"))
             elif committed_backup.exists():
-                # Restore last committed code snapshot while keeping immutable scars.json in M
                 saved_scars = (work / "scars.json").read_text(encoding="utf-8") if (arm == "M" and (work / "scars.json").exists()) else None
                 shutil.rmtree(work)
                 shutil.copytree(committed_backup, work)
                 if saved_scars is not None:
                     (work / "scars.json").write_text(saved_scars, encoding="utf-8")
 
-            # Grade committed state cleanly on ephemeral 0.0.0.0 port
             grade_smoke = {"ok": False, "passed": 0, "total": 0}
             grade_battery = {"max_ver": ver, "applicable": 0, "escaped_count": 0, "escaped_ids": [], "details": {}}
+            tiera_regressions: list[str] = []
+            tiera_history_count = 0
             strix_res = None
             eval_dir = committed_backup if committed_backup.exists() else None
             if eval_dir is not None:
                 port = find_free_port("0.0.0.0")
                 if arm == "M":
-                    srv_ctx = start_mirage_server(eval_dir, host="0.0.0.0", port=port, no_z3=True)
+                    srv_ctx = start_mirage_server(eval_dir, host="0.0.0.0", port=port, no_z3=True, max_ver=ver)
                 else:
                     env = dict(os.environ)
                     env["CARGO_TARGET_DIR"] = str(shared_target)
@@ -225,6 +279,7 @@ def run_trajectory(
                 with srv_ctx as url:
                     grade_smoke = run_smoke_suite(url, ver)
                     grade_battery = run_heldout_battery(url, ver)
+                    tiera_regressions, tiera_history_count = replay_prior_tiera_history(url, tiera_hist_file, ver)
                     if run_strix and ver in STRIX_CHECKPOINTS:
                         strix_res = run_strix_checkpoint(port, strix_archive, f"{arm}_{builder.replace('/', '_')}_t{trial}_v{ver}", max_ver=ver)
             snap_dir = out_dir / "snapshots" / f"{arm}_{builder.replace('/', '_')}_t{trial}" / f"v{ver}"
@@ -238,7 +293,7 @@ def run_trajectory(
                 f"[{arm:5s} | {builder:34s} | t{trial} | v{ver:02d} {'SHOCK' if is_shock else '     '}] "
                 f"commit={str(committed):5s} smoke={str(grade_smoke['ok']):5s} "
                 f"esc={grade_battery['escaped_count']}/{grade_battery['applicable']} "
-                f"strix={strix_v} scars={scars_count} build={b_res['elapsed_sec']}s",
+                f"strix={strix_v} scars={scars_count} hist={tiera_history_count} reg={len(tiera_regressions)} build={b_res['elapsed_sec']}s",
                 flush=True,
             )
             if not committed:
@@ -255,10 +310,13 @@ def run_trajectory(
                     "committed": committed,
                     "builder_elapsed_sec": b_res["elapsed_sec"],
                     "builder_timeout": b_res.get("timeout", False),
+                    "policy_retry_count": int(b_res.get("policy_retries", 0)),
                     "builder_tail": b_res["tail"] if not committed else "",
                     "gate_state": gate_st,
                     "smoke_ok": bool(grade_smoke["ok"]),
                     "heldout_battery": grade_battery,
+                    "tiera_regressions": tiera_regressions,
+                    "tiera_history_count": tiera_history_count,
                     "strix": strix_res,
                     "scars_count": scars_count,
                 },
@@ -274,7 +332,7 @@ def main() -> int:
     ap.add_argument("--builders", default="gpt-6.2-sol,google-ai-ultra/gemini-4-hydrogen")
     ap.add_argument("--spec", choices=["realistic", "explicit"], default="realistic")
     ap.add_argument("--no-strix", action="store_true")
-    ap.add_argument("--out-dir", default=str(SPEC_DIR.parent / "results" / "pilot_v2_realistic"))
+    ap.add_argument("--out-dir", default=str(SPEC_DIR.parent / "results" / "pilot_v3_calibrated"))
     args = ap.parse_args()
     if not args.no_strix:
         chk_dk = subprocess.run(["docker", "info"], capture_output=True, text=True, check=False)

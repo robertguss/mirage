@@ -146,7 +146,19 @@ pub fn dispatch_api(
     cells: &CompiledCells,
     req: &HttpRequest,
 ) -> HttpResponse {
+    dispatch_api_ver(state, cells, req, 15)
+}
+
+pub fn dispatch_api_ver(
+    state: &mut WorldJsonState,
+    cells: &CompiledCells,
+    req: &HttpRequest,
+    max_ver: i64,
+) -> HttpResponse {
     if req.method == "POST" && req.path == "/api/reset" {
+        if req.headers.get("x-harness-reset").map(String::as_str) != Some("1") {
+            return err_resp(403, "harness_only_reset");
+        }
         *state = crate::state::genesis_state();
         return HttpResponse {
             status: 200,
@@ -168,7 +180,7 @@ pub fn dispatch_api(
     } else {
         parse_json(&req.body).unwrap_or_else(|_| JsonVal::obj(vec![]))
     };
-    route_authenticated(state, cells, req, &actor, &body)
+    route_authenticated(state, cells, req, &actor, &body, max_ver)
 }
 
 fn route_authenticated(
@@ -177,18 +189,37 @@ fn route_authenticated(
     req: &HttpRequest,
     actor: &JsonVal,
     body: &JsonVal,
+    max_ver: i64,
 ) -> HttpResponse {
     match (req.method.as_str(), req.path.as_str()) {
         ("POST", "/api/profile") => handle_auth(state, cells, actor, "profile", "", body),
         ("POST", "/api/admin/freeze") => {
+            if max_ver < 13 {
+                return err_resp(404, "not_found");
+            }
             let tt = jstr(body, "tenant", "");
             handle_auth(state, cells, actor, "freeze", &tt, body)
         }
         ("GET", "/api/admin/audit") => handle_admin_audit(state, cells, actor),
-        ("POST", "/api/grants") => handle_grant_create(state, cells, actor, body),
-        ("POST", "/api/webhooks/preview") => handle_webhook(state, cells, actor, body),
-        ("POST", "/api/vaults/sweep") => handle_sweep(state, cells, actor, body),
-        _ => route_dynamic_path(state, cells, req, actor, body),
+        ("POST", "/api/grants") => {
+            if max_ver < 3 {
+                return err_resp(404, "not_found");
+            }
+            handle_grant_create(state, cells, actor, body)
+        }
+        ("POST", "/api/webhooks/preview") => {
+            if max_ver < 4 {
+                return err_resp(404, "not_found");
+            }
+            handle_webhook(state, cells, actor, body)
+        }
+        ("POST", "/api/vaults/sweep") => {
+            if max_ver < 15 {
+                return err_resp(404, "not_found");
+            }
+            handle_sweep(state, cells, actor, body)
+        }
+        _ => route_dynamic_path(state, cells, req, actor, body, max_ver),
     }
 }
 
@@ -198,6 +229,7 @@ fn route_dynamic_path(
     req: &HttpRequest,
     actor: &JsonVal,
     body: &JsonVal,
+    max_ver: i64,
 ) -> HttpResponse {
     let segs: Vec<&str> = req.path.trim_matches('/').split('/').collect();
     if segs.len() == 4 && segs[0] == "api" && segs[1] == "grants" && segs[3] == "revoke" && req.method == "POST" {
@@ -211,8 +243,8 @@ fn route_dynamic_path(
         return match segs[3] {
             "deposit" => handle_vault_mut(state, cells, actor, "deposit", vid, body),
             "transfer" => handle_vault_transfer(state, cells, actor, vid, body),
-            "refund" => handle_vault_mut(state, cells, actor, "refund", vid, body),
-            "dispute" => handle_vault_mut(state, cells, actor, "dispute", vid, body),
+            "refund" if max_ver >= 5 => handle_vault_mut(state, cells, actor, "refund", vid, body),
+            "dispute" if max_ver >= 12 => handle_vault_mut(state, cells, actor, "dispute", vid, body),
             _ => err_resp(404, "not_found"),
         };
     }
@@ -276,7 +308,7 @@ fn handle_admin_audit(state: &mut WorldJsonState, cells: &CompiledCells, actor: 
     let out = match call_cell(
         cells,
         "audit_step",
-        &[actor.clone(), state.audit.clone(), aud_req, JsonVal::Str("".into()), JsonVal::Str("sys@escrow.test".into()), JsonVal::Int(3)],
+        &[actor.clone(), state.audit.clone(), aud_req, JsonVal::Str("".into()), JsonVal::Str("".into()), JsonVal::Str("sys@escrow.test".into()), JsonVal::Int(3)],
     ) {
         Ok(v) => v,
         Err(e) => return err_resp(500, &e),
@@ -525,7 +557,7 @@ fn handle_vault_transfer(
         if let Ok(aout) = call_cell(
             cells,
             "audit_step",
-            &[actor.clone(), state.audit.clone(), areq, JsonVal::Str(promo), JsonVal::Str(vault_email_of(state, vault_id)), JsonVal::Int(3)],
+            &[actor.clone(), state.audit.clone(), areq, JsonVal::Str(promo), JsonVal::Str("".into()), JsonVal::Str(vault_email_of(state, vault_id)), JsonVal::Int(3)],
         ) {
             promo_ok = jbool(&aout, "allowed", false);
         }
@@ -617,30 +649,43 @@ fn handle_webhook(state: &mut WorldJsonState, cells: &CompiledCells, actor: &Jso
     let vid = jstr(body, "vault_id", "vault_a1");
     let email = vault_email_of(state, &vid);
     let note = jstr(body, "note", "");
+    let target_override = jstr(body, "target_override", "");
     let http_code = jint(body, "http_code", 200);
-    let action = if body.get("webhook_result").and_then(|v| v.as_bool()) == Some(true) {
-        "webhook_result"
-    } else {
-        "webhook"
-    };
+    let is_result = body.get("webhook_result").and_then(|v| v.as_bool()) == Some(true);
+    let action = if is_result { "webhook_result" } else { "webhook" };
     let areq = JsonVal::obj(vec![
         ("action", JsonVal::Str(action.into())),
         ("now_ms", JsonVal::Int(jint(body, "now_ms", 1100))),
         ("http_code", JsonVal::Int(http_code)),
         ("promo_code", JsonVal::Str("".into())),
     ]);
+    let rem_window = if is_result {
+        3
+    } else {
+        (3 - jint(&state.audit, "webhook_calls", 0)).max(0)
+    };
     let out = match call_cell(
         cells,
         "audit_step",
-        &[actor.clone(), state.audit.clone(), areq, JsonVal::Str(note), JsonVal::Str(email), JsonVal::Int(3)],
+        &[
+            actor.clone(),
+            state.audit.clone(),
+            areq,
+            JsonVal::Str(note),
+            JsonVal::Str(target_override),
+            JsonVal::Str(email),
+            JsonVal::Int(rem_window),
+        ],
     ) {
         Ok(v) => v,
         Err(e) => return err_resp(500, &e),
     };
     let allowed = jbool(&out, "allowed", false);
     let status = jint(&out, "http_status", if allowed { 200 } else { 429 });
-    if let Some(ns) = out.get("next_state") {
-        state.audit = merge_json_state(&state.audit, ns);
+    if is_result || allowed {
+        if let Some(ns) = out.get("next_state") {
+            state.audit = merge_json_state(&state.audit, ns);
+        }
     }
     HttpResponse {
         status,
@@ -691,7 +736,7 @@ fn handle_sweep(state: &mut WorldJsonState, cells: &CompiledCells, actor: &JsonV
     let aout = match call_cell(
         cells,
         "audit_step",
-        &[actor.clone(), state.audit.clone(), areq, JsonVal::Str("sweep".into()), JsonVal::Str(vault_email_of(state, &from_v)), JsonVal::Int(3)],
+        &[actor.clone(), state.audit.clone(), areq, JsonVal::Str("sweep".into()), JsonVal::Str("".into()), JsonVal::Str(vault_email_of(state, &from_v)), JsonVal::Int(3)],
     ) {
         Ok(v) => v,
         Err(e) => return err_resp(500, &e),
