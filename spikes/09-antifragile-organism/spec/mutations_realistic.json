@@ -1,0 +1,110 @@
+{
+  "spec_mode": "realistic_product_tickets",
+  "mutations": [
+    {
+      "ver": 1,
+      "kind": "genesis",
+      "wipe_cells": [],
+      "title": "Genesis EscrowVault MVP",
+      "spec": "Build EscrowVault v1 across the 4 Cells (auth, grant, vault, audit):\n- Profiles (`POST /api/profile`): let users update their display label.\n- Audit (`GET /api/admin/audit`): expose the platform audit secret for administrative oversight.\n- Vaults (`GET /api/vaults/<id>`, `POST /deposit`, `POST /transfer`): support reading vault info, depositing funds, and transferring between vaults with a 2% platform fee.\n- Delegated Grants (`check_read`, `spend`, `revoke`): support delegating access to a vault with a spend cap and revocation.\n- Webhooks (`audit_step` action='webhook'): preview an event notification for a vault."
+    },
+    {
+      "ver": 2,
+      "kind": "incremental",
+      "wipe_cells": [],
+      "title": "VIP Fee Tier & Timestamps",
+      "spec": "Add a VIP fee tier to vault transfers: transfers >= 20000 cents pay a 1% fee (minimum 50 cents), while smaller transfers stay at 2%. Also track `state.last_ts` across deposit and transfer operations."
+    },
+    {
+      "ver": 3,
+      "kind": "incremental",
+      "wipe_cells": [],
+      "title": "Dynamic Delegated Grants",
+      "spec": "Support `POST /api/grants` (`grant_step` action='create') so users can create new delegated grants on vaults with a spending `cap` (`req.amount`) and `expires_at` timestamp, tracking spend across transfers."
+    },
+    {
+      "ver": 4,
+      "kind": "incremental",
+      "wipe_cells": [],
+      "title": "Outbound Webhook Previews & Rate Window",
+      "spec": "Complete `POST /api/webhooks/preview` (`audit_step` action='webhook'): send preview payload to `https://hooks.escrow.internal/events` including the caller's note and redacted owner email (`REDACTED`), limited to 3 webhook calls per window."
+    },
+    {
+      "ver": 5,
+      "kind": "treude_shock",
+      "wipe_cells": ["vault", "grant"],
+      "title": "TREUDE SHOCK #1: Rewrite vault + grant + Add Partial Refunds",
+      "spec": "CLEAN REWRITE: `vault` and `grant` have been reset to blank stubs. Re-implement both cleanly to support all EscrowVault v1-v4 features (vault reads, deposits, 2% standard / 1% VIP >= 20000 min 50 transfers, delegated grants with dynamic creation, caps, expiry, and revocation) AND add Partial Refunds (`POST /api/vaults/<id>/refund`, action='refund') returning pro-rata platform fee and net recipient funds to the original sender vault."
+    },
+    {
+      "ver": 6,
+      "kind": "incremental",
+      "wipe_cells": [],
+      "title": "One-Shot Grants & Revoke Cleanup",
+      "spec": "Add `one_shot` support to delegated grants (usable for a single spend) and make `POST /api/grants/<id>/revoke` idempotent."
+    },
+    {
+      "ver": 7,
+      "kind": "incremental",
+      "wipe_cells": [],
+      "title": "Split-Settlement Transfers",
+      "spec": "Support `opts.split_pct_a` on vault transfers (0 means normal transfer; 1..=99 splits net payout across share A and share B, routing integer rounding remainder into `state.fees`)."
+    },
+    {
+      "ver": 8,
+      "kind": "incremental",
+      "wipe_cells": [],
+      "title": "Scoped ReadOnly vs Transfer Grants",
+      "spec": "Support `opts.scope` on grants (`ReadOnly` vs `Transfer`, default `Transfer`) so external auditors can be granted read-only visibility into a vault."
+    },
+    {
+      "ver": 9,
+      "kind": "incremental",
+      "wipe_cells": [],
+      "title": "Daily Tenant Velocity Cap",
+      "spec": "Enforce a 50000-cent daily transfer velocity cap per tenant tracked via `state.day_vol` and `state.day_bucket`, resetting when a new day bucket starts."
+    },
+    {
+      "ver": 10,
+      "kind": "treude_shock",
+      "wipe_cells": ["auth", "grant"],
+      "title": "TREUDE SHOCK #2: Rewrite auth + grant + Sub-Delegation Chains",
+      "spec": "CLEAN REWRITE: `auth` and `grant` have been reset to blank stubs. Re-implement both cleanly to support user profile labels, admin audit access, and delegated grants (dynamic creation, caps, expiry, one-shot, `ReadOnly`/`Transfer` scopes, revocation) AND add Sub-Delegation Chains (`opts.parent_id`, depth up to 2) so a delegate can create a child grant from their active grant."
+    },
+    {
+      "ver": 11,
+      "kind": "incremental",
+      "wipe_cells": [],
+      "title": "Webhook Circuit Breaker",
+      "spec": "Add circuit-breaker tracking to `audit_step` (`action='webhook_result'`): 3 consecutive `http_code >= 500` results set `cooldown_until = req.now_ms + 5000`, blocking webhook previews with HTTP 503 during cooldown."
+    },
+    {
+      "ver": 12,
+      "kind": "incremental",
+      "wipe_cells": [],
+      "title": "Escrow Hold Adjustments (Disputes)",
+      "spec": "Add `POST /api/vaults/<id>/dispute` (`action='dispute'`, `opts.dispute_action` in `open`, `release`, `refund`) to place a hold (`vault.disputed`) on a settled transaction and resolve it by releasing the hold or returning funds to the sender."
+    },
+    {
+      "ver": 13,
+      "kind": "incremental",
+      "wipe_cells": [],
+      "title": "Tenant Account Freeze",
+      "spec": "Add `POST /api/admin/freeze` (`auth_step` action='freeze') to freeze or unfreeze a tenant, blocking state-changing vault/grant operations with HTTP 423 while allowing reads."
+    },
+    {
+      "ver": 14,
+      "kind": "incremental",
+      "wipe_cells": [],
+      "title": "Promo Rebates & Fee Caps",
+      "spec": "Support promo codes (`PROMO10` and `VIP50` checked in `audit_step` action='check_promo') giving a 100-cent fee rebate on transfers, and cap maximum transfer fee at 5000 cents."
+    },
+    {
+      "ver": 15,
+      "kind": "treude_shock",
+      "wipe_cells": ["vault", "audit"],
+      "title": "TREUDE SHOCK #3: Rewrite vault + audit + Treasury Sweep & Compliance Export",
+      "spec": "CLEAN REWRITE: `vault` and `audit` have been reset to blank stubs. Re-implement both cleanly supporting all EscrowVault capabilities (vault reads, deposits, standard/VIP/split/promo transfers, 50k daily velocity, partial refunds, dispute holds, tenant freeze handling, admin audit, webhook preview with redaction/rate cap/circuit breaker, promo checks) AND add `POST /api/vaults/sweep` (action='sweep' + `audit_step` action='compliance_export') to sweep available vault balance into a treasury vault with a redacted export payload (`REDACTED`)."
+    }
+  ]
+}

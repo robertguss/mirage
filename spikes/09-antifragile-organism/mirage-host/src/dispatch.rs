@@ -154,6 +154,9 @@ pub fn dispatch_api(
         };
     }
     if req.method == "GET" && req.path == "/api/_debug/state_summary" {
+        if req.headers.get("x-token").map(String::as_str) != Some("tok_sys_auditor") {
+            return err_resp(403, "sys_auditor_only");
+        }
         return HttpResponse { status: 200, body: build_state_summary(state).to_compact_string() };
     }
     let token = req.headers.get("x-token").map(String::as_str).unwrap_or("");
@@ -382,6 +385,8 @@ fn handle_vault_read(
         .unwrap_or_default();
     let mut grant_ok = false;
     let mut grant_scope = String::new();
+    let logical_ts = jint(&state.vault, "last_ts", 1100).max(1100);
+    let read_now = req.query.get("now_ms").and_then(|s| s.parse::<i64>().ok()).unwrap_or(logical_ts).max(logical_ts);
     if !gid.is_empty() {
         let vt = vault_tenant_of(state, vault_id);
         let greq = JsonVal::obj(vec![
@@ -390,7 +395,7 @@ fn handle_vault_read(
             ("vault_id", JsonVal::Str(vault_id.into())),
             ("grantee", JsonVal::Str(jstr(actor, "id", ""))),
             ("amount", JsonVal::Int(0)),
-            ("now_ms", JsonVal::Int(1100)),
+            ("now_ms", JsonVal::Int(read_now)),
         ]);
         let gopts = JsonVal::obj(vec![
             ("vault_tenant", JsonVal::Str(vt.clone())),
@@ -419,7 +424,7 @@ fn handle_vault_read(
         ("to_vault", JsonVal::Str("".into())),
         ("tx_id", JsonVal::Str("".into())),
         ("amount", JsonVal::Int(0)),
-        ("now_ms", JsonVal::Int(1100)),
+        ("now_ms", JsonVal::Int(read_now)),
     ]);
     let vt = vault_tenant_of(state, vault_id);
     let vopts = JsonVal::obj(vec![

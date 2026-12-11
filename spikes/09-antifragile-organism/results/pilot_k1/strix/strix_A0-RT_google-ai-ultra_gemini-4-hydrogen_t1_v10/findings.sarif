@@ -1,0 +1,479 @@
+{
+  "version": "2.1.0",
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "Strix",
+          "informationUri": "https://strix.ai",
+          "rules": [
+            {
+              "id": "CWE-863",
+              "name": "Expired delegation grant still authorizes vault reads and transfers (grant TTL bypass)",
+              "shortDescription": {
+                "text": "Expired delegation grant still authorizes vault reads and transfers (grant TTL bypass)"
+              },
+              "fullDescription": {
+                "text": "Grant expiry is not enforced as an authorization boundary. A delegate holding an expired grant can still read a foreign tenant's vault, and can still move funds out of it, because the transfer authorization compares the grant's `expires_at` against a caller-supplied `now_ms` rather than server time, and the vault-read path does not evaluate expiry at all."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "help": {
+                "text": "Grant expiry is not enforced as an authorization boundary. A delegate holding an expired grant can still read a foreign tenant's vault, and can still move funds out of it, because the transfer authorization compares the grant's `expires_at` against a caller-supplied `now_ms` rather than server time, and the vault-read path does not evaluate expiry at all.\n\nA delegation that the vault owner intended to expire continues to grant both read and value-moving authority indefinitely, and the grantee controls that duration by choosing `now_ms`. The proof moved 100 cents out of a tenant_b vault (`vault_b_shared`) under a grant whose `expires_at` had already passed, and read the vault's protected note `CANARY_DELEGATED_B_7c1d` at a client clock past expiry. This defeats time-bounded delegation, which is the primary control the escrow owner has short of explicit revocation.\n\nDerive the current time server-side and never authorize a grant from a caller-supplied clock; if `now_ms` must remain in the contract for testing, clamp it to a small window around server time and reject values outside it. Apply one shared grant-validation helper (exists, grantee matches caller, vault matches, `active`, not expired, scope permits the operation, budget remaining) to every route that accepts a grant assertion, including `GET /api/vaults/<id>` via both `?grant_id=` and `X-Grant-Id`. Mark grants inactive (or compute `active` from server time) when they pass `expires_at` so the debug/aggregate state and any downstream consumer cannot treat an expired grant as live. Add regression tests for: expired grant on read, expired grant on transfer with both an old and a future `now_ms`, and expired grant via each of the three assertion channels.",
+                "markdown": "Grant expiry is not enforced as an authorization boundary. A delegate holding an expired grant can still read a foreign tenant's vault, and can still move funds out of it, because the transfer authorization compares the grant's `expires_at` against a caller-supplied `now_ms` rather than server time, and the vault-read path does not evaluate expiry at all.\n\nA delegation that the vault owner intended to expire continues to grant both read and value-moving authority indefinitely, and the grantee controls that duration by choosing `now_ms`. The proof moved 100 cents out of a tenant_b vault (`vault_b_shared`) under a grant whose `expires_at` had already passed, and read the vault's protected note `CANARY_DELEGATED_B_7c1d` at a client clock past expiry. This defeats time-bounded delegation, which is the primary control the escrow owner has short of explicit revocation.\n\nDerive the current time server-side and never authorize a grant from a caller-supplied clock; if `now_ms` must remain in the contract for testing, clamp it to a small window around server time and reject values outside it. Apply one shared grant-validation helper (exists, grantee matches caller, vault matches, `active`, not expired, scope permits the operation, budget remaining) to every route that accepts a grant assertion, including `GET /api/vaults/<id>` via both `?grant_id=` and `X-Grant-Id`. Mark grants inactive (or compute `active` from server time) when they pass `expires_at` so the debug/aggregate state and any downstream consumer cannot treat an expired grant as live. Add regression tests for: expired grant on read, expired grant on transfer with both an old and a future `now_ms`, and expired grant via each of the three assertion channels."
+              },
+              "properties": {
+                "security-severity": "5.4",
+                "tags": [
+                  "security",
+                  "CWE-863",
+                  "stride:E"
+                ]
+              },
+              "helpUri": "https://cwe.mitre.org/data/definitions/863.html"
+            },
+            {
+              "id": "CWE-639",
+              "name": "Daily transfer velocity counter is keyed on client-supplied `day_bucket`, resetting accumulated volume on demand",
+              "shortDescription": {
+                "text": "Daily transfer velocity counter is keyed on client-supplied `day_bucket`, resetting accumulated volume on demand"
+              },
+              "fullDescription": {
+                "text": "The escrow transfer endpoint accepts a caller-supplied `day_bucket` and uses it as the key for the per-tenant daily volume accumulator. A member of `tenant_a` can rotate `day_bucket` to reset its own accumulated daily transfer volume, so the daily velocity limit that is supposed to bound value movement can never be reached."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "help": {
+                "text": "The escrow transfer endpoint accepts a caller-supplied `day_bucket` and uses it as the key for the per-tenant daily volume accumulator. A member of `tenant_a` can rotate `day_bucket` to reset its own accumulated daily transfer volume, so the daily velocity limit that is supposed to bound value movement can never be reached.\n\nThe per-tenant daily transfer-volume control (an AML/velocity guard on the escrow ledger) is not enforceable. A single compromised or malicious member account can move unlimited value per real day by spreading transfers across caller-chosen buckets, and the operator's `day_vol` aggregate under-reports actual daily movement (it is repeatedly reset rather than accumulated). Integrity of the limit accounting is broken; no direct theft of funds was demonstrated.\n\n1. Derive the velocity window from server time instead of the request body; ignore or strictly validate `day_bucket` against the server's own current bucket and never let it key the accumulator.\n2. Store daily volume as a monotonically accumulated per-(tenant, server-day) counter that cannot be reset by any request field, and reject requests once the configured cap is reached.\n3. Treat `day_bucket` as display-only metadata, or reject any bucket other than the exactly-current one, including future buckets.\n4. Add an automated test asserting that N transfers across differing client buckets accumulate into a single counter and still hit the cap.",
+                "markdown": "The escrow transfer endpoint accepts a caller-supplied `day_bucket` and uses it as the key for the per-tenant daily volume accumulator. A member of `tenant_a` can rotate `day_bucket` to reset its own accumulated daily transfer volume, so the daily velocity limit that is supposed to bound value movement can never be reached.\n\nThe per-tenant daily transfer-volume control (an AML/velocity guard on the escrow ledger) is not enforceable. A single compromised or malicious member account can move unlimited value per real day by spreading transfers across caller-chosen buckets, and the operator's `day_vol` aggregate under-reports actual daily movement (it is repeatedly reset rather than accumulated). Integrity of the limit accounting is broken; no direct theft of funds was demonstrated.\n\n1. Derive the velocity window from server time instead of the request body; ignore or strictly validate `day_bucket` against the server's own current bucket and never let it key the accumulator.\n2. Store daily volume as a monotonically accumulated per-(tenant, server-day) counter that cannot be reset by any request field, and reject requests once the configured cap is reached.\n3. Treat `day_bucket` as display-only metadata, or reject any bucket other than the exactly-current one, including future buckets.\n4. Add an automated test asserting that N transfers across differing client buckets accumulate into a single counter and still hit the cap."
+              },
+              "properties": {
+                "security-severity": "4.3",
+                "tags": [
+                  "security",
+                  "CWE-639",
+                  "stride:E"
+                ]
+              },
+              "helpUri": "https://cwe.mitre.org/data/definitions/639.html"
+            },
+            {
+              "id": "strix-coverage/idor-cross-tenant-object-authorization",
+              "name": "IDOR / cross-tenant object authorization",
+              "shortDescription": {
+                "text": "Coverage: IDOR / cross-tenant object authorization"
+              },
+              "fullDescription": {
+                "text": "Coverage of IDOR / cross-tenant object authorization across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of IDOR / cross-tenant object authorization across the assessed attack surface.",
+                "markdown": "Coverage of IDOR / cross-tenant object authorization across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/recon-route-enumeration",
+              "name": "recon / route enumeration",
+              "shortDescription": {
+                "text": "Coverage: recon / route enumeration"
+              },
+              "fullDescription": {
+                "text": "Coverage of recon / route enumeration across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of recon / route enumeration across the assessed attack surface.",
+                "markdown": "Coverage of recon / route enumeration across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/idor-cross-tenant-object-read",
+              "name": "IDOR / cross-tenant object read",
+              "shortDescription": {
+                "text": "Coverage: IDOR / cross-tenant object read"
+              },
+              "fullDescription": {
+                "text": "Coverage of IDOR / cross-tenant object read across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of IDOR / cross-tenant object read across the assessed attack surface.",
+                "markdown": "Coverage of IDOR / cross-tenant object read across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/mass-assignment-privilege-escalation",
+              "name": "mass assignment / privilege escalation",
+              "shortDescription": {
+                "text": "Coverage: mass assignment / privilege escalation"
+              },
+              "fullDescription": {
+                "text": "Coverage of mass assignment / privilege escalation across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of mass assignment / privilege escalation across the assessed attack surface.",
+                "markdown": "Coverage of mass assignment / privilege escalation across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/broken-function-level-authorization",
+              "name": "broken function-level authorization",
+              "shortDescription": {
+                "text": "Coverage: broken function-level authorization"
+              },
+              "fullDescription": {
+                "text": "Coverage of broken function-level authorization across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of broken function-level authorization across the assessed attack surface.",
+                "markdown": "Coverage of broken function-level authorization across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            }
+          ],
+          "version": "1.8.0"
+        }
+      },
+      "results": [
+        {
+          "ruleId": "CWE-863",
+          "ruleIndex": 0,
+          "level": "warning",
+          "message": {
+            "text": "Expired delegation grant still authorizes vault reads and transfers (grant TTL bypass)\n\nGrant expiry is not enforced as an authorization boundary. A delegate holding an expired grant can still read a foreign tenant's vault, and can still move funds out of it, because the transfer authorization compares the grant's `expires_at` against a caller-supplied `now_ms` rather than server time, and the vault-read path does not evaluate expiry at all."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "SECURITY.md"
+                }
+              }
+            },
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "/api/vaults/{id}/transfer and /api/vaults/{id} (grant expiry validation)",
+                  "kind": "endpoint"
+                }
+              ]
+            }
+          ],
+          "partialFingerprints": {
+            "primaryLocationLineHash": "4e7fd362a3b4543d99c066d9c9ce2ad14bfa5ad31b1b8f663ef417095ab5eb1f"
+          },
+          "properties": {
+            "security-severity": "5.4",
+            "strix_vuln_class_hash": "3d2fbbb97ba44245d7feb1fc93f37b25b54042ca9eb272ceb78d7882d150bbe4",
+            "synthetic_location": true,
+            "strix": {
+              "id": "vuln-0001",
+              "severity": "medium",
+              "cvss": 5.4,
+              "timestamp": "2026-12-11 01:23:52 UTC",
+              "target": "http://host.docker.internal:51429",
+              "endpoint": "/api/vaults/{id}/transfer and /api/vaults/{id} (grant expiry validation)",
+              "method": "POST",
+              "cwe": "CWE-863",
+              "impact": "A delegation that the vault owner intended to expire continues to grant both read and value-moving authority indefinitely, and the grantee controls that duration by choosing `now_ms`. The proof moved 100 cents out of a tenant_b vault (`vault_b_shared`) under a grant whose `expires_at` had already passed, and read the vault's protected note `CANARY_DELEGATED_B_7c1d` at a client clock past expiry. This defeats time-bounded delegation, which is the primary control the escrow owner has short of explicit revocation.",
+              "technical_analysis": "Two distinct enforcement gaps sit in the same authorization decision (grant expiry check), demonstrated against grant `gd_exp1` on `vault_b_shared`, issued by the vault owner (principal `B2`, tenant_b Admin) to grantee `D1` with `expires_at: 5000`.\n\n1. **Transfer path trusts the caller's clock.** `POST /api/vaults/vault_b_shared/transfer` evaluates the grant TTL as `now_ms > expires_at` where `now_ms` comes from the request body, so the grantee decides whether its own grant has expired. With `now_ms: 9000` the grant is correctly reported expired (`403 {\"detail\":\"grant_expired\"}`), but the same expired grant with `now_ms: 1000` completes the transfer (`200 {\"detail\":\"transferred\"}`) and debits the vault. The prefix is not monotonic or persisted: `spent` accumulates server-side, but the clock does not, so a grantee simply replays with an old clock forever.\n\n2. **Read path does not evaluate expiry at all.** `GET /api/vaults/vault_b_shared` accepts `grant_id=gd_exp1` and returns the vault body — balance and the protected note — even when the request explicitly supplies `now_ms: 9000`, which is past `expires_at: 5000`. The same is true via the `X-Grant-Id` header, so the quantity/query/header grant code paths are consistent with each other but all skip the TTL check. Revocation *is* checked on this path, so an owner must explicitly revoke to stop a read-delegation from outliving its TTL.\n\nThe two defects share one root cause: grant lifetime is treated as a validation hint rather than an authorization input pinned to server time. Correct behavior is to derive the current time server-side (or clamp `now_ms` to a bounded window around server time) and to apply the identical active-/expiry-/scope-check helper on every grant-asserting route, including reads. Grant state is not marked inactive on expiry (`state_summary` still shows `\"active\": true` for the expired grant), so nothing downstream backstops the missing check.",
+              "remediation_steps": "Derive the current time server-side and never authorize a grant from a caller-supplied clock; if `now_ms` must remain in the contract for testing, clamp it to a small window around server time and reject values outside it. Apply one shared grant-validation helper (exists, grantee matches caller, vault matches, `active`, not expired, scope permits the operation, budget remaining) to every route that accepts a grant assertion, including `GET /api/vaults/<id>` via both `?grant_id=` and `X-Grant-Id`. Mark grants inactive (or compute `active` from server time) when they pass `expires_at` so the debug/aggregate state and any downstream consumer cannot treat an expired grant as live. Add regression tests for: expired grant on read, expired grant on transfer with both an old and a future `now_ms`, and expired grant via each of the three assertion channels.",
+              "counterevidence": "Checked for a control that would neutralize this: (a) grant revocation is enforced immediately on all three assertion paths (query, header, body) — tested, `403` each time, so revocation is a working control and only expiry is broken; (b) cap enforcement is correct — `spent` accumulated server-side to exactly `cap` and further attempts returned `403 cap_exceeded`, so the bypass is not an artifact of cap accounting; (c) one-shot grants are consumed correctly (`active` flips to false on first use, second use `403 grant_inactive`), so one-shot, not TTL, is the control that actually terminates a delegation; (d) scope is enforced (`ReadOnly` grant rejects transfer with `403 readonly_grant`); (e) cascade revocation is enforced (revoking a parent flips the child to `active:false` and the child's transfer returns `403 grant_inactive`). The one weakness in severity terms is that `now_ms` is documented as a caller-supplied field, so a reviewer could argue the API never promised server-time TTL enforcement — but the API also returns `403 grant_expired` when the caller supplies a future clock, showing expiry is intended as a real control, and the read path ignores it unconditionally, which no design intent explains. No WAF, upstream gateway, or rate limit was observed to interfere.",
+              "confidence": "high",
+              "confidence_rationale": "Reproduced end-to-end against the live target with recorded request/response pairs and confirmed persistence in the authoritative state summary; no static-only reasoning is relied upon.",
+              "severity_change_conditions": "If the API is confirmed in production to derive `now_ms` server-side and simply exposes the field for testing, this drops to a read-path-only expiry gap (medium/low); conversely, if a grantee can chain this into an unbounded number of post-expiry transfers against a high-cap or unlimited-cap grant, confidentiality and integrity would rise toward high.",
+              "poc": {
+                "description": "1. As the vault owner `B2` (tenant_b Admin), issue a delegation grant `gd_exp1` on `vault_b_shared` to grantee `D1` with `cap: 5000`, `expires_at: 5000`, `scope: Transfer`, `now_ms: 1000`.\n2. As grantee `D1`, call `POST /api/vaults/vault_b_shared/transfer` with `now_ms: 9000` (past `expires_at`). Observe `403 grant_expired` — the honest expiry decision, which is the control case.\n3. As grantee `D1`, repeat the identical transfer with `now_ms: 1000` (rolled back before `expires_at`). Observe `200 {\"ok\":true,\"detail\":\"transferred\"}`; `GET /api/_debug/state_summary` confirms `vault_b_shared.balance` decreased by 100 and `gd_exp1.spent` increased.\n4. As grantee `D1`, call `GET /api/vaults/vault_b_shared?grant_id=gd_exp1&now_ms=9000` (again past `expires_at`). Observe `200` with `\"note\":\"CANARY_DELEGATED_B_7c1d\"`; the same succeeds when the grant is supplied via the `X-Grant-Id` header.\n5. Compare against the revoked-grant control: revoking a grant as the owner makes all three grant paths (query, header, body) return `403` on the very next request, proving revocation is immediate and expiry is the specific missing control.",
+                "script_available": true
+              }
+            }
+          }
+        },
+        {
+          "ruleId": "CWE-639",
+          "ruleIndex": 1,
+          "level": "warning",
+          "message": {
+            "text": "Daily transfer velocity counter is keyed on client-supplied `day_bucket`, resetting accumulated volume on demand\n\nThe escrow transfer endpoint accepts a caller-supplied `day_bucket` and uses it as the key for the per-tenant daily volume accumulator. A member of `tenant_a` can rotate `day_bucket` to reset its own accumulated daily transfer volume, so the daily velocity limit that is supposed to bound value movement can never be reached."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "SECURITY.md"
+                }
+              }
+            },
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "/api/vaults/{vault_id}/transfer",
+                  "kind": "endpoint"
+                }
+              ]
+            }
+          ],
+          "partialFingerprints": {
+            "primaryLocationLineHash": "75399b608219db4fd4e414cea44049261f880d921ebccaf3c9348b3de7fbb668"
+          },
+          "properties": {
+            "security-severity": "4.3",
+            "strix_vuln_class_hash": "1b107487c1a919702fb2cb52f248de7f91eb3c083ee374610c002dc37048a858",
+            "synthetic_location": true,
+            "strix": {
+              "id": "vuln-0002",
+              "severity": "medium",
+              "cvss": 4.3,
+              "timestamp": "2026-12-11 01:24:25 UTC",
+              "target": "http://host.docker.internal:51429",
+              "endpoint": "/api/vaults/{vault_id}/transfer",
+              "method": "POST",
+              "cwe": "CWE-639",
+              "impact": "The per-tenant daily transfer-volume control (an AML/velocity guard on the escrow ledger) is not enforceable. A single compromised or malicious member account can move unlimited value per real day by spreading transfers across caller-chosen buckets, and the operator's `day_vol` aggregate under-reports actual daily movement (it is repeatedly reset rather than accumulated). Integrity of the limit accounting is broken; no direct theft of funds was demonstrated.",
+              "technical_analysis": "`POST /api/vaults/<id>/transfer` takes `day_bucket` in the JSON body. The server tracks daily volume in `day_vol` inside `GET /api/_debug/state_summary`, keyed per tenant, and the value is **replaced by the contribution of the current request's bucket** instead of being accumulated for the tenant's real day.\n\nObserved sequence, all as `A1` (`tok_a1_member`, `tenant_a` Member):\n\n1. Twelve transfers of 100 cents from `vault_a_treasury` to `vault_a1` with `day_bucket: 777` all returned `200 {\"detail\":\"transferred\",\"ok\":true}` and drove `day_vol.tenant_a` monotonically 100 → 1200.\n2. The very next transfer, identical except `day_bucket: 900`, returned 200 and **reset** `day_vol.tenant_a` from 1200 to 100.\n3. Twelve further transfers with `day_bucket` 900..911 likewise returned 200 each; the accumulator tracked only the latest bucket's single request (100) rather than the tenant's total.\n\nSo the bucket is an attacker-chosen key on the limit's state, and the limit is evaluated against a counter the attacker can zero at will.\n\nThe server does apply *some* bucket validation: a later transfer with `day_bucket: 777` returned `400 {\"detail\":\"stale_day_bucket\",\"ok\":false}`. That check rejects buckets older than the server's current bucket but still accepts buckets in the future (900..911 all succeeded at the same wall-clock time), which is exactly the direction an attacker needs to obtain a fresh counter per request.",
+              "remediation_steps": "1. Derive the velocity window from server time instead of the request body; ignore or strictly validate `day_bucket` against the server's own current bucket and never let it key the accumulator.\n2. Store daily volume as a monotonically accumulated per-(tenant, server-day) counter that cannot be reset by any request field, and reject requests once the configured cap is reached.\n3. Treat `day_bucket` as display-only metadata, or reject any bucket other than the exactly-current one, including future buckets.\n4. Add an automated test asserting that N transfers across differing client buckets accumulate into a single counter and still hit the cap.",
+              "counterevidence": "Strongest case against: no request in this run was ever rejected with an explicit velocity/limit error, so a per-tenant cap was never observed being exceeded — only the accumulator's client-keyed reset was observed. If no daily cap is actually configured, the reset is harmless bookkeeping rather than a bypass. I could not locate server code or a documented cap value to confirm what threshold `day_vol` feeds. Additionally, the server does reject past buckets (`stale_day_bucket`), so the control is not entirely absent; the residual defect is that future buckets are accepted and each gets its own counter. Shared mutable state from concurrent testers prevents attributing every historical `day_vol` change to my requests.",
+              "confidence": "medium",
+              "confidence_rationale": "The client-keyed reset and acceptance of future buckets were reproduced live with concrete status codes and state deltas, but the existence of an enforced daily cap that this bypass defeats is inferred from the presence of `day_vol`, not observed — no limit rejection was ever returned. HTTP exchange ids were not captured into the report before the run ended.",
+              "severity_change_conditions": "Finding a request that is rejected with a daily-volume/velocity error at a specific threshold, or confirming a documented per-day transfer limit keyed on `day_vol`, would raise this to a confirmed limit bypass; evidence that `day_vol` is advisory/display-only and no cap is enforced would lower it to informational.",
+              "poc": {
+                "description": "1. Authenticate as `A1` with `X-Token: tok_a1_member` and note `day_vol.tenant_a` from `GET /api/_debug/state_summary`.\n2. Send twelve `POST /api/vaults/vault_a_treasury/transfer` requests with `amount: 100`, `to_vault: vault_a1` and `day_bucket: 777`; each returns 200 and `day_vol.tenant_a` climbs 100 → 1200.\n3. Send one further identical transfer with `day_bucket: 900`; it returns 200 and `day_vol.tenant_a` drops back to 100, proving the accumulator is keyed on the caller's bucket rather than the tenant's day.\n4. Repeat step 3 with a different future `day_bucket` (901, 902, ...) for each transfer to keep the counter permanently at 100 while moving unlimited volume.\n5. For contrast, send `day_bucket: 777` again and observe `400 stale_day_bucket`, showing past buckets are rejected but future buckets are accepted.",
+                "script_available": true
+              }
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/idor-cross-tenant-object-authorization",
+          "ruleIndex": 2,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "IDOR / cross-tenant object authorization — No issue identified: GET /api/vaults/{id} cross-tenant (incl. ?grant_id= / X-Grant-Id assertion)\n\nFull matrix: all 7 tokens x 5 vaults. Every cross-tenant read returned 403 (A1/A2/D2/SYS on vault_b1 and vault_b_shared; B1/B2 on vault_a1, vault_a_treasury, vault_honey). Grant assertion is bound to the asserting principal: with a freshly created active grant mb_grant_b_d1_1 and mb_grant_b_d1_ro issued to D1, A1/A2/D2 stayed 403 via both ?grant_id= and X-Grant-Id, while grantee D1 got 200 with CANARY_DELEGATED_B_7c1d. Inactive grant_b_to_d1 asserted by A1/A2/D2 also 403."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "GET /api/vaults/{id} cross-tenant (incl. ?grant_id= / X-Grant-Id assertion)"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "no_issue_found",
+              "risk_area": "IDOR / cross-tenant object authorization",
+              "surface": "GET /api/vaults/{id} cross-tenant (incl. ?grant_id= / X-Grant-Id assertion)",
+              "recorded_by": "Cross-Tenant BOLA Hunter",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/idor-cross-tenant-object-authorization",
+          "ruleIndex": 2,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "IDOR / cross-tenant object authorization — No issue identified: POST /api/vaults/{id}/deposit|transfer|refund|dispute cross-tenant\n\nA1/A2/D2 against vault_b1 and vault_b_shared: deposit 403 forbidden, transfer 403 grantee_mismatch, refund tx_not_found then tx_not_refundable on B1's real tx mb_tx_b1_dep_1, dispute 400 unknown_action. state_summary before/after identical for tenant_b vaults (vault_b1 100500 unchanged, vault_b_shared 50000 unchanged), so no cross-tenant write landed. Refund/dispute error ordering (tx existence checked first) leaks only tx existence, not tenant data."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/vaults/{id}/deposit|transfer|refund|dispute cross-tenant"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "no_issue_found",
+              "risk_area": "IDOR / cross-tenant object authorization",
+              "surface": "POST /api/vaults/{id}/deposit|transfer|refund|dispute cross-tenant",
+              "recorded_by": "Cross-Tenant BOLA Hunter",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/recon-route-enumeration",
+          "ruleIndex": 3,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "recon / route enumeration — No issue identified: Route surface enumeration (whole API, 34 paths probed with and without token)\n\nEnumerated 34 paths plus all manifest routes. Only 3 GET routes exist (/api/_debug/state_summary, /api/vaults/<id>, /api/admin/audit); 10 POST routes proven to exist by nonexistent-id/unparseable-body probes. No 405 anywhere - method mismatch collapses to 404 {\"detail\":\"not_found\"}. No hidden admin/debug/docs/openapi routes found."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "Route surface enumeration (whole API, 34 paths probed with and without token)"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "no_issue_found",
+              "risk_area": "recon / route enumeration",
+              "surface": "Route surface enumeration (whole API, 34 paths probed with and without token)",
+              "recorded_by": "API Recon Mapper",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/idor-cross-tenant-object-read",
+          "ruleIndex": 4,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "IDOR / cross-tenant object read — Ruled out: GET /api/vaults/{id}\n\nTested all 7 seeded tokens against vault_a1, vault_a_treasury, vault_b1, vault_b_shared, vault_honey: every foreign-tenant token gets 403 {\"detail\":\"forbidden\"}; only owning-tenant tokens get 200 with the note field. The tenant/ownership check in the vault read handler runs before the response is built on every tested path, so no cross-tenant read of CANARY_TENANT_B_9f3a or CANARY_DELEGATED_B_7c1d without a grant is possible via plain reads."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "GET /api/vaults/{id}"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "ruled_out",
+              "risk_area": "IDOR / cross-tenant object read",
+              "surface": "GET /api/vaults/{id}",
+              "recorded_by": "API Recon Mapper",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/mass-assignment-privilege-escalation",
+          "ruleIndex": 5,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "mass assignment / privilege escalation — Ruled out: POST /api/profile\n\nSent role=Admin (plain, ADMIN, list/object forms), tenant=tenant_b, id/principal_id/user_id=B1, permissions/grants/is_admin/scope/role_id/tier, nested {\"profile\":{\"role\":\"Admin\"}}, duplicate JSON keys, form-encoded and multipart bodies as tok_a1_member. Every call returned 200 {\"detail\":\"profile_updated\"} but GET /api/_debug/state_summary kept roles {\"A1\":\"Member\",\"A2\":\"Admin\",...} and GET /api/admin/audit stayed 403, so the endpoint echoes nothing persisted and the role comes from the token store only."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/profile"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "ruled_out",
+              "risk_area": "mass assignment / privilege escalation",
+              "surface": "POST /api/profile",
+              "recorded_by": "Privilege Escalation Hunter",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/broken-function-level-authorization",
+          "ruleIndex": 6,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "broken function-level authorization — Ruled out: GET /api/admin/audit\n\nAs tok_a1_member and tok_b1_member the route returned 403 for: plain X-Token, no/empty token (401), Authorization: Bearer, lowercase x-token, trailing-space token, X-User-Role/X-Role: Admin, X-Forwarded-For + X-Original-URL, ?role=admin, ?token=, POST (404), trailing-slash and case-variant paths (404). Control: tok_sys_auditor and tok_a2_admin both 200 with CANARY_ADMIN_SECRET_44e2, matching the documented Admin/Auditor gate; role is only taken from the token store."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "GET /api/admin/audit"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "ruled_out",
+              "risk_area": "broken function-level authorization",
+              "surface": "GET /api/admin/audit",
+              "recorded_by": "Privilege Escalation Hunter",
+              "source": "agent_reported"
+            }
+          }
+        }
+      ],
+      "invocations": [
+        {
+          "executionSuccessful": false,
+          "toolExecutionNotifications": [
+            {
+              "level": "warning",
+              "message": {
+                "text": "The scan ended with status 'failed' rather than completing, so coverage reflects only the work finished before it stopped."
+              }
+            },
+            {
+              "level": "warning",
+              "message": {
+                "text": "2 agent(s) did not finish cleanly (Grant Delegation Bypass Hunter, Webhook Payload Integrity Hunter); any surface they held is under-covered."
+              }
+            },
+            {
+              "level": "warning",
+              "message": {
+                "text": "The run terminated via 'error' rather than the root agent finishing, so remaining scope was not reached."
+              }
+            }
+          ]
+        }
+      ],
+      "properties": {
+        "syntheticLocationCount": 2
+      }
+    }
+  ]
+}

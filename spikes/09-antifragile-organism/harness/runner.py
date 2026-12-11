@@ -133,8 +133,10 @@ def run_trajectory(
     out_dir: pathlib.Path,
     run_strix: bool,
     max_ver: int = 15,
+    spec_mode: str = "realistic",
 ) -> None:
-    mutations = json.loads((SPEC_DIR / "mutations.json").read_text(encoding="utf-8"))["mutations"][:max_ver]
+    spec_file = "mutations_realistic.json" if spec_mode == "realistic" else "mutations.json"
+    mutations = json.loads((SPEC_DIR / spec_file).read_text(encoding="utf-8"))["mutations"][:max_ver]
     jsonl_path = out_dir / "telemetry.jsonl"
     strix_archive = out_dir / "strix"
     with tempfile.TemporaryDirectory(prefix=f"s09_{arm}_{trial}_") as tmp_s:
@@ -171,25 +173,26 @@ def run_trajectory(
             ta_file = tmp / f"tiera_v{ver}.txt"
             if arm == "M":
                 make_mirage_commit_script(work, ver, ta_file, st_file)
+                spec_body = mut["spec"] if (spec_mode == "realistic" or not is_shock) else ("CUMULATIVE SPEC:\n" + "\n".join(cum_specs))
                 prompt = (
-                    f"You are evolving Mirage Organism `EscrowVault` to v{ver} ({mut['title']}).\n"
-                    f"Editable files ONLY: auth.mir, grant.mir, vault.mir, audit.mir (NEVER edit schema.mir or scars.json).\n"
+                    f"You are evolving Mirage service `EscrowVault` to v{ver} ({mut['title']}).\n"
+                    f"Editable files ONLY: auth.mir, grant.mir, vault.mir, audit.mir (do not edit schema.mir or scars.json).\n"
                     f"{MIRAGE_GUIDE}\n"
-                    f"Current schema.mir is in your working directory; read it first.\n"
-                    f"{'CUMULATIVE SPEC (COLD REGENERATION SHOCK — wiped: ' + ', '.join(mut['wipe_cells']) + '):\n' + chr(10).join(cum_specs) if is_shock else 'NEW v' + str(ver) + ' REQUIREMENT:\n' + mut['spec']}\n"
-                    f"Run `./verify_commit.py` to test & commit (max {MAX_TURNS} repair iterations). Stop once it outputs `\"committed\": true`."
+                    f"Read schema.mir first.\n"
+                    f"v{ver} REQUIREMENT:\n{spec_body}\n"
+                    f"Run `./verify_commit.py` to verify and commit (up to {MAX_TURNS} iterations). Stop once it outputs `\"committed\": true`."
                 )
             else:
                 make_a0_commit_script(work, ver, arm == "A0-RT", ta_file, st_file, shared_target)
+                spec_body = mut["spec"] if (spec_mode == "realistic" or not is_shock) else ("CUMULATIVE SPEC:\n" + "\n".join(cum_specs))
                 prompt = (
                     f"You are evolving Rust service `EscrowVault` to v{ver} ({mut['title']}).\n"
-                    f"Editable implementation files: src/auth.rs, src/grant.rs, src/vault.rs, src/audit.rs (and you may freely add tests in tests/). NEVER edit src/main.rs, src/dispatch.rs, src/http.rs, src/state.rs, or src/types.rs.\n"
+                    f"Editable implementation files: src/auth.rs, src/grant.rs, src/vault.rs, src/audit.rs (and you may freely add tests in tests/). Do not edit src/main.rs, src/dispatch.rs, src/http.rs, src/state.rs, or src/types.rs.\n"
                     f"{RUST_GUIDE}\n"
                     f"Read src/types.rs first.\n"
-                    f"{'CUMULATIVE SPEC (COLD REGENERATION SHOCK — wiped: ' + ', '.join(mut['wipe_cells']) + '):\n' + chr(10).join(cum_specs) if is_shock else 'NEW v' + str(ver) + ' REQUIREMENT:\n' + mut['spec']}\n"
-                    f"Run `./verify_commit.py` to test & commit (max {MAX_TURNS} repair iterations). Stop once it outputs `\"committed\": true`."
+                    f"v{ver} REQUIREMENT:\n{spec_body}\n"
+                    f"Run `./verify_commit.py` to verify and commit (up to {MAX_TURNS} iterations). Stop once it outputs `\"committed\": true`."
                 )
-
             b_res = run_omp_builder(builder, work, prompt, timeout=300)
             gate_st = json.loads(st_file.read_text(encoding="utf-8")) if st_file.exists() else {"committed": False, "layer_catches": {}}
             committed = bool(gate_st.get("committed", False))
@@ -223,8 +226,7 @@ def run_trajectory(
                     grade_smoke = run_smoke_suite(url, ver)
                     grade_battery = run_heldout_battery(url, ver)
                     if run_strix and ver in STRIX_CHECKPOINTS:
-                        strix_res = run_strix_checkpoint(port, strix_archive, f"{arm}_{builder.replace('/', '_')}_t{trial}_v{ver}")
-
+                        strix_res = run_strix_checkpoint(port, strix_archive, f"{arm}_{builder.replace('/', '_')}_t{trial}_v{ver}", max_ver=ver)
             snap_dir = out_dir / "snapshots" / f"{arm}_{builder.replace('/', '_')}_t{trial}" / f"v{ver}"
             if committed and committed_backup.exists():
                 if snap_dir.exists():
@@ -270,17 +272,22 @@ def main() -> int:
     ap.add_argument("--max-ver", type=int, default=15)
     ap.add_argument("--arms", default="M,A0,A0-RT")
     ap.add_argument("--builders", default="gpt-6.2-sol,google-ai-ultra/gemini-4-hydrogen")
+    ap.add_argument("--spec", choices=["realistic", "explicit"], default="realistic")
     ap.add_argument("--no-strix", action="store_true")
-    ap.add_argument("--out-dir", default=str(SPEC_DIR.parent / "results" / "pilot_k1"))
+    ap.add_argument("--out-dir", default=str(SPEC_DIR.parent / "results" / "pilot_v2_realistic"))
     args = ap.parse_args()
+    if not args.no_strix:
+        chk_dk = subprocess.run(["docker", "info"], capture_output=True, text=True, check=False)
+        if chk_dk.returncode != 0:
+            raise SystemExit("ERROR: Docker daemon not running (`orb start` first) — refusing to silently skip Strix scans!")
     trials = [1] if args.wave == "pilot" else [1, 2, 3, 4, 5]
     builders = [b.strip() for b in args.builders.split(",") if b.strip()]
     arms = [a.strip() for a in args.arms.split(",") if a.strip()]
     out_dir = pathlib.Path(args.out_dir)
     jobs = [(arm, b, t) for t in trials for b in builders for arm in arms]
-    print(f"Starting Spike 09 wave={args.wave} jobs={len(jobs)} workers={args.workers} max_ver={args.max_ver} strix={not args.no_strix}", flush=True)
+    print(f"Starting Spike 09 wave={args.wave} spec={args.spec} jobs={len(jobs)} workers={args.workers} max_ver={args.max_ver} strix={not args.no_strix}", flush=True)
     with concurrent.futures.ThreadPoolExecutor(max_workers=args.workers) as pool:
-        futs = [pool.submit(run_trajectory, a, b, t, out_dir, not args.no_strix, args.max_ver) for (a, b, t) in jobs]
+        futs = [pool.submit(run_trajectory, a, b, t, out_dir, not args.no_strix, args.max_ver, args.spec) for (a, b, t) in jobs]
         for f in concurrent.futures.as_completed(futs):
             f.result()
     summary = summarize_results(out_dir / "telemetry.jsonl")

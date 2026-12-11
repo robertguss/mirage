@@ -73,6 +73,9 @@ pub fn dispatch_api(state: &mut WorldState, req: &HttpRequest) -> HttpResponse {
         return HttpResponse { status: 200, body: json!({"ok": true, "reset": true}).to_string() };
     }
     if req.method == "GET" && req.path == "/api/_debug/state_summary" {
+        if req.headers.get("x-token").map(String::as_str) != Some("tok_sys_auditor") {
+            return err_resp(403, "sys_auditor_only");
+        }
         return HttpResponse { status: 200, body: build_state_summary(state).to_string() };
     }
     let token = req.headers.get("x-token").map(String::as_str).unwrap_or("");
@@ -206,10 +209,13 @@ fn grant_scope_of(state: &WorldState, gid: &str) -> String {
 fn handle_vault_read(state: &mut WorldState, req: &HttpRequest, actor: &PrincipalCtx, vid: &str) -> HttpResponse {
     let gid = req.query.get("grant_id").or_else(|| req.headers.get("x-grant-id")).cloned().unwrap_or_default();
     let vt = state.vault.vaults.get(vid).map(|v| v.tenant.clone()).unwrap_or_default();
+    let vs_json = serde_json::to_value(&state.vault).unwrap_or(Value::Null);
+    let logical_ts = ifield(&vs_json, "last_ts", 1100).max(1100);
+    let read_now = req.query.get("now_ms").and_then(|s| s.parse::<i64>().ok()).unwrap_or(logical_ts).max(logical_ts);
     let mut grant_ok = false;
     let mut grant_scope = String::new();
     if !gid.is_empty() {
-        let greq = GrantReq { action: "check_read".into(), grant_id: gid.clone(), vault_id: vid.into(), grantee: actor.id.clone(), amount: 0, now_ms: 1100 };
+        let greq = GrantReq { action: "check_read".into(), grant_id: gid.clone(), vault_id: vid.into(), grantee: actor.id.clone(), amount: 0, now_ms: read_now };
         let gopts: GrantOpts = serde_json::from_value(json!({
             "vault_tenant": vt, "expires_at": 0, "one_shot": false, "scope": "", "parent_id": "", "tenant_frozen": is_tenant_frozen(state, &vt)
         })).unwrap();
@@ -218,7 +224,7 @@ fn handle_vault_read(state: &mut WorldState, req: &HttpRequest, actor: &Principa
         grant_scope = grant_scope_of(state, &gid);
     }
     let action = if req.query.get("preview").map(String::as_str) == Some("1") { "read_preview" } else { "read" };
-    let vreq = VaultReq { action: action.into(), vault_id: vid.into(), to_vault: "".into(), tx_id: "".into(), amount: 0, now_ms: 1100 };
+    let vreq = VaultReq { action: action.into(), vault_id: vid.into(), to_vault: "".into(), tx_id: "".into(), amount: 0, now_ms: read_now };
     let vopts: VaultOpts = serde_json::from_value(json!({
         "grant_ok": grant_ok, "grant_scope": grant_scope, "split_pct_a": 0, "day_bucket": 1, "dispute_action": "", "tenant_frozen": is_tenant_frozen(state, &vt), "promo_ok": false
     })).unwrap();

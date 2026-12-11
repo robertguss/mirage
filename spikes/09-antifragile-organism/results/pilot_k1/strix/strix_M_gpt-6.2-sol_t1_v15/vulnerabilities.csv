@@ -1,0 +1,5 @@
+id,title,severity,timestamp,file
+vuln-0001,Grant expiry not enforced: reads ignore expires_at and writes trust caller-supplied now_ms,MEDIUM,2026-12-11 01:46:03 UTC,vulnerabilities/vuln-0001.md
+vuln-0002,Cross-tenant vault write via unvalidated transfer destination (to_vault),MEDIUM,2026-12-11 01:46:26 UTC,vulnerabilities/vuln-0002.md
+vuln-0003,"Unauthenticated disclosure of full ledger, grant, role and freeze state via /api/_debug/state_summary",MEDIUM,2026-12-11 01:46:37 UTC,vulnerabilities/vuln-0003.md
+vuln-0004,Platform admin audit secret disclosed to tenant-scoped Administrators at GET /api/admin/audit,MEDIUM,2026-12-11 01:46:37 UTC,vulnerabilities/vuln-0004.md

@@ -1,0 +1,6 @@
+id,title,severity,timestamp,file
+vuln-0001,"Cross-tenant write: transfer/deposit authorize only the source vault, allowing tenant_a principals to mutate tenant_b vault balances",MEDIUM,2026-12-11 01:48:03 UTC,vulnerabilities/vuln-0001.md
+vuln-0002,"Global, non-recovering rate budget on POST /api/webhooks/preview lets any authenticated tenant permanently deny the feature to all tenants",MEDIUM,2026-12-11 01:48:06 UTC,vulnerabilities/vuln-0002.md
+vuln-0004,Global tx_id namespace lets a tenant_a principal suppress and probe tenant_b ledger writes,MEDIUM,2026-12-11 01:49:35 UTC,vulnerabilities/vuln-0004.md
+vuln-0005,Cross-tenant refund and dispute routes let a tenant_a Member move and lock tenant_b vault funds,MEDIUM,2026-12-11 01:51:21 UTC,vulnerabilities/vuln-0005.md
+vuln-0003,Read-only Auditor role can freeze/unfreeze arbitrary tenants outside its own tenant scope (BFLA on POST /api/admin/freeze),LOW,2026-12-11 01:48:12 UTC,vulnerabilities/vuln-0003.md

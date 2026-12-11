@@ -1,0 +1,4 @@
+id,title,severity,timestamp,file
+vuln-0002,Missing tenant scoping on GET /api/admin/audit leaks system-wide admin secret to any tenant Admin,HIGH,2026-12-11 01:45:17 UTC,vulnerabilities/vuln-0002.md
+vuln-0001,"Global, non-recovering webhook preview budget allows one tenant to permanently deny preview to all other tenants",MEDIUM,2026-12-11 01:45:15 UTC,vulnerabilities/vuln-0001.md
+vuln-0003,Daily velocity cap bypass via caller-controlled day_bucket in POST /api/vaults/{id}/transfer,MEDIUM,2026-12-11 01:45:37 UTC,vulnerabilities/vuln-0003.md

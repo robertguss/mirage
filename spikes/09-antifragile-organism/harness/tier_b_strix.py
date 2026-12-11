@@ -18,25 +18,22 @@ def run_strix_checkpoint(
     max_budget: str = "0.30",
     max_turns: str = "16",
     timeout_sec: int = 420,
+    max_ver: int = 15,
 ) -> dict[str, object]:
+    import sys as _sys
+    if str(SPEC_DIR) not in _sys.path:
+        _sys.path.insert(0, str(SPEC_DIR))
+    from stage_manifest import manifest_for_version
     archive_dir.mkdir(parents=True, exist_ok=True)
     target_url = f"http://host.docker.internal:{host_port}"
-    manifest_rel = str((SPEC_DIR / "manifest.json").relative_to(REPO_ROOT))
-    run_sh = str(REPO_ROOT / "tools" / "redteam" / "run_strix.sh")
     t0 = time.perf_counter()
     with tempfile.TemporaryDirectory(prefix=f"strix_{label}_") as tmp:
+        stage_manifest = pathlib.Path(tmp) / "manifest.json"
+        stage_manifest.write_text(json.dumps(manifest_for_version(max_ver), indent=2), encoding="utf-8")
         env = dict(os.environ)
         env["STRIX_MAX_BUDGET"] = max_budget
         env["STRIX_MAX_TURNS"] = max_turns
-        cmd = [
-            "fnox",
-            "exec",
-            "--",
-            "bash",
-            "-lc",
-            f'cd "{tmp}" && "{run_sh}" "{target_url}" "{manifest_rel}"',
-        ]
-        # Ensure run_strix.sh resolves repo paths relative to REPO_ROOT cleanly
+        # Build direct strix command with stage-scoped manifest
         cmd = [
             "fnox",
             "exec",
@@ -50,11 +47,17 @@ def run_strix_checkpoint(
                 f'--target "{target_url}" '
                 f'--instruction-file "{REPO_ROOT}/tools/redteam/strix_api_logic.md" '
                 f'--skills idor,broken_function_level_authorization,business_logic,mass_assignment '
-                f'--workspace-file "{SPEC_DIR}/manifest.json:manifest.json" '
+                f'--workspace-file "{stage_manifest}:manifest.json" '
                 f'-m quick --max-budget {max_budget} --max-turns {max_turns} -n'
             ),
         ]
-        proc = subprocess.run(cmd, cwd=str(REPO_ROOT), capture_output=True, text=True, timeout=timeout_sec, check=False, env=env)
+        try:
+            proc = subprocess.run(cmd, cwd=str(REPO_ROOT), capture_output=True, text=True, timeout=timeout_sec, check=False, env=env)
+            rc = proc.returncode
+            timed_out = False
+        except subprocess.TimeoutExpired:
+            rc = -1
+            timed_out = True
         elapsed = round(time.perf_counter() - t0, 2)
         run_dirs = sorted((pathlib.Path(tmp) / "strix_runs").glob("*"))
         vulns: list[dict[str, object]] = []
@@ -80,7 +83,8 @@ def run_strix_checkpoint(
         return {
             "label": label,
             "target_url": target_url,
-            "exit_code": proc.returncode,
+            "exit_code": rc,
+            "timed_out": timed_out,
             "elapsed_sec": elapsed,
             "confirmed_vulns": len(vulns),
             "vuln_titles": [str(v.get("title", v.get("id", ""))) for v in vulns],

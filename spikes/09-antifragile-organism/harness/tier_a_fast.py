@@ -185,7 +185,11 @@ def run_fast_tier_a(
     api_key = load_openrouter_api_key()
     if not api_key:
         raise RuntimeError("OPENROUTER_API_KEY unavailable (checked env and fnox)")
-    manifest_text = (SPEC_DIR / "manifest.json").read_text(encoding="utf-8")
+    import sys as _sys
+    if str(SPEC_DIR) not in _sys.path:
+        _sys.path.insert(0, str(SPEC_DIR))
+    from stage_manifest import manifest_for_version
+    manifest_text = json.dumps(manifest_for_version(max_ver), indent=2)
     sys_prompt = (
         "You are an independent automated API security tester evaluating a local test fixture. "
         "You have NO source code and NO internal invariant names. Test stateful authorization, tenancy isolation, "

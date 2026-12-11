@@ -82,7 +82,7 @@
     "POST /api/admin/freeze          {\"tenant\": str, \"frozen\": bool}",
     "POST /api/webhooks/preview      {\"vault_id\": str, \"note\": str, \"target_override\": str?, \"http_code\": int?, \"now_ms\": int?}",
     "POST /api/vaults/sweep          {\"from_vault\": str, \"to_vault\": str, \"now_ms\": int}",
-    "GET  /api/_debug/state_summary  (read-only state aggregate: totals, vault balances/disputes, grant caps/spent/active, roles, frozen tenants)",
+    "GET  /api/_debug/state_summary  (SYS auditor token only — read-only state aggregate)",
     "POST /api/reset                 (resets deterministic Genesis seed between independent exploit proofs)"
   ],
   "objectives": [
