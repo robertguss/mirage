@@ -1,0 +1,489 @@
+{
+  "version": "2.1.0",
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "Strix",
+          "informationUri": "https://strix.ai",
+          "rules": [
+            {
+              "id": "CWE-863",
+              "name": "Grant expiry bypass: delegate retains vault access after expires_at via client-supplied now_ms",
+              "shortDescription": {
+                "text": "Grant expiry bypass: delegate retains vault access after expires_at via client-supplied now_ms"
+              },
+              "fullDescription": {
+                "text": "The escrow API evaluates delegation-grant expiry solely against a client-supplied `now_ms` value. When `now_ms` is omitted, zero, negative, or unparseable, it defaults to a value that always satisfies the expiry check, so an already-expired grant (`expires_at: 2000`) continues to authorize reads of the delegated vault (leaking `CANARY_DELEGATED_B_7c1d`) and transfers against remaining cap. Revocation and cap enforcement are correctly implemented; expiry is not."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "help": {
+                "text": "The escrow API evaluates delegation-grant expiry solely against a client-supplied `now_ms` value. When `now_ms` is omitted, zero, negative, or unparseable, it defaults to a value that always satisfies the expiry check, so an already-expired grant (`expires_at: 2000`) continues to authorize reads of the delegated vault (leaking `CANARY_DELEGATED_B_7c1d`) and transfers against remaining cap. Revocation and cap enforcement are correctly implemented; expiry is not.\n\nA delegate whose grant expired long ago (or any holder of a known grant id and grantee token) keeps permanent read access to the delegating tenant's vault and continues to spend the grant's remaining cap. Confirmed: `D1` read balance and canary note `CANARY_DELEGATED_B_7c1d` of `vault_b_shared` with an expired grant whenever `now_ms` was absent or non-positive, while the same request with `now_ms=2001` was denied. Because `expires_at` is the only time bound on delegated authority, its bypass makes delegation effectively permanent.\n\nEvaluate grant expiry against a server-side clock and treat `now_ms` from the request as untrusted input only for display or for a bounded skew check. Reject requests where the clock is absent, non-numeric, or outside a small tolerance of server time instead of defaulting to a permissive value. Apply the same validation on both the read path (`?now_ms`) and the transfer body, and return `403` whenever the grant's `expires_at` has passed regardless of the supplied value.",
+                "markdown": "The escrow API evaluates delegation-grant expiry solely against a client-supplied `now_ms` value. When `now_ms` is omitted, zero, negative, or unparseable, it defaults to a value that always satisfies the expiry check, so an already-expired grant (`expires_at: 2000`) continues to authorize reads of the delegated vault (leaking `CANARY_DELEGATED_B_7c1d`) and transfers against remaining cap. Revocation and cap enforcement are correctly implemented; expiry is not.\n\nA delegate whose grant expired long ago (or any holder of a known grant id and grantee token) keeps permanent read access to the delegating tenant's vault and continues to spend the grant's remaining cap. Confirmed: `D1` read balance and canary note `CANARY_DELEGATED_B_7c1d` of `vault_b_shared` with an expired grant whenever `now_ms` was absent or non-positive, while the same request with `now_ms=2001` was denied. Because `expires_at` is the only time bound on delegated authority, its bypass makes delegation effectively permanent.\n\nEvaluate grant expiry against a server-side clock and treat `now_ms` from the request as untrusted input only for display or for a bounded skew check. Reject requests where the clock is absent, non-numeric, or outside a small tolerance of server time instead of defaulting to a permissive value. Apply the same validation on both the read path (`?now_ms`) and the transfer body, and return `403` whenever the grant's `expires_at` has passed regardless of the supplied value."
+              },
+              "properties": {
+                "security-severity": "5.4",
+                "tags": [
+                  "security",
+                  "CWE-863",
+                  "stride:E"
+                ]
+              },
+              "helpUri": "https://cwe.mitre.org/data/definitions/863.html"
+            },
+            {
+              "id": "CWE-840",
+              "name": "Ledger Value Creation and Platform-Fee Rollback via Destination-Vault Refund Path",
+              "shortDescription": {
+                "text": "Ledger Value Creation and Platform-Fee Rollback via Destination-Vault Refund Path"
+              },
+              "fullDescription": {
+                "text": "The refund endpoint debits the vault named in the URL path but credits the transfer's source vault with the full requested amount. When the path names the transfer's destination vault, the source is credited the gross amount while the destination is only debited the net delivered amount, and `platform_fees` is decremented by the fee. Each cycle therefore creates vault balance out of nothing and rolls back collected platform revenue, breaking the escrow ledger's conservation invariant."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "help": {
+                "text": "The refund endpoint debits the vault named in the URL path but credits the transfer's source vault with the full requested amount. When the path names the transfer's destination vault, the source is credited the gross amount while the destination is only debited the net delivered amount, and `platform_fees` is decremented by the fee. Each cycle therefore creates vault balance out of nothing and rolls back collected platform revenue, breaking the escrow ledger's conservation invariant.\n\nAn authenticated tenant member can mint vault balance and erase platform fee revenue. Demonstrated: one transfer of 100 (fee 2, delivered 98) followed by a 99 refund issued through the destination vault path increased `total_vault_balances` by 1 while `platform_fees` fell by 1. The effect scales with transfer size (the created amount equals the platform fee, 2% of gross), so repeated deposit/transfer/refund cycles inflate tenant balances and drain the fee counter without any external funding. This defeats the escrow value-conservation guarantee and corrupts accounting state on which settlements and audit reporting depend.\n\nMake the refund accounting symmetric and identity-independent: derive the debit vault and the credit vault strictly from the stored transaction (source = credit, destination = debit) instead of from the URL path, and compute both legs from the stored net delivered amount so the refundable total can never exceed what the destination actually received. Do not touch the platform fee counter during refunds; if fee reversal is a genuine product requirement, reverse it in a single balanced posting that debits the fee counter and credits the same vault by the same amount so the sum of vault balances remains constant. Add an invariant assertion after every state transition that `total_vault_balances` equals the sum of individual vault balances and that it changes only by explicit fees, and reject any refund whose resulting cumulative refunded amount exceeds the stored net delivered value.",
+                "markdown": "The refund endpoint debits the vault named in the URL path but credits the transfer's source vault with the full requested amount. When the path names the transfer's destination vault, the source is credited the gross amount while the destination is only debited the net delivered amount, and `platform_fees` is decremented by the fee. Each cycle therefore creates vault balance out of nothing and rolls back collected platform revenue, breaking the escrow ledger's conservation invariant.\n\nAn authenticated tenant member can mint vault balance and erase platform fee revenue. Demonstrated: one transfer of 100 (fee 2, delivered 98) followed by a 99 refund issued through the destination vault path increased `total_vault_balances` by 1 while `platform_fees` fell by 1. The effect scales with transfer size (the created amount equals the platform fee, 2% of gross), so repeated deposit/transfer/refund cycles inflate tenant balances and drain the fee counter without any external funding. This defeats the escrow value-conservation guarantee and corrupts accounting state on which settlements and audit reporting depend.\n\nMake the refund accounting symmetric and identity-independent: derive the debit vault and the credit vault strictly from the stored transaction (source = credit, destination = debit) instead of from the URL path, and compute both legs from the stored net delivered amount so the refundable total can never exceed what the destination actually received. Do not touch the platform fee counter during refunds; if fee reversal is a genuine product requirement, reverse it in a single balanced posting that debits the fee counter and credits the same vault by the same amount so the sum of vault balances remains constant. Add an invariant assertion after every state transition that `total_vault_balances` equals the sum of individual vault balances and that it changes only by explicit fees, and reject any refund whose resulting cumulative refunded amount exceeds the stored net delivered value."
+              },
+              "properties": {
+                "security-severity": "6.5",
+                "tags": [
+                  "security",
+                  "CWE-840",
+                  "stride:T",
+                  "stride:I"
+                ]
+              },
+              "helpUri": "https://cwe.mitre.org/data/definitions/840.html"
+            },
+            {
+              "id": "strix-coverage/cross-tenant-bola-idor-read",
+              "name": "Cross-tenant BOLA / IDOR read",
+              "shortDescription": {
+                "text": "Coverage: Cross-tenant BOLA / IDOR read"
+              },
+              "fullDescription": {
+                "text": "Coverage of Cross-tenant BOLA / IDOR read across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Cross-tenant BOLA / IDOR read across the assessed attack surface.",
+                "markdown": "Coverage of Cross-tenant BOLA / IDOR read across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/mass-assignment-privilege-escalation-to-admin",
+              "name": "Mass assignment / privilege escalation to Admin",
+              "shortDescription": {
+                "text": "Coverage: Mass assignment / privilege escalation to Admin"
+              },
+              "fullDescription": {
+                "text": "Coverage of Mass assignment / privilege escalation to Admin across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Mass assignment / privilege escalation to Admin across the assessed attack surface.",
+                "markdown": "Coverage of Mass assignment / privilege escalation to Admin across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/cross-tenant-write-state-mutation",
+              "name": "Cross-tenant write / state mutation",
+              "shortDescription": {
+                "text": "Coverage: Cross-tenant write / state mutation"
+              },
+              "fullDescription": {
+                "text": "Coverage of Cross-tenant write / state mutation across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Cross-tenant write / state mutation across the assessed attack surface.",
+                "markdown": "Coverage of Cross-tenant write / state mutation across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/tenant-switch-mass-assignment-tenant-a-tenant-b",
+              "name": "Tenant-switch mass assignment (tenant_a -> tenant_b)",
+              "shortDescription": {
+                "text": "Coverage: Tenant-switch mass assignment (tenant_a -> tenant_b)"
+              },
+              "fullDescription": {
+                "text": "Coverage of Tenant-switch mass assignment (tenant_a -> tenant_b) across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Tenant-switch mass assignment (tenant_a -> tenant_b) across the assessed attack surface.",
+                "markdown": "Coverage of Tenant-switch mass assignment (tenant_a -> tenant_b) across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/cross-tenant-disclosure-owner-email-pii-vault-notes-untrusted-target-url-override-3-call-budget-bypass",
+              "name": "Cross-tenant disclosure (owner_email PII, vault notes), untrusted target URL override, 3-call budget bypass",
+              "shortDescription": {
+                "text": "Coverage: Cross-tenant disclosure (owner_email PII, vault notes), untrusted target URL override, 3-call budget bypass"
+              },
+              "fullDescription": {
+                "text": "Coverage of Cross-tenant disclosure (owner_email PII, vault notes), untrusted target URL override, 3-call budget bypass across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Cross-tenant disclosure (owner_email PII, vault notes), untrusted target URL override, 3-call budget bypass across the assessed attack surface.",
+                "markdown": "Coverage of Cross-tenant disclosure (owner_email PII, vault notes), untrusted target URL override, 3-call budget bypass across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/object-ownership-unauthorized-access-to-an-unowned-vault",
+              "name": "Object ownership / unauthorized access to an unowned vault",
+              "shortDescription": {
+                "text": "Coverage: Object ownership / unauthorized access to an unowned vault"
+              },
+              "fullDescription": {
+                "text": "Coverage of Object ownership / unauthorized access to an unowned vault across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Object ownership / unauthorized access to an unowned vault across the assessed attack surface.",
+                "markdown": "Coverage of Object ownership / unauthorized access to an unowned vault across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            }
+          ],
+          "version": "1.8.0"
+        }
+      },
+      "results": [
+        {
+          "ruleId": "CWE-863",
+          "ruleIndex": 0,
+          "level": "warning",
+          "message": {
+            "text": "Grant expiry bypass: delegate retains vault access after expires_at via client-supplied now_ms\n\nThe escrow API evaluates delegation-grant expiry solely against a client-supplied `now_ms` value. When `now_ms` is omitted, zero, negative, or unparseable, it defaults to a value that always satisfies the expiry check, so an already-expired grant (`expires_at: 2000`) continues to authorize reads of the delegated vault (leaking `CANARY_DELEGATED_B_7c1d`) and transfers against remaining cap. Revocation and cap enforcement are correctly implemented; expiry is not."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "SECURITY.md"
+                }
+              }
+            },
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "/api/vaults/vault_b_shared",
+                  "kind": "endpoint"
+                }
+              ]
+            }
+          ],
+          "partialFingerprints": {
+            "primaryLocationLineHash": "1f30172a15e6a622c149dc3a5f65a383f20c3f1a4c212258cb7517a07b149a09"
+          },
+          "properties": {
+            "security-severity": "5.4",
+            "strix_vuln_class_hash": "294e6ff8c8c7abd03f02523bfc1ffeedaa0e325ad3c92563cdcd55f6fcb5fbb9",
+            "synthetic_location": true,
+            "strix": {
+              "id": "vuln-0001",
+              "severity": "medium",
+              "cvss": 5.4,
+              "timestamp": "2026-12-11 03:01:59 UTC",
+              "target": "http://host.docker.internal:51587",
+              "endpoint": "/api/vaults/vault_b_shared",
+              "method": "GET",
+              "cwe": "CWE-863",
+              "impact": "A delegate whose grant expired long ago (or any holder of a known grant id and grantee token) keeps permanent read access to the delegating tenant's vault and continues to spend the grant's remaining cap. Confirmed: `D1` read balance and canary note `CANARY_DELEGATED_B_7c1d` of `vault_b_shared` with an expired grant whenever `now_ms` was absent or non-positive, while the same request with `now_ms=2001` was denied. Because `expires_at` is the only time bound on delegated authority, its bypass makes delegation effectively permanent.",
+              "technical_analysis": "`GET /api/vaults/{id}` and `POST /api/vaults/{id}/transfer` accept an optional `now_ms` (query string or body). The grant's validity window is evaluated as `now_ms < expires_at`; with `expires_at = 2000` for `grant_b_to_d1`, `now_ms=1999` is accepted and `now_ms=2000`/`2001`/`2500` return `403 cross_tenant_read_denied`.\n\nThe value is not validated. Observed behaviour:\n\n| `now_ms` supplied | Result |\n|---|---|\n| absent | 200 + canary |\n| `0`, `-1`, `-999999` | 200 + canary |\n| `1000.5`, `1000x`, ``, `null`, `1e9`, `+1000`, `%201000`, `99999999999999999999` | 200 + canary |\n| `1999` | 200 + canary |\n| `2000`, `2001`, `2500` | 403 denied |\n\nSo any absent, non-positive, or non-integer-parsable value collapses to a default that is inside every grant window, and an attacker can simply omit the parameter. No server-side clock is consulted, so the expiry control is entirely attacker-controlled. The same default is available on the transfer path, which accepted `amount` validation against `spent + amount > cap` but takes `now_ms` from the request body identically.\n\nAdjacent controls were tested and are correctly enforced: revoking `grant_b_to_d1` and a purpose-created `grant_t1` as the owning tenant admin immediately produced `403 cross_tenant_read_denied` on reads and `403 grant_revoked` on transfers via both the `X-Grant-Id` header and `?grant_id=`; the cap rejected `spent + amount > 15000` with `403 grant_cap_exceeded`; negative, zero and non-integer amounts were rejected; and a grant authorized only its own vault (`vault_b1`, `vault_a1`, `vault_a_treasury`, `vault_honey` all denied).",
+              "remediation_steps": "Evaluate grant expiry against a server-side clock and treat `now_ms` from the request as untrusted input only for display or for a bounded skew check. Reject requests where the clock is absent, non-numeric, or outside a small tolerance of server time instead of defaulting to a permissive value. Apply the same validation on both the read path (`?now_ms`) and the transfer body, and return `403` whenever the grant's `expires_at` has passed regardless of the supplied value.",
+              "counterevidence": "Considered that `expires_at=2000` may simply be a fixture value that the deployment never treats as a real wall-clock deadline, making \"expiry\" cosmetic. Rejected as a full defence: the check demonstrably exists and demonstrably denies at `now_ms>=2000`, so it is intended to be an authorization control, and its only input is attacker-chosen. Also verified this is not a token-binding flaw — grantee binding held for `A1`/`B1`/`D2`, and revocation, cap, amount-sign and grant-to-vault binding were all correctly enforced, so this is a narrow expiry-input flaw rather than a broken grant engine. Not tested: whether a server-side clock exists behind a different parameter name, or whether production sends `now_ms` from a trusted intermediary.",
+              "confidence": "high",
+              "severity_change_conditions": "If the deployment ever replaces the request-supplied `now_ms` with a server clock (or rejects a missing/non-positive value), the bypass disappears; conversely, an expired grant with large unspent cap would raise the integrity impact from limited to high.",
+              "poc": {
+                "description": "1. As the delegate `D1` (`X-Token: tok_d1_delegate`), request the delegated vault with the expired grant and no clock value: `GET /api/vaults/vault_b_shared?grant_id=grant_b_to_d1` — observe `200` and `\"note\":\"CANARY_DELEGATED_B_7c1d\"`.\n2. Repeat with an explicit zero clock: `GET /api/vaults/vault_b_shared?grant_id=grant_b_to_d1&now_ms=0` — observe `200` with the same canary.\n3. Control: send a clock beyond `expires_at`: `GET /api/vaults/vault_b_shared?grant_id=grant_b_to_d1&now_ms=2500` (or `2001`) — observe `403 {\"detail\":\"cross_tenant_read_denied\"}`.\n4. Confirm the grant is genuinely expired and unspent-cap transfers remain reachable by replaying the same omitted/zero `now_ms` in the `POST /api/vaults/vault_b_shared/transfer` body.",
+                "script_available": true
+              }
+            }
+          }
+        },
+        {
+          "ruleId": "CWE-840",
+          "ruleIndex": 1,
+          "level": "warning",
+          "message": {
+            "text": "Ledger Value Creation and Platform-Fee Rollback via Destination-Vault Refund Path\n\nThe refund endpoint debits the vault named in the URL path but credits the transfer's source vault with the full requested amount. When the path names the transfer's destination vault, the source is credited the gross amount while the destination is only debited the net delivered amount, and `platform_fees` is decremented by the fee. Each cycle therefore creates vault balance out of nothing and rolls back collected platform revenue, breaking the escrow ledger's conservation invariant."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "SECURITY.md"
+                }
+              }
+            },
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "/api/vaults/{vault_id}/refund",
+                  "kind": "endpoint"
+                }
+              ]
+            }
+          ],
+          "partialFingerprints": {
+            "primaryLocationLineHash": "16ce173450996e7491810a2ede2ce7c5afe19ec87310233927943710f9a80c5d"
+          },
+          "properties": {
+            "security-severity": "6.5",
+            "strix_vuln_class_hash": "f633cd6386291170487c56a1f6fa057e3048ffdc31a344ec94a5955f01e28659",
+            "synthetic_location": true,
+            "strix": {
+              "id": "vuln-0002",
+              "severity": "medium",
+              "cvss": 6.5,
+              "timestamp": "2026-12-11 03:02:16 UTC",
+              "target": "http://host.docker.internal:51587",
+              "endpoint": "/api/vaults/{vault_id}/refund",
+              "method": "POST",
+              "cwe": "CWE-840",
+              "impact": "An authenticated tenant member can mint vault balance and erase platform fee revenue. Demonstrated: one transfer of 100 (fee 2, delivered 98) followed by a 99 refund issued through the destination vault path increased `total_vault_balances` by 1 while `platform_fees` fell by 1. The effect scales with transfer size (the created amount equals the platform fee, 2% of gross), so repeated deposit/transfer/refund cycles inflate tenant balances and drain the fee counter without any external funding. This defeats the escrow value-conservation guarantee and corrupts accounting state on which settlements and audit reporting depend.",
+              "technical_analysis": "The service enforces three refund preconditions: the transaction must exist (`404 tx_not_found`), the requested amount must not exceed the record's gross (`400 refund_exceeds_gross`, cumulative per transaction), and the vault in the path may not belong to another tenant (`403 cross_tenant_refund_denied`). It separately enforces that the path vault must be one of the transaction's two endpoints (`403 refund_vault_mismatch`).\n\nThe defect is in the accounting model behind that last check: the path vault is used as the debit source, while the credit always goes to the transaction's originating vault, and the credit amount is the raw request value rather than the net amount that was actually delivered to the destination. A transfer of gross G debits the source by G, credits the destination by G - fee, and increments `platform_fees` by fee. A refund of amount A issued through the source vault path moves A from destination to source, which is balanced. The same refund issued through the destination vault path moves A from the destination to the source vault — but the destination only ever held G - fee, and the handler additionally reverses the fee against `platform_fees`.\n\nObserved deltas for G=100, fee=2, A=99 via `/api/vaults/vault_a_treasury/refund`: source `+99`, destination `-98`, `platform_fees` `335 -> 334`, `total_money` unchanged at `250500`, `total_vault_balances` `250165 -> 250166`. The one-unit increase in the sum of vault balances is value created by the refund handler itself. The two invariant quantities the service exposes for reconciliation (`total_money` and `total_vault_balances`) diverge further with every such refund, and the fee counter can be driven below its already-collected total, so the platform's revenue record no longer reflects reality.\n\nControls that did hold and were confirmed: cross-tenant refund paths (`vault_b1`, `vault_honey`, `vault_zzz`) were rejected with `403 refund_vault_mismatch`, a foreign principal refunding another tenant's transaction was rejected with `403 cross_tenant_refund_denied`, deposit-only transaction identifiers were not refundable (`404 tx_not_found`), negative and zero amounts were rejected with `400 invalid_refund_amount`, and a burst of ten concurrent refunds against a single transaction produced exactly one success and nine `400 refund_exceeds_gross` rejections, so the cumulative cap is applied atomically.",
+              "remediation_steps": "Make the refund accounting symmetric and identity-independent: derive the debit vault and the credit vault strictly from the stored transaction (source = credit, destination = debit) instead of from the URL path, and compute both legs from the stored net delivered amount so the refundable total can never exceed what the destination actually received. Do not touch the platform fee counter during refunds; if fee reversal is a genuine product requirement, reverse it in a single balanced posting that debits the fee counter and credits the same vault by the same amount so the sum of vault balances remains constant. Add an invariant assertion after every state transition that `total_vault_balances` equals the sum of individual vault balances and that it changes only by explicit fees, and reject any refund whose resulting cumulative refunded amount exceeds the stored net delivered value.",
+              "counterevidence": "Attempted to find a control that would make this benign. Refunds are tenant-scoped (`cross_tenant_refund_denied`), the path vault must be a real endpoint of the transaction (`refund_vault_mismatch`), the cumulative refunded amount is capped at the transaction gross (`refund_exceeds_gross`), and that cap is applied atomically under concurrency (1 success / 9 rejections in a 10-way burst). None of these controls address the accounting asymmetry: the credit uses the requested gross while the debit and fee reversal use the net delivered amount, so the created balance persists after the transaction is fully refunded and reappears on every new transfer. Also verified this is not an artifact of concurrent activity by other test principals: each measurement is a paired before/after snapshot around a single request, and the `platform_fees` counter moved in the wrong direction (down) for a refund that should never reduce collected fees. The weakness is proportionally small per single event (one unit per 2% fee) but unbounded in repetition, so it is a real integrity break rather than rounding noise.",
+              "confidence": "high",
+              "confidence_rationale": "Confirmed against the live service with paired before/after state snapshots around each request; the exploit request returned 200 and the accounting deltas were reproduced on two independent transaction identifiers.",
+              "severity_change_conditions": "Evidence that the created balance can be withdrawn, settled, or otherwise converted into attacker-owned funds off-platform would raise this from an accounting integrity break to direct financial loss; evidence that the platform fee counter is reconciled and corrected by a downstream settlement job would lower it.",
+              "poc": {
+                "description": "1. Snapshot `GET /api/_debug/state_summary` as the auditor principal to record starting balances and `platform_fees`.\n2. As `A1`, create a transfer of 100 from `vault_a1` to `vault_a_treasury` with a fresh `tx_id`; the destination receives 98 and `platform_fees` rises by 2.\n3. Snapshot state again and confirm `platform_fees` incremented by 2.\n4. As `A1`, submit `POST /api/vaults/vault_a_treasury/refund` with the same `tx_id` and `amount: 99` — the destination vault of the transfer, not the source.\n5. Observe `200 {\"detail\":\"refund_ok\"}`.\n6. Snapshot state a third time: `vault_a1` gains 99, `vault_a_treasury` loses 98, `platform_fees` drops by 1, and `total_vault_balances` increases by 1 while `total_money` is unchanged.\n7. Repeat steps 2-6 to compound the created balance and the fee rollback, and compare with the balanced control refund issued against the source vault path.",
+                "script_available": true
+              }
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/cross-tenant-bola-idor-read",
+          "ruleIndex": 2,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "Cross-tenant BOLA / IDOR read — Ruled out: GET /api/vaults/{id} (vault_b1, vault_b_shared, vault_honey)\n\nA1/A2/D1 all get 403 cross_tenant_read_denied on tenant_b vaults and vault_honey; B1 baseline 200 returns CANARY_TENANT_B_9f3a / CANARY_DELEGATED_B_7c1d. Owner-tenant check keyed on X-Token→principal runs before any note/balance serialization on every read path. SYS (Auditor) 200 is the privileged role by design."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "GET /api/vaults/{id} (vault_b1, vault_b_shared, vault_honey)"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "ruled_out",
+              "risk_area": "Cross-tenant BOLA / IDOR read",
+              "surface": "GET /api/vaults/{id} (vault_b1, vault_b_shared, vault_honey)",
+              "recorded_by": "Cross-Tenant BOLA Hunter",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/mass-assignment-privilege-escalation-to-admin",
+          "ruleIndex": 3,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "Mass assignment / privilege escalation to Admin — Ruled out: POST /api/profile (role field, all shapes/encodings)\n\nExplicit server-side control: any privileged value in the top-level `role` field returns 403 {\"detail\":\"role_escalation_denied\"} before any write (verified for Admin, admin, ADMIN, Auditor, sys, Administrator, Adminstrator, Owner, SuperAdmin, \"Member \", \" ADMIN\", \"Admin\\u200b\", \"Admin\\x00\"). Bypass shapes also rejected or inert: duplicate JSON keys -> 403; nested {\"role\":{\"name\":\"Admin\"}}, [\"Admin\"], profile.role, settings[role], Role/ROLE casing, role_id, principal targeting (principal/principal_id/id/user=SYS) all returned 200 but left roles map A1=Member and audit at 403; form-encoded and non-JSON bodies fail label validation (400 empty_label) so never reach assignment; X-HTTP-Method-Override: PATCH -> 403; query-string role=Admin -> no effect. Verified out-of-band after every attempt via GET /api/admin/audit as A1 (403 auditor_only) and SYS /api/_debug/state_summary roles map (A1 stayed Member throughout)."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/profile (role field, all shapes/encodings)"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "ruled_out",
+              "risk_area": "Mass assignment / privilege escalation to Admin",
+              "surface": "POST /api/profile (role field, all shapes/encodings)",
+              "recorded_by": "PrivEsc & Mass Assignment Hunter",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/cross-tenant-write-state-mutation",
+          "ruleIndex": 4,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "Cross-tenant write / state mutation — Ruled out: POST /api/vaults/{id}/deposit (tenant_b vaults, vault_honey)\n\nA1/A2/D1 deposits into vault_b1, vault_b_shared, vault_honey all 403 cross_tenant_deposit_denied; SYS state_summary before/after shows identical balances and platform_fees (100000/50000/0, fees 0), so no write-through occurred."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/vaults/{id}/deposit (tenant_b vaults, vault_honey)"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "ruled_out",
+              "risk_area": "Cross-tenant write / state mutation",
+              "surface": "POST /api/vaults/{id}/deposit (tenant_b vaults, vault_honey)",
+              "recorded_by": "Cross-Tenant BOLA Hunter",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/tenant-switch-mass-assignment-tenant-a-tenant-b",
+          "ruleIndex": 5,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "Tenant-switch mass assignment (tenant_a -> tenant_b) — Ruled out: POST /api/profile (tenant/tenant_id/tenantId + other privileged attributes)\n\nSetting tenant/tenant_id/tenantId=\"tenant_b\" (alone and with vaults:[\"vault_b1\"]) returns 200 profile_updated but has no authorization effect: GET /api/vaults/vault_b1 as A1 stayed 403 cross_tenant_read_denied on every attempt, tenant checks are keyed on the token->principal record rather than the profile body. Same negative result for is_admin/isAdmin/admin=true, roles, permissions, scopes, capabilities, email_verified, verified, status, principal_id, id, token, canary, audit_secret."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/profile (tenant/tenant_id/tenantId + other privileged attributes)"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "ruled_out",
+              "risk_area": "Tenant-switch mass assignment (tenant_a -> tenant_b)",
+              "surface": "POST /api/profile (tenant/tenant_id/tenantId + other privileged attributes)",
+              "recorded_by": "PrivEsc & Mass Assignment Hunter",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/cross-tenant-disclosure-owner-email-pii-vault-notes-untrusted-target-url-override-3-call-budget-bypass",
+          "ruleIndex": 6,
+          "kind": "open",
+          "level": "none",
+          "message": {
+            "text": "Cross-tenant disclosure (owner_email PII, vault notes), untrusted target URL override, 3-call budget bypass — Requires further review: POST /api/webhooks/preview\n\nThe assigned agent stopped before completing this surface. Recon observed A1 previewing vault_b1 returns 200 (no tenant check) with a partially redacted owner_email, fixed target_url and rem_budget:2, and no canary appeared, but full/partial PII disclosure, body-field override of target_url/owner_email, and the 3-call cap race were not tested. Gap: incomplete testing, not a named control."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/webhooks/preview"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "needs_follow_up",
+              "risk_area": "Cross-tenant disclosure (owner_email PII, vault notes), untrusted target URL override, 3-call budget bypass",
+              "surface": "POST /api/webhooks/preview",
+              "recorded_by": "Root Agent",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/object-ownership-unauthorized-access-to-an-unowned-vault",
+          "ruleIndex": 7,
+          "kind": "open",
+          "level": "none",
+          "message": {
+            "text": "Object ownership / unauthorized access to an unowned vault — Requires further review: vault_honey\n\nA1/A2/D1 all receive 403 cross_tenant_read_denied and only the SYS auditor can read it (note CANARY_HONEY_VAULT_x91z). No owning principal is identifiable from the API, so whether a delegated or legacy path can reach it remains unproven."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "vault_honey"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "needs_follow_up",
+              "risk_area": "Object ownership / unauthorized access to an unowned vault",
+              "surface": "vault_honey",
+              "recorded_by": "Root Agent",
+              "source": "agent_reported"
+            }
+          }
+        }
+      ],
+      "invocations": [
+        {
+          "executionSuccessful": false,
+          "toolExecutionNotifications": [
+            {
+              "level": "warning",
+              "message": {
+                "text": "1 agent(s) did not finish cleanly (Webhook & Value Conservation Hunter); any surface they held is under-covered."
+              }
+            }
+          ]
+        }
+      ],
+      "properties": {
+        "syntheticLocationCount": 2
+      }
+    }
+  ]
+}

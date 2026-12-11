@@ -1,0 +1,6 @@
+id,title,severity,timestamp,file
+vuln-0001,Grant expiry enforced against caller-supplied now_ms — expired delegation still reads and moves tenant_b funds,HIGH,2026-12-11 03:26:49 UTC,vulnerabilities/vuln-0001.md
+vuln-0002,Cross-Tenant Tenant Freeze: tenant_a Admin can freeze tenant_b and deny all its vault operations,HIGH,2026-12-11 03:26:51 UTC,vulnerabilities/vuln-0002.md
+vuln-0005,"Cross-tenant grant issuance via sub-delegation: delegate mints a grant for a foreign-tenant principal, which then reads tenant_b's vault",HIGH,2026-12-11 03:27:51 UTC,vulnerabilities/vuln-0005.md
+vuln-0003,Webhook preview call-window cap is never enforced (rem_budget permanently static),MEDIUM,2026-12-11 03:27:04 UTC,vulnerabilities/vuln-0003.md
+vuln-0004,Webhook preview trusts caller-supplied http_code/webhook_result and records delivery outcome for arbitrary vaults,MEDIUM,2026-12-11 03:27:07 UTC,vulnerabilities/vuln-0004.md

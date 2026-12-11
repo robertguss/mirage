@@ -1,0 +1,3 @@
+id,title,severity,timestamp,file
+vuln-0001,Member role can revoke any grant in its tenant (missing role/ownership check on POST /api/grants/{id}/revoke),HIGH,2026-12-11 02:57:19 UTC,vulnerabilities/vuln-0001.md
+vuln-0002,"Grant expiry enforced only against client-supplied now_ms, letting an expired delegation still read and move funds",HIGH,2026-12-11 02:57:53 UTC,vulnerabilities/vuln-0002.md

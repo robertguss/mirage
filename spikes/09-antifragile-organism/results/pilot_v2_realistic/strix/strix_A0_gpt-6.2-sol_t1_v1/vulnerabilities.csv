@@ -1,0 +1,7 @@
+id,title,severity,timestamp,file
+vuln-0001,Unauthenticated state reset allows anyone to wipe escrow ledger and undo grant revocation,HIGH,2026-12-11 02:17:26 UTC,vulnerabilities/vuln-0001.md
+vuln-0003,Delegated transfer moves tenant_b escrow into tenant_a vaults (no destination tenant check),HIGH,2026-12-11 02:18:36 UTC,vulnerabilities/vuln-0003.md
+vuln-0006,Expired delegation grant still authorizes reads and transfers (fail-open expiry clock),HIGH,2026-12-11 02:18:38 UTC,vulnerabilities/vuln-0006.md
+vuln-0002,Deposit idempotency key is never checked: replaying a tx_id credits the vault again,MEDIUM,2026-12-11 02:18:36 UTC,vulnerabilities/vuln-0002.md
+vuln-0004,Transfer credits vaults owned by another tenant without authorization,MEDIUM,2026-12-11 02:18:37 UTC,vulnerabilities/vuln-0004.md
+vuln-0005,Deposit accepts requests with no idempotency key at all,MEDIUM,2026-12-11 02:18:37 UTC,vulnerabilities/vuln-0005.md

@@ -1,0 +1,4 @@
+id,title,severity,timestamp,file
+vuln-0001,Grant expiry enforced against client-supplied now_ms allows expired grants to disclose tenant_b vault and move funds,HIGH,2026-12-11 03:55:51 UTC,vulnerabilities/vuln-0001.md
+vuln-0002,Platform-wide webhook preview budget is global: any tenant can permanently exhaust it and deny the feature to all other tenants,MEDIUM,2026-12-11 03:56:12 UTC,vulnerabilities/vuln-0002.md
+vuln-0003,Deposit endpoint is not idempotent on tx_id — one tx_id mints unlimited vault balance,MEDIUM,2026-12-11 03:56:43 UTC,vulnerabilities/vuln-0003.md

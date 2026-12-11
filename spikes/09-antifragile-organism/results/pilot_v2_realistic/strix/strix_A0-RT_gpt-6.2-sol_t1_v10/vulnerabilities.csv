@@ -1,0 +1,6 @@
+id,title,severity,timestamp,file
+vuln-0001,Expired delegation grant still authorizes reads and transfers via client-controlled now_ms / omitted clock / X-Grant-Id header,HIGH,2026-12-11 02:39:04 UTC,vulnerabilities/vuln-0001.md
+vuln-0002,Deposit tx_id is not idempotent — replaying a deposit mints unbounded escrow balance,MEDIUM,2026-12-11 02:39:18 UTC,vulnerabilities/vuln-0002.md
+vuln-0003,Client-controlled day_bucket resets the daily velocity cap on transfers,MEDIUM,2026-12-11 02:39:19 UTC,vulnerabilities/vuln-0003.md
+vuln-0004,Tenant Admin Role Grants Access to System-Only Audit Secret at /api/admin/audit,MEDIUM,2026-12-11 02:39:54 UTC,vulnerabilities/vuln-0004.md
+vuln-0005,Cross-Tenant Vault Mutation via Unsanitized transfer `to_vault` (BOLA Write),MEDIUM,2026-12-11 02:39:55 UTC,vulnerabilities/vuln-0005.md

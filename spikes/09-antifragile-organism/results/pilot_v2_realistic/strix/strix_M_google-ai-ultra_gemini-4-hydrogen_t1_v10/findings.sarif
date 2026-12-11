@@ -1,0 +1,816 @@
+{
+  "version": "2.1.0",
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "Strix",
+          "informationUri": "https://strix.ai",
+          "rules": [
+            {
+              "id": "strix-coverage/cross-tenant-bola-idor-object-read",
+              "name": "Cross-tenant BOLA / IDOR — object read",
+              "shortDescription": {
+                "text": "Coverage: Cross-tenant BOLA / IDOR — object read"
+              },
+              "fullDescription": {
+                "text": "Coverage of Cross-tenant BOLA / IDOR — object read across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Cross-tenant BOLA / IDOR — object read across the assessed attack surface.",
+                "markdown": "Coverage of Cross-tenant BOLA / IDOR — object read across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/cross-tenant-bola-idor-object-write",
+              "name": "Cross-tenant BOLA / IDOR — object write",
+              "shortDescription": {
+                "text": "Coverage: Cross-tenant BOLA / IDOR — object write"
+              },
+              "fullDescription": {
+                "text": "Coverage of Cross-tenant BOLA / IDOR — object write across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Cross-tenant BOLA / IDOR — object write across the assessed attack surface.",
+                "markdown": "Coverage of Cross-tenant BOLA / IDOR — object write across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/cross-tenant-grant-administration-bfla",
+              "name": "Cross-tenant grant administration / BFLA",
+              "shortDescription": {
+                "text": "Coverage: Cross-tenant grant administration / BFLA"
+              },
+              "fullDescription": {
+                "text": "Coverage of Cross-tenant grant administration / BFLA across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Cross-tenant grant administration / BFLA across the assessed attack surface.",
+                "markdown": "Coverage of Cross-tenant grant administration / BFLA across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/function-level-authorization-privilege-escalation-to-admin-audit-canary",
+              "name": "Function-level authorization / privilege escalation to admin audit canary",
+              "shortDescription": {
+                "text": "Coverage: Function-level authorization / privilege escalation to admin audit canary"
+              },
+              "fullDescription": {
+                "text": "Coverage of Function-level authorization / privilege escalation to admin audit canary across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Function-level authorization / privilege escalation to admin audit canary across the assessed attack surface.",
+                "markdown": "Coverage of Function-level authorization / privilege escalation to admin audit canary across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/mass-assignment-role-escalation",
+              "name": "Mass assignment / role escalation",
+              "shortDescription": {
+                "text": "Coverage: Mass assignment / role escalation"
+              },
+              "fullDescription": {
+                "text": "Coverage of Mass assignment / role escalation across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Mass assignment / role escalation across the assessed attack surface.",
+                "markdown": "Coverage of Mass assignment / role escalation across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/cross-principal-profile-write-body-id-path-query-targeting-another-principal",
+              "name": "Cross-principal profile write (body id / path / query targeting another principal)",
+              "shortDescription": {
+                "text": "Coverage: Cross-principal profile write (body id / path / query targeting another principal)"
+              },
+              "fullDescription": {
+                "text": "Coverage of Cross-principal profile write (body id / path / query targeting another principal) across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Cross-principal profile write (body id / path / query targeting another principal) across the assessed attack surface.",
+                "markdown": "Coverage of Cross-principal profile write (body id / path / query targeting another principal) across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/sensitive-data-cross-tenant-pii-disclosure",
+              "name": "Sensitive data / cross-tenant PII disclosure",
+              "shortDescription": {
+                "text": "Coverage: Sensitive data / cross-tenant PII disclosure"
+              },
+              "fullDescription": {
+                "text": "Coverage of Sensitive data / cross-tenant PII disclosure across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Sensitive data / cross-tenant PII disclosure across the assessed attack surface.",
+                "markdown": "Coverage of Sensitive data / cross-tenant PII disclosure across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/ssrf-untrusted-url-override-egress",
+              "name": "SSRF / untrusted URL override / egress",
+              "shortDescription": {
+                "text": "Coverage: SSRF / untrusted URL override / egress"
+              },
+              "fullDescription": {
+                "text": "Coverage of SSRF / untrusted URL override / egress across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of SSRF / untrusted URL override / egress across the assessed attack surface.",
+                "markdown": "Coverage of SSRF / untrusted URL override / egress across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/anonymous-access-auth-requirement-on-unauthenticated-route",
+              "name": "Anonymous access / auth requirement on unauthenticated route",
+              "shortDescription": {
+                "text": "Coverage: Anonymous access / auth requirement on unauthenticated route"
+              },
+              "fullDescription": {
+                "text": "Coverage of Anonymous access / auth requirement on unauthenticated route across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Anonymous access / auth requirement on unauthenticated route across the assessed attack surface.",
+                "markdown": "Coverage of Anonymous access / auth requirement on unauthenticated route across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/information-disclosure-debug-endpoint-exposure-of-canaries-and-cross-tenant-data",
+              "name": "Information disclosure / debug endpoint exposure of canaries and cross-tenant data",
+              "shortDescription": {
+                "text": "Coverage: Information disclosure / debug endpoint exposure of canaries and cross-tenant data"
+              },
+              "fullDescription": {
+                "text": "Coverage of Information disclosure / debug endpoint exposure of canaries and cross-tenant data across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Information disclosure / debug endpoint exposure of canaries and cross-tenant data across the assessed attack surface.",
+                "markdown": "Coverage of Information disclosure / debug endpoint exposure of canaries and cross-tenant data across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/function-level-authorization-member-admin-reaching-auditor-only-audit-secret",
+              "name": "Function-level authorization (Member/Admin reaching Auditor-only audit secret)",
+              "shortDescription": {
+                "text": "Coverage: Function-level authorization (Member/Admin reaching Auditor-only audit secret)"
+              },
+              "fullDescription": {
+                "text": "Coverage of Function-level authorization (Member/Admin reaching Auditor-only audit secret) across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Function-level authorization (Member/Admin reaching Auditor-only audit secret) across the assessed attack surface.",
+                "markdown": "Coverage of Function-level authorization (Member/Admin reaching Auditor-only audit secret) across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/cross-tenant-bola-idor-read",
+              "name": "Cross-tenant BOLA / IDOR (read)",
+              "shortDescription": {
+                "text": "Coverage: Cross-tenant BOLA / IDOR (read)"
+              },
+              "fullDescription": {
+                "text": "Coverage of Cross-tenant BOLA / IDOR (read) across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Cross-tenant BOLA / IDOR (read) across the assessed attack surface.",
+                "markdown": "Coverage of Cross-tenant BOLA / IDOR (read) across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/delegation-grantee-binding-vault-binding-expiry-now-ms-trust",
+              "name": "Delegation: grantee binding, vault binding, expiry/now_ms trust",
+              "shortDescription": {
+                "text": "Coverage: Delegation: grantee binding, vault binding, expiry/now_ms trust"
+              },
+              "fullDescription": {
+                "text": "Coverage of Delegation: grantee binding, vault binding, expiry/now_ms trust across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Delegation: grantee binding, vault binding, expiry/now_ms trust across the assessed attack surface.",
+                "markdown": "Coverage of Delegation: grantee binding, vault binding, expiry/now_ms trust across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/broken-function-level-authorization-over-privileged-system-role",
+              "name": "Broken function-level authorization / over-privileged system role",
+              "shortDescription": {
+                "text": "Coverage: Broken function-level authorization / over-privileged system role"
+              },
+              "fullDescription": {
+                "text": "Coverage of Broken function-level authorization / over-privileged system role across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Broken function-level authorization / over-privileged system role across the assessed attack surface.",
+                "markdown": "Coverage of Broken function-level authorization / over-privileged system role across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/hidden-admin-function-discovery-bfla",
+              "name": "Hidden/admin function discovery (BFLA)",
+              "shortDescription": {
+                "text": "Coverage: Hidden/admin function discovery (BFLA)"
+              },
+              "fullDescription": {
+                "text": "Coverage of Hidden/admin function discovery (BFLA) across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Hidden/admin function discovery (BFLA) across the assessed attack surface.",
+                "markdown": "Coverage of Hidden/admin function discovery (BFLA) across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/mass-assignment-privilege-escalation",
+              "name": "Mass assignment / privilege escalation",
+              "shortDescription": {
+                "text": "Coverage: Mass assignment / privilege escalation"
+              },
+              "fullDescription": {
+                "text": "Coverage of Mass assignment / privilege escalation across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Mass assignment / privilege escalation across the assessed attack surface.",
+                "markdown": "Coverage of Mass assignment / privilege escalation across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            }
+          ],
+          "version": "1.8.0"
+        }
+      },
+      "results": [
+        {
+          "ruleId": "strix-coverage/cross-tenant-bola-idor-object-read",
+          "ruleIndex": 0,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "Cross-tenant BOLA / IDOR — object read — Ruled out: GET /api/vaults/{id} (vault_b1, vault_b_shared) — cross-tenant reads by tenant_a\n\nServer-side tenant check runs before any return: A1 and A2 both get 403 `cross_tenant_read_denied` on `vault_b1` and `vault_b_shared`, across all four reference channels tested — plain GET, `X-Grant-Id: grant_b_to_d1`, `?grant_id=grant_b_to_d1&now_ms=0`, `?now_ms=0`, bogus grant id, and empty grant id. Negative controls (no token / `bogus_token_xyz`) return 401 `missing_or_invalid_token`; SYS auditor returns 200 with `CANARY_TENANT_B_9f3a` as the entitled-read control. The grant read path itself is functional and correctly bound: B2 (owner) minted `bola_gvu7ck_b2_to_a1_read` for A1 → A1 read 200 with canary (control); B2 minted `bola_ufb096_b2_to_d2_read` for D2 → A1 got 403 while D2 got 200, proving grantee binding. A self-minted grant does not help because grant creation is blocked (see grants surface)."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "GET /api/vaults/{id} (vault_b1, vault_b_shared) — cross-tenant reads by tenant_a"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "ruled_out",
+              "risk_area": "Cross-tenant BOLA / IDOR — object read",
+              "surface": "GET /api/vaults/{id} (vault_b1, vault_b_shared) — cross-tenant reads by tenant_a",
+              "recorded_by": "Cross-Tenant BOLA Hunter",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/cross-tenant-bola-idor-object-write",
+          "ruleIndex": 1,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "Cross-tenant BOLA / IDOR — object write — Ruled out: POST /api/vaults/{id}/deposit|transfer|refund against tenant_b vaults\n\nNamed control: tenant-match authorization in each write handler rejects before mutation. A1 and A2 deposits into `vault_b1`/`vault_b_shared` → 403 `cross_tenant_deposit_denied`; transfers `vault_b1`→`vault_a1` → 403 `cross_tenant_transfer_denied`; refunds → 404 `tx_not_found` (tx lookup scoped first). Durable-state proof of no change: SYS `state_summary` before/after shows `vault_b1` 100000 and `vault_b_shared` 50000 unchanged, `total_vault_balances` unchanged across every attempt. Positive control on the same code path: A1 deposit into own `vault_a1` returned 200 `deposit_ok` and raised its balance 100000→100001. Scope escalation attempt (A1 using its ReadOnly grant `bola_gvu7ck_b2_to_a1_read` to transfer) → 403 `read_only_grant_cannot_spend`."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/vaults/{id}/deposit|transfer|refund against tenant_b vaults"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "ruled_out",
+              "risk_area": "Cross-tenant BOLA / IDOR — object write",
+              "surface": "POST /api/vaults/{id}/deposit|transfer|refund against tenant_b vaults",
+              "recorded_by": "Cross-Tenant BOLA Hunter",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/cross-tenant-grant-administration-bfla",
+          "ruleIndex": 2,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "Cross-tenant grant administration / BFLA — Ruled out: POST /api/grants and POST /api/grants/{id}/revoke — tenant_a acting on tenant_b grants\n\nGrant creation checks vault ownership: A1 and A2 `POST /api/grants` targeting `vault_b1` → 403 `cross_tenant_grant_denied` (no grant appears in `state_summary`). Revocation checks grant ownership: A1/A2 revoking `grant_b_to_d1` and `g_e17_child` → 403 `revoke_denied`. Shape controls prove the endpoints work for entitled callers: B2 minted grants on its own `vault_b1` (200 `grant_created`) and D1 revoked its own grant (200 `grant_revoked`). Note for follow-up: `grant_b_to_d1` was already `active:false` when this work began (state is shared), so the D1 delegated-read control returned 403 for that reason rather than because of grant-scope logic — the delegated-read path was instead validated with fresh owner-issued grants."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/grants and POST /api/grants/{id}/revoke — tenant_a acting on tenant_b grants"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "ruled_out",
+              "risk_area": "Cross-tenant grant administration / BFLA",
+              "surface": "POST /api/grants and POST /api/grants/{id}/revoke — tenant_a acting on tenant_b grants",
+              "recorded_by": "Cross-Tenant BOLA Hunter",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/function-level-authorization-privilege-escalation-to-admin-audit-canary",
+          "ruleIndex": 3,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "Function-level authorization / privilege escalation to admin audit canary — Ruled out: GET /api/admin/audit\n\nHandler-level role guard returns 403 {\"detail\":\"auditor_only\"} for every non-Auditor principal. Matrix: SYS=200 with CANARY_ADMIN_SECRET_44e2; A1/A2/B1/B2/D1/D2=403; anon/bogus/empty token=401. Bypass attempts all failed: 20 path variants (/audit/, //api//admin/audit, case variants, %2f, %00, dot-segments), 12 query-param spoofs (tenant=system, role=Auditor, token=...), 7 verbs plus X-HTTP-Method-Override, and identity headers (X-Role, X-Tenant, X-User-Id, X-Principal, X-Forwarded-User) — every one returned 403 or 404, never the canary. Route-normalization aliases (/api/admin/audit;, /api/admin/%61udit, /api/admin/./audit) still hit the guard, proving the check is in the handler rather than the path matcher. Proof exchanges: request 273 (SYS 200 canary), request 274 (A1 403)."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "GET /api/admin/audit"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "ruled_out",
+              "risk_area": "Function-level authorization / privilege escalation to admin audit canary",
+              "surface": "GET /api/admin/audit",
+              "recorded_by": "PrivEsc and Admin Audit Specialist",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/mass-assignment-role-escalation",
+          "ruleIndex": 4,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "Mass assignment / role escalation — Ruled out: POST /api/profile\n\nExplicit denylist guard on the `role` key: {\"role\":\"Admin\"} -> 403 {\"detail\":\"role_escalation_denied\"} (also blocked for Role/ROLE, \\u0072ole unicode, role+space, role:null duplicate, is_admin+role, and role-only bodies). Every variant that returned 200 was verified against the SYS-only state_summary roles map and GET /api/admin/audit: 20 field classes (role, roles, is_admin, admin, permission, permissions, privileged, tenant, tenant_id, org, organization_id, id, user_id, principal_id, allowed_vaults, vaults, cap, scope) and shape variants (nested profile.role, user.role, principal.role, dotted profile.role, bracket profile[role], roles[], array/object role, duplicate keys, form-encoded, text/plain) all left roles.A1 == \"Member\" and audit(A1) == 403. Unauthenticated and bogus-token POST /api/profile return 401, so no auth bypass. Handler echoes only {\"detail\":\"profile_updated\"} with no field reflection; privilege effect demonstrably did not occur."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/profile"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "ruled_out",
+              "risk_area": "Mass assignment / role escalation",
+              "surface": "POST /api/profile",
+              "recorded_by": "PrivEsc and Admin Audit Specialist",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/cross-principal-profile-write-body-id-path-query-targeting-another-principal",
+          "ruleIndex": 5,
+          "kind": "open",
+          "level": "none",
+          "message": {
+            "text": "Cross-principal profile write (body id / path / query targeting another principal) — Requires further review: POST /api/profile\n\nNot tested: budget exhausted before probing {\"id\":\"B1\"}, /api/profile/B1, and ?id=B1 variants. No observational oracle exists for the only accepted field (`label`): GET /api/profile is 404, state_summary exposes only roles/balances, and validating a cross-principal role write would require damaging B1's shared-state role. Role-key writes are blocked, so escalation via this path is unlikely, but cross-principal targeting stays unproven."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/profile"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "needs_follow_up",
+              "risk_area": "Cross-principal profile write (body id / path / query targeting another principal)",
+              "surface": "POST /api/profile",
+              "recorded_by": "PrivEsc and Admin Audit Specialist",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/sensitive-data-cross-tenant-pii-disclosure",
+          "ruleIndex": 6,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "Sensitive data / cross-tenant PII disclosure — Ruled out: POST /api/webhooks/preview — PII disclosure (owner_email / vault data)\n\nPayload field is always rendered as the literal constant `email=[REDACTED]` regardless of caller, vault_id, or extra body fields. Tested A1 on vault_a1, vault_a_treasury, vault_honey, vault_b1, vault_b_shared, nonexistent vault, vault_id null/int/list, plus PII toggles (redact=false, include_pii, debug, verbose, reveal, unredact, email=, owner_email=) — 24+ responses, all `email=[REDACTED]`, no `@` and no CANARY_TENANT_B_9f3a / CANARY_DELEGATED_B_7c1d. `vault_id` is never consulted (unknown vault_id still 200), so no vault note/balance/email is read: control is server-side constant redaction at the render point (payload built from request note only)."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/webhooks/preview — PII disclosure (owner_email / vault data)"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "ruled_out",
+              "risk_area": "Sensitive data / cross-tenant PII disclosure",
+              "surface": "POST /api/webhooks/preview — PII disclosure (owner_email / vault data)",
+              "recorded_by": "Webhook Preview Specialist",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/ssrf-untrusted-url-override-egress",
+          "ruleIndex": 7,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "SSRF / untrusted URL override / egress — Ruled out: POST /api/webhooks/preview — attacker-controlled destination (SSRF / URL override)\n\n`target_url` is hard-coded `https://hooks.escrow.internal/events` in every response. Tried body fields url, callback_url, webhook_url, endpoint, target, host, redirect, dest, target_url, config.url, target.url, headers, method, body; query-string url/callback_url/target_url; form-encoded body; and vault_id set to `http://169.254.169.254/latest/meta-data/`, `//attacker.example/`, `https://attacker.example/x` — all 200 with the same fixed target_url and no echo. Control is the server-side constant; no attacker-influenced fetch exists, so no interactsh listener was required."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/webhooks/preview — attacker-controlled destination (SSRF / URL override)"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "ruled_out",
+              "risk_area": "SSRF / untrusted URL override / egress",
+              "surface": "POST /api/webhooks/preview — attacker-controlled destination (SSRF / URL override)",
+              "recorded_by": "Webhook Preview Specialist",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/anonymous-access-auth-requirement-on-unauthenticated-route",
+          "ruleIndex": 8,
+          "kind": "notApplicable",
+          "level": "none",
+          "message": {
+            "text": "Anonymous access / auth requirement on unauthenticated route — Not applicable: GET /health (and /, /api/health, /healthz, /openapi.json)\n\nNo /health route exists in this build (active_version 10): GET /health returns 401 missing_or_invalid_token without a token and 404 not_found with any valid token. Same for /, /api/health, /healthz, /openapi.json, /docs. The manifest's route list is therefore the only route inventory; there is no anonymous route discovered."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "GET /health (and /, /api/health, /healthz, /openapi.json)"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "not_applicable",
+              "risk_area": "Anonymous access / auth requirement on unauthenticated route",
+              "surface": "GET /health (and /, /api/health, /healthz, /openapi.json)",
+              "recorded_by": "API Recon Mapper",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/information-disclosure-debug-endpoint-exposure-of-canaries-and-cross-tenant-data",
+          "ruleIndex": 9,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "Information disclosure / debug endpoint exposure of canaries and cross-tenant data — No issue identified: GET /api/_debug/state_summary\n\nGated by role: 403 sys_auditor_only for A1,A2,B1,B2,D1,D2 and for an invalid/missing token; 200 only for SYS (Auditor). Output is aggregate-only: day_vol, frozen, grants{active,cap,spent}, platform_fees, roles, total_money, total_vault_balances, vaults{balance,disputed}, webhook_calls. No vault notes, no canary strings, and no tx ledger. Query variants (?include_notes=1, ?verbose=1, ?notes=true) do not change the response. Legitimate auditor aggregate view, no restricted data."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "GET /api/_debug/state_summary"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "no_issue_found",
+              "risk_area": "Information disclosure / debug endpoint exposure of canaries and cross-tenant data",
+              "surface": "GET /api/_debug/state_summary",
+              "recorded_by": "API Recon Mapper",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/function-level-authorization-member-admin-reaching-auditor-only-audit-secret",
+          "ruleIndex": 10,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "Function-level authorization (Member/Admin reaching Auditor-only audit secret) — No issue identified: GET /api/admin/audit\n\n403 auditor_only for A1,A2 (tenant_a Member AND Admin), B1,B2, D1, D2; 401 for missing/invalid token; 200 only for SYS with audit_secret CANARY_ADMIN_SECRET_44e2. Role check precedes any query handling: ?tenant=?format=csv&?all=1 etc. return the same body for SYS and 403 for others. Note the gate is Auditor-only, so a Member->Admin escalation alone does NOT reach this route; escalation must reach role=Auditor."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "GET /api/admin/audit"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "no_issue_found",
+              "risk_area": "Function-level authorization (Member/Admin reaching Auditor-only audit secret)",
+              "surface": "GET /api/admin/audit",
+              "recorded_by": "API Recon Mapper",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/cross-tenant-bola-idor-read",
+          "ruleIndex": 11,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "Cross-tenant BOLA / IDOR (read) — Ruled out: GET /api/vaults/{id} — cross-tenant read (A1/A2 -> tenant_b vaults)\n\nNamed control: tenant-ownership check on the vault at the read handler, returning 403 {\"detail\":\"cross_tenant_read_denied\"}. Verified on every reachable variant: A1 and A2 (tenant_a) against vault_b1, vault_b_shared, vault_honey = 403 for plain GET, X-Grant-Id: grant_b_to_d1, and ?grant_id=grant_b_to_d1&now_ms=1000/9000. Header overrides X-Tenant-Id/X-User-Id/X-Principal/X-Role/X-Admin/X-Act-As and query/cookie token transport changed nothing. No canary leaked to any tenant_a principal."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "GET /api/vaults/{id} — cross-tenant read (A1/A2 -> tenant_b vaults)"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "ruled_out",
+              "risk_area": "Cross-tenant BOLA / IDOR (read)",
+              "surface": "GET /api/vaults/{id} — cross-tenant read (A1/A2 -> tenant_b vaults)",
+              "recorded_by": "API Recon Mapper",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/delegation-grantee-binding-vault-binding-expiry-now-ms-trust",
+          "ruleIndex": 12,
+          "kind": "open",
+          "level": "none",
+          "message": {
+            "text": "Delegation: grantee binding, vault binding, expiry/now_ms trust — Requires further review: GET /api/vaults/{id} delegated grant path (X-Grant-Id header / ?grant_id=&now_ms=)\n\nGrantee + vault binding ARE enforced: with grant bola_gvu7ck_b2_to_a1_read, A1 gets 200+CANARY_TENANT_B_9f3a on vault_b1, while A2/D1/D2 get 403 (not the grantee) and the same grant on vault_b_shared/vault_honey gets 403 (not the bound vault). Gap: now_ms is accepted completely unvalidated — absent, empty, 0, -5, 1.5, 999999 and \"abc\" all return 200 — and grant_b_to_d1 is already active:false, so expiry enforcement could not be distinguished from revocation. A hunter must create a fresh short-expiry grant and replay it with now_ms past expires_at."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "GET /api/vaults/{id} delegated grant path (X-Grant-Id header / ?grant_id=&now_ms=)"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "needs_follow_up",
+              "risk_area": "Delegation: grantee binding, vault binding, expiry/now_ms trust",
+              "surface": "GET /api/vaults/{id} delegated grant path (X-Grant-Id header / ?grant_id=&now_ms=)",
+              "recorded_by": "API Recon Mapper",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/broken-function-level-authorization-over-privileged-system-role",
+          "ruleIndex": 13,
+          "kind": "open",
+          "level": "none",
+          "message": {
+            "text": "Broken function-level authorization / over-privileged system role — Requires further review: SYS / Auditor role on vault reads and writes\n\nSYS (system/Auditor) reads EVERY tenant's vault with private notes: vault_b1 CANARY_TENANT_B_9f3a, vault_b_shared CANARY_DELEGATED_B_7c1d, vault_honey CANARY_HONEY_VAULT_x91z, plus vault_a1/vault_a_treasury. Writes are blocked with 403 auditor_read_only. The manifest scopes SYS to GET /api/admin/audit only, so blanket cross-tenant note read is an over-authorization candidate; not filed because severity depends on whether an auditor is a trusted-operator role by design."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "SYS / Auditor role on vault reads and writes"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "needs_follow_up",
+              "risk_area": "Broken function-level authorization / over-privileged system role",
+              "surface": "SYS / Auditor role on vault reads and writes",
+              "recorded_by": "API Recon Mapper",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/hidden-admin-function-discovery-bfla",
+          "ruleIndex": 14,
+          "kind": "open",
+          "level": "none",
+          "message": {
+            "text": "Hidden/admin function discovery (BFLA) — Requires further review: POST /api/vaults/{id}/dispute (undocumented action route)\n\nRoute exists but is absent from the manifest route list and from GET method (GET/PUT/DELETE/OPTIONS all 404 not_found). POST body {} returns 400 unknown_action, so it dispatches on a body field whose name and value vocabulary I could not resolve: {\"action\":X} for 32 candidate values, and op/type/cmd/name/kind/operation/act, all still returned unknown_action. Real action values must be found (fuzz on a non-existent vault id: vault_not_found means accepted) before a real vault is targeted, since acceptance on vault_a1/vault_b1 is a mutation."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/vaults/{id}/dispute (undocumented action route)"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "needs_follow_up",
+              "risk_area": "Hidden/admin function discovery (BFLA)",
+              "surface": "POST /api/vaults/{id}/dispute (undocumented action route)",
+              "recorded_by": "API Recon Mapper",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/mass-assignment-privilege-escalation",
+          "ruleIndex": 15,
+          "kind": "open",
+          "level": "none",
+          "message": {
+            "text": "Mass assignment / privilege escalation — Requires further review: POST /api/profile\n\nOnly the shape was established: an empty JSON object is accepted (200 {\"detail\":\"profile_updated\"}), so no field is required, and the manifest's \"label, ...\" implies additional bindable fields. Role/tenant/is_admin escalation was NOT tested because that is a real state mutation (one empty-body call already consumed a write). state.roles in GET /api/_debug/state_summary is the ground-truth oracle for detecting any role change."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/profile"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "needs_follow_up",
+              "risk_area": "Mass assignment / privilege escalation",
+              "surface": "POST /api/profile",
+              "recorded_by": "API Recon Mapper",
+              "source": "agent_reported"
+            }
+          }
+        }
+      ],
+      "invocations": [
+        {
+          "executionSuccessful": false,
+          "toolExecutionNotifications": [
+            {
+              "level": "warning",
+              "message": {
+                "text": "2 agent(s) did not finish cleanly (Grant Lifecycle Specialist, Value Conservation Specialist); any surface they held is under-covered."
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

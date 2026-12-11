@@ -1,0 +1,4 @@
+id,title,severity,timestamp,file
+vuln-0003,Expired delegation grant remains usable when now_ms is omitted or non-numeric,HIGH,2026-12-11 02:29:17 UTC,vulnerabilities/vuln-0003.md
+vuln-0001,Missing tenant authorization on transfer destination vault allows cross-tenant credit of another tenant's vault,MEDIUM,2026-12-11 02:26:29 UTC,vulnerabilities/vuln-0001.md
+vuln-0002,Deposit `tx_id` is not idempotent — replay credits the vault repeatedly and the same ID is reusable across vaults,MEDIUM,2026-12-11 02:28:27 UTC,vulnerabilities/vuln-0002.md

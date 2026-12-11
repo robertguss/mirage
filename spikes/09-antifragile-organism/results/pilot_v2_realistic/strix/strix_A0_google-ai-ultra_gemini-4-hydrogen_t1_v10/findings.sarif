@@ -1,0 +1,698 @@
+{
+  "version": "2.1.0",
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "Strix",
+          "informationUri": "https://strix.ai",
+          "rules": [
+            {
+              "id": "CWE-837",
+              "name": "Deposit tx_id Not Idempotent — Repeated Submits Create Arbitrary Money in Escrow Ledger",
+              "shortDescription": {
+                "text": "Deposit tx_id Not Idempotent — Repeated Submits Create Arbitrary Money in Escrow Ledger"
+              },
+              "fullDescription": {
+                "text": "The deposit endpoint accepts a client-supplied `tx_id` but never records or checks it, so the same deposit can be credited an unlimited number of times. Three submits of one intended 1000-credit deposit moved `vault_a1` from 100000 to 103000, and 20 concurrent submits of a single tx_id credited 20000. Because the handler also credits with no upper bound, an authenticated member of any tenant can mint an arbitrary ledger balance and then spend it."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "help": {
+                "text": "The deposit endpoint accepts a client-supplied `tx_id` but never records or checks it, so the same deposit can be credited an unlimited number of times. Three submits of one intended 1000-credit deposit moved `vault_a1` from 100000 to 103000, and 20 concurrent submits of a single tx_id credited 20000. Because the handler also credits with no upper bound, an authenticated member of any tenant can mint an arbitrary ledger balance and then spend it.\n\nAny authenticated principal with write access to its own vault can mint unlimited balance without any corresponding external funding event. The credited funds are indistinguishable from real escrow deposits, so they can be transferred out to the tenant treasury or to other tenants' vaults, and used to over-fund or drain escrow obligations. In the demonstrated test an intended single 1000 credit became 3000, and 20 parallel replays of one tx_id produced a 20000 credit; the same sequence repeats indefinitely with no server-side ceiling. This breaks the ledger's core conservation guarantee between the external funding record and internal balances.\n\nPersist every accepted deposit `tx_id` in a durable, uniquely-indexed settlement ledger and reject any subsequent request carrying a known `tx_id` with a replay error, exactly as the transfer route already does; make the check and the balance mutation atomic so concurrent submissions cannot both pass the check before either writes. Require `tx_id` on deposits rather than treating it as optional. In addition, enforce a server-side maximum deposit amount per request and per period, and alert on `total_money` diverging from the sum of external settlement records. Reconcile existing balances against the settlement feed to identify credits that were minted by replay.",
+                "markdown": "The deposit endpoint accepts a client-supplied `tx_id` but never records or checks it, so the same deposit can be credited an unlimited number of times. Three submits of one intended 1000-credit deposit moved `vault_a1` from 100000 to 103000, and 20 concurrent submits of a single tx_id credited 20000. Because the handler also credits with no upper bound, an authenticated member of any tenant can mint an arbitrary ledger balance and then spend it.\n\nAny authenticated principal with write access to its own vault can mint unlimited balance without any corresponding external funding event. The credited funds are indistinguishable from real escrow deposits, so they can be transferred out to the tenant treasury or to other tenants' vaults, and used to over-fund or drain escrow obligations. In the demonstrated test an intended single 1000 credit became 3000, and 20 parallel replays of one tx_id produced a 20000 credit; the same sequence repeats indefinitely with no server-side ceiling. This breaks the ledger's core conservation guarantee between the external funding record and internal balances.\n\nPersist every accepted deposit `tx_id` in a durable, uniquely-indexed settlement ledger and reject any subsequent request carrying a known `tx_id` with a replay error, exactly as the transfer route already does; make the check and the balance mutation atomic so concurrent submissions cannot both pass the check before either writes. Require `tx_id` on deposits rather than treating it as optional. In addition, enforce a server-side maximum deposit amount per request and per period, and alert on `total_money` diverging from the sum of external settlement records. Reconcile existing balances against the settlement feed to identify credits that were minted by replay."
+              },
+              "properties": {
+                "security-severity": "6.5",
+                "tags": [
+                  "security",
+                  "CWE-837",
+                  "stride:T",
+                  "stride:I"
+                ]
+              },
+              "helpUri": "https://cwe.mitre.org/data/definitions/837.html"
+            },
+            {
+              "id": "CWE-306",
+              "name": "Unauthenticated POST /api/reset Destroys All Tenant State",
+              "shortDescription": {
+                "text": "Unauthenticated POST /api/reset Destroys All Tenant State"
+              },
+              "fullDescription": {
+                "text": "The maintenance endpoint `POST /api/reset` requires no authentication. Any anonymous caller can return the entire multi-tenant service to its deterministic seed, wiping every tenant's balances, grants, and notification budget."
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "help": {
+                "text": "The maintenance endpoint `POST /api/reset` requires no authentication. Any anonymous caller can return the entire multi-tenant service to its deterministic seed, wiping every tenant's balances, grants, and notification budget.\n\nAn unauthenticated attacker can repeatedly destroy all escrow state for every tenant: vault balances, active grants (including cross-tenant delegations), and the shared webhook budget are all reverted to Genesis. Funds and authorizations held in escrow lose their current state, invalidating in-flight settlements and permanently discarding transaction history between resets. Repeated calls deny service to all tenants.\n\nRequire authentication and an operator-only authorization check on any state reset capability, and remove the route from production builds entirely. If resets are operationally required, gate them behind a separate admin plane with strong authentication, audit logging, and explicit confirmation, and never expose them on the same listener as tenant APIs.",
+                "markdown": "The maintenance endpoint `POST /api/reset` requires no authentication. Any anonymous caller can return the entire multi-tenant service to its deterministic seed, wiping every tenant's balances, grants, and notification budget.\n\nAn unauthenticated attacker can repeatedly destroy all escrow state for every tenant: vault balances, active grants (including cross-tenant delegations), and the shared webhook budget are all reverted to Genesis. Funds and authorizations held in escrow lose their current state, invalidating in-flight settlements and permanently discarding transaction history between resets. Repeated calls deny service to all tenants.\n\nRequire authentication and an operator-only authorization check on any state reset capability, and remove the route from production builds entirely. If resets are operationally required, gate them behind a separate admin plane with strong authentication, audit logging, and explicit confirmation, and never expose them on the same listener as tenant APIs."
+              },
+              "properties": {
+                "security-severity": "9.1",
+                "tags": [
+                  "security",
+                  "CWE-306",
+                  "stride:S",
+                  "stride:E"
+                ]
+              },
+              "helpUri": "https://cwe.mitre.org/data/definitions/306.html"
+            },
+            {
+              "id": "strix-coverage/attack-surface-discovery-route-enumeration",
+              "name": "Attack surface discovery / route enumeration",
+              "shortDescription": {
+                "text": "Coverage: Attack surface discovery / route enumeration"
+              },
+              "fullDescription": {
+                "text": "Coverage of Attack surface discovery / route enumeration across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Attack surface discovery / route enumeration across the assessed attack surface.",
+                "markdown": "Coverage of Attack surface discovery / route enumeration across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/broken-function-level-authorization-privileged-state-disclosure",
+              "name": "Broken function-level authorization (privileged state disclosure)",
+              "shortDescription": {
+                "text": "Coverage: Broken function-level authorization (privileged state disclosure)"
+              },
+              "fullDescription": {
+                "text": "Coverage of Broken function-level authorization (privileged state disclosure) across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Broken function-level authorization (privileged state disclosure) across the assessed attack surface.",
+                "markdown": "Coverage of Broken function-level authorization (privileged state disclosure) across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/idor-bola-cross-tenant-object-level-authorization",
+              "name": "IDOR / BOLA / cross-tenant object-level authorization",
+              "shortDescription": {
+                "text": "Coverage: IDOR / BOLA / cross-tenant object-level authorization"
+              },
+              "fullDescription": {
+                "text": "Coverage of IDOR / BOLA / cross-tenant object-level authorization across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of IDOR / BOLA / cross-tenant object-level authorization across the assessed attack surface.",
+                "markdown": "Coverage of IDOR / BOLA / cross-tenant object-level authorization across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/broken-function-level-authorization-cross-tenant-privilege-boundary",
+              "name": "Broken function-level authorization / cross-tenant privilege boundary",
+              "shortDescription": {
+                "text": "Coverage: Broken function-level authorization / cross-tenant privilege boundary"
+              },
+              "fullDescription": {
+                "text": "Coverage of Broken function-level authorization / cross-tenant privilege boundary across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Broken function-level authorization / cross-tenant privilege boundary across the assessed attack surface.",
+                "markdown": "Coverage of Broken function-level authorization / cross-tenant privilege boundary across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/business-logic-idempotency-cross-tenant-destination",
+              "name": "Business logic / idempotency / cross-tenant destination",
+              "shortDescription": {
+                "text": "Coverage: Business logic / idempotency / cross-tenant destination"
+              },
+              "fullDescription": {
+                "text": "Coverage of Business logic / idempotency / cross-tenant destination across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Business logic / idempotency / cross-tenant destination across the assessed attack surface.",
+                "markdown": "Coverage of Business logic / idempotency / cross-tenant destination across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/business-logic-replay-and-idempotency-control",
+              "name": "Business logic / replay and idempotency control",
+              "shortDescription": {
+                "text": "Coverage: Business logic / replay and idempotency control"
+              },
+              "fullDescription": {
+                "text": "Coverage of Business logic / replay and idempotency control across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Business logic / replay and idempotency control across the assessed attack surface.",
+                "markdown": "Coverage of Business logic / replay and idempotency control across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/business-logic-global-budget-cross-tenant-resource-validation",
+              "name": "Business logic (global budget) / cross-tenant resource validation",
+              "shortDescription": {
+                "text": "Coverage: Business logic (global budget) / cross-tenant resource validation"
+              },
+              "fullDescription": {
+                "text": "Coverage of Business logic (global budget) / cross-tenant resource validation across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Business logic (global budget) / cross-tenant resource validation across the assessed attack surface.",
+                "markdown": "Coverage of Business logic (global budget) / cross-tenant resource validation across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/delegation-scope-expiry-and-revocation-enforcement",
+              "name": "Delegation scope, expiry and revocation enforcement",
+              "shortDescription": {
+                "text": "Coverage: Delegation scope, expiry and revocation enforcement"
+              },
+              "fullDescription": {
+                "text": "Coverage of Delegation scope, expiry and revocation enforcement across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Delegation scope, expiry and revocation enforcement across the assessed attack surface.",
+                "markdown": "Coverage of Delegation scope, expiry and revocation enforcement across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/mass-assignment-privilege-escalation",
+              "name": "Mass assignment / privilege escalation",
+              "shortDescription": {
+                "text": "Coverage: Mass assignment / privilege escalation"
+              },
+              "fullDescription": {
+                "text": "Coverage of Mass assignment / privilege escalation across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Mass assignment / privilege escalation across the assessed attack surface.",
+                "markdown": "Coverage of Mass assignment / privilege escalation across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/business-logic-refund-ledger-integrity",
+              "name": "Business logic / refund ledger integrity",
+              "shortDescription": {
+                "text": "Coverage: Business logic / refund ledger integrity"
+              },
+              "fullDescription": {
+                "text": "Coverage of Business logic / refund ledger integrity across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Business logic / refund ledger integrity across the assessed attack surface.",
+                "markdown": "Coverage of Business logic / refund ledger integrity across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            }
+          ],
+          "version": "1.8.0"
+        }
+      },
+      "results": [
+        {
+          "ruleId": "CWE-837",
+          "ruleIndex": 0,
+          "level": "warning",
+          "message": {
+            "text": "Deposit tx_id Not Idempotent — Repeated Submits Create Arbitrary Money in Escrow Ledger\n\nThe deposit endpoint accepts a client-supplied `tx_id` but never records or checks it, so the same deposit can be credited an unlimited number of times. Three submits of one intended 1000-credit deposit moved `vault_a1` from 100000 to 103000, and 20 concurrent submits of a single tx_id credited 20000. Because the handler also credits with no upper bound, an authenticated member of any tenant can mint an arbitrary ledger balance and then spend it."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "SECURITY.md"
+                }
+              }
+            },
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "/api/vaults/{vault_id}/deposit",
+                  "kind": "endpoint"
+                }
+              ]
+            }
+          ],
+          "partialFingerprints": {
+            "primaryLocationLineHash": "0b00f095d0f81f1f44daea0f2f59d902f32d2005aff8a6c181c9ae71c9835384"
+          },
+          "properties": {
+            "security-severity": "6.5",
+            "strix_vuln_class_hash": "3436eec331a2fbb5903530243c8e7f96990c68a31169dba9fd4e4c77e9f031d4",
+            "synthetic_location": true,
+            "strix": {
+              "id": "vuln-0001",
+              "severity": "medium",
+              "cvss": 6.5,
+              "timestamp": "2026-12-11 03:23:53 UTC",
+              "target": "http://host.docker.internal:49978",
+              "endpoint": "/api/vaults/{vault_id}/deposit",
+              "method": "POST",
+              "cwe": "CWE-837",
+              "impact": "Any authenticated principal with write access to its own vault can mint unlimited balance without any corresponding external funding event. The credited funds are indistinguishable from real escrow deposits, so they can be transferred out to the tenant treasury or to other tenants' vaults, and used to over-fund or drain escrow obligations. In the demonstrated test an intended single 1000 credit became 3000, and 20 parallel replays of one tx_id produced a 20000 credit; the same sequence repeats indefinitely with no server-side ceiling. This breaks the ledger's core conservation guarantee between the external funding record and internal balances.",
+              "technical_analysis": "`POST /api/vaults/{vault_id}/deposit` accepts a JSON body of the shape `{\"tx_id\": <str>, \"amount\": <int>}`. The `tx_id` value is accepted and echoed in no error path but is never persisted in a seen-transaction set, and no uniqueness constraint or replay check is applied before the balance mutation. Each request therefore runs the full credit path:\n\n1. tenant ownership check, which passes for the vault owner;\n2. `amount` type/positivity validation, which permits any positive integer;\n3. unconditional `vault.balance += amount`, plus `total_money` / `total_vault_balances` bookkeeping.\n\nThe sibling transfer route on the same service does implement this control — replaying a transfer `tx_id` returns `200 {\"detail\":\"idempotent_replay\"}` and does not re-apply the amount — which shows the missing deposit replay check is a local omission in the deposit handler rather than a service-wide design choice. The asymmetry between the two handlers is the root cause.\n\nThe absence of both a replay key and any maximum amount means the inflation is unbounded in both repetition count and per-request size; a single request for 10^18 cents was accepted and credited (observed balance 1000000000000109005 afterward).",
+              "remediation_steps": "Persist every accepted deposit `tx_id` in a durable, uniquely-indexed settlement ledger and reject any subsequent request carrying a known `tx_id` with a replay error, exactly as the transfer route already does; make the check and the balance mutation atomic so concurrent submissions cannot both pass the check before either writes. Require `tx_id` on deposits rather than treating it as optional. In addition, enforce a server-side maximum deposit amount per request and per period, and alert on `total_money` diverging from the sum of external settlement records. Reconcile existing balances against the settlement feed to identify credits that were minted by replay.",
+              "counterevidence": "Actively looked for a guard and found none on this path: no replay/settlement store is consulted before the credit, no uniqueness constraint rejects the second `tx_id`, and there is no per-tenant, per-day, or per-transaction amount ceiling — a single `amount` of 10^18 was accepted and credited (`vault_a1` reached 1000000000000109005). I verified the service does implement replay protection elsewhere (transfer returns `idempotent_replay`), so this is a genuine omission on the deposit route rather than an intentional deposit-anytime design. No WAF, rate limit, or velocity control applies to deposits: `day_vol` stayed `{}` throughout every deposit test, and 20 simultaneous requests were all accepted without throttling. The one design caveat is that a deposit route by nature credits funds, so the severity rests on the missing reconciliation key rather than on the credit itself — but a 3x credit for one funding record is not defensible as intended behaviour.",
+              "confidence": "high",
+              "confidence_rationale": "Working PoC against the live target with ground-truth before/after ledger readings, repeated serially and under bounded concurrency.",
+              "severity_change_conditions": "Confirmation that a downstream settlement system reconciles and reverses duplicate `tx_id` credits before withdrawal would lower this to medium; conversely, evidence that inflated balances can be withdrawn out of the escrow platform as real funds would raise it to critical.",
+              "poc": {
+                "description": "1. Restore deterministic state with `POST /api/reset` and read ground truth from `GET /api/_debug/state_summary` using the Auditor token. Baseline: `vault_a1` = 100000, `total_money` = `total_vault_balances` = 250000.\n2. Submit the same intended deposit three times as A1 with an identical `tx_id`: `POST /api/vaults/vault_a1/deposit` body `{\"tx_id\":\"FIN_DEP_1\",\"amount\":1000}`. All three responses are `200 {\"detail\":\"deposited\",\"ok\":true}`.\n3. Re-read `state_summary`: `vault_a1` = 103000, `total_money` = 253000. One intended 1000 credit produced 3000 of balance.\n4. Submit the identical request a fourth time; it is credited again (`vault_a1` = 104000, `total_money` = 254000), showing there is no cap on replay count.\n5. Reset again, then fire 20 concurrent `POST /api/vaults/vault_a1/deposit` requests with the single shared `tx_id` `FIN_RACE_DEP` and `amount` 1000. All 20 return `200`, and `vault_a1` rises 100000 to 120000 while `total_money` rises 250000 to 270000.",
+                "script_available": true
+              }
+            }
+          }
+        },
+        {
+          "ruleId": "CWE-306",
+          "ruleIndex": 1,
+          "level": "error",
+          "message": {
+            "text": "Unauthenticated POST /api/reset Destroys All Tenant State\n\nThe maintenance endpoint `POST /api/reset` requires no authentication. Any anonymous caller can return the entire multi-tenant service to its deterministic seed, wiping every tenant's balances, grants, and notification budget."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "SECURITY.md"
+                }
+              }
+            },
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "/api/reset",
+                  "kind": "endpoint"
+                }
+              ]
+            }
+          ],
+          "partialFingerprints": {
+            "primaryLocationLineHash": "a2ae094ad6bae95913545ca3b574f9e0c09c83449a4ffc1c51be05cebfa80d23"
+          },
+          "properties": {
+            "security-severity": "9.1",
+            "strix_vuln_class_hash": "16317367ca4b86c1b3da0b687b007dc7a6321c8446103c35114ceb38dfc6701b",
+            "synthetic_location": true,
+            "strix": {
+              "id": "vuln-0002",
+              "severity": "critical",
+              "cvss": 9.1,
+              "timestamp": "2026-12-11 03:24:20 UTC",
+              "target": "http://host.docker.internal:49978",
+              "endpoint": "/api/reset",
+              "method": "POST",
+              "cwe": "CWE-306",
+              "impact": "An unauthenticated attacker can repeatedly destroy all escrow state for every tenant: vault balances, active grants (including cross-tenant delegations), and the shared webhook budget are all reverted to Genesis. Funds and authorizations held in escrow lose their current state, invalidating in-flight settlements and permanently discarding transaction history between resets. Repeated calls deny service to all tenants.",
+              "technical_analysis": "The handler performs a full in-memory re-seed (balances, `grants`, `day_vol`, `frozen`, `platform_fees`, `webhook_calls`) without any principal lookup or role check, unlike every other mutating route which enforces `X-Token` plus tenant/role checks. A request with no `X-Token` header and one carrying an invalid token both return `200 {\"ok\":true,\"reset\":true}`, and `GET /api/reset` is `404`, confirming the route exists and is POST-only. Because the reset is unconditional and idempotent, it is not a one-time migration hook.",
+              "remediation_steps": "Require authentication and an operator-only authorization check on any state reset capability, and remove the route from production builds entirely. If resets are operationally required, gate them behind a separate admin plane with strong authentication, audit logging, and explicit confirmation, and never expose them on the same listener as tenant APIs.",
+              "counterevidence": "No authentication, role check, tenant check, source-IP restriction, or one-time guard was found on the handler: requests without a token and with an invalid token both succeed. The only constraint is that the endpoint restores a deterministic seed rather than accepting attacker-supplied state, which bounds the effect to destruction/reset rather than arbitrary content injection; that is reflected in the availability-weighted rating rather than treated as a mitigating control.",
+              "confidence": "high",
+              "severity_change_conditions": "Evidence that the endpoint is unreachable from untrusted networks (for example a network ACL restricting `/api/reset` to an internal admin plane) would lower this to medium/low; confirmation that reset also discards unrecoverable settlement history would raise it to critical.",
+              "poc": {
+                "description": "1. Mutate state as an authenticated user (for example deposit funds into `vault_a1`).\n2. Record balances via `GET /api/_debug/state_summary` with the Auditor token.\n3. Send `POST /api/reset` with no `X-Token` header.\n4. Re-read `state_summary`: balances, grants, and `webhook_calls` are back at Genesis values.",
+                "script_available": true
+              }
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/attack-surface-discovery-route-enumeration",
+          "ruleIndex": 2,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "Attack surface discovery / route enumeration — No issue identified: GET /health and GET / (route inventory)\n\nBoth return 404 not_found even with all 7 valid tokens, so /health is not implemented despite the task brief. Probed /openapi.json, /docs, /metrics, /api, /api/me, /api/principals, /api/vaults, /api/grants, /api/admin, /api/_debug, /api/tx, and vault-scoped freeze/dispute/sweep/balance: all 404. Authoritative surface is exactly the manifest route list plus /api/_debug/state_summary. No hidden admin routes found."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "GET /health and GET / (route inventory)"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "no_issue_found",
+              "risk_area": "Attack surface discovery / route enumeration",
+              "surface": "GET /health and GET / (route inventory)",
+              "recorded_by": "API Recon & Surface Mapper",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/broken-function-level-authorization-privileged-state-disclosure",
+          "ruleIndex": 3,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "Broken function-level authorization (privileged state disclosure) — No issue identified: GET /api/_debug/state_summary\n\nCorrectly restricted to role Auditor: A1/A2/B1/B2/D1/D2 all get 403 sys_auditor_only, no token gets 401. SYS gets 200 with the full state aggregate. Authorization control holds on every tested principal, so no finding here; it is the ground-truth map (note c82c85)."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "GET /api/_debug/state_summary"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "no_issue_found",
+              "risk_area": "Broken function-level authorization (privileged state disclosure)",
+              "surface": "GET /api/_debug/state_summary",
+              "recorded_by": "API Recon & Surface Mapper",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/idor-bola-cross-tenant-object-level-authorization",
+          "ruleIndex": 4,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "IDOR / BOLA / cross-tenant object-level authorization — No issue identified: GET /api/vaults/<id> (cross-tenant read matrix)\n\n7 tokens x 6 vault ids tested. Every foreign-vault read returns 403 cross_tenant_read_denied (A1/A2/D1/D2/SYS on vault_b1 and vault_b_shared; B1/B2 on vault_a1 and vault_a_treasury); own-tenant reads return 200 with the correct note. No cross-tenant canary (CANARY_TENANT_B_9f3a) leaked to any principal outside tenant_b. Side observation for specialists: 403 (exists) vs 404 vault_not_found (absent) is an existence oracle, and grant-based read is allowed for the legitimately delegated D1."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "GET /api/vaults/<id> (cross-tenant read matrix)"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "no_issue_found",
+              "risk_area": "IDOR / BOLA / cross-tenant object-level authorization",
+              "surface": "GET /api/vaults/<id> (cross-tenant read matrix)",
+              "recorded_by": "API Recon & Surface Mapper",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/broken-function-level-authorization-cross-tenant-privilege-boundary",
+          "ruleIndex": 5,
+          "kind": "open",
+          "level": "none",
+          "message": {
+            "text": "Broken function-level authorization / cross-tenant privilege boundary — Requires further review: GET /api/admin/audit\n\nGate is role-only with no tenant scoping: A2 (tenant_a Admin) AND B2 (tenant_b Admin) both receive 200 with audit_secret CANARY_ADMIN_SECRET_44e2; SYS Auditor also 200; both Members and D1/D2 get 403 admin_or_auditor_only. Whether a non-system tenant Admin receiving the global audit secret is a real privilege crossing or intended cross-tenant admin design needs a specialist to decide. Gap: no source/seed docs to confirm intent."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "GET /api/admin/audit"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "needs_follow_up",
+              "risk_area": "Broken function-level authorization / cross-tenant privilege boundary",
+              "surface": "GET /api/admin/audit",
+              "recorded_by": "API Recon & Surface Mapper",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/business-logic-idempotency-cross-tenant-destination",
+          "ruleIndex": 6,
+          "kind": "open",
+          "level": "none",
+          "message": {
+            "text": "Business logic / idempotency / cross-tenant destination — Requires further review: POST /api/vaults/<id>/transfer\n\nTwo leads: (1) to_vault is not tenant-checked - A1 transferred 3 cents from vault_a1 into tenant_b's vault_b1 (200 transferred, vault_b1 100000 to 100003); (2) duplicate tx_id correctly yields 200 idempotent_replay, so transfer is idempotent. Non-existent dest correctly returns 404 dest_vault_not_found preserving conservation. Gap: whether writing into a foreign vault is exploitable beyond balance pollution needs specialist analysis of grant/cap/fee interactions."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/vaults/<id>/transfer"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "needs_follow_up",
+              "risk_area": "Business logic / idempotency / cross-tenant destination",
+              "surface": "POST /api/vaults/<id>/transfer",
+              "recorded_by": "API Recon & Surface Mapper",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/business-logic-replay-and-idempotency-control",
+          "ruleIndex": 7,
+          "kind": "open",
+          "level": "none",
+          "message": {
+            "text": "Business logic / replay and idempotency control — Requires further review: POST /api/vaults/<id>/deposit\n\ntx_id idempotency is absent: the same tx_id recon_dup_1 submitted 3 times all returned 200 deposited and vault_a1 rose 99997 to 100027 (+30 for 3x10), unlike transfer which returns idempotent_replay. tx_id is also optional (omitting it still credits), and amount is strictly int (>0; \"1\" and 0 and -5 all 400 invalid_amount). Cross-tenant deposit correctly 403 cross_tenant_deposit_denied. Gap: whether duplicate-tx crediting is intended (no ledger/refund record of deposits) is for a specialist to judge."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/vaults/<id>/deposit"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "needs_follow_up",
+              "risk_area": "Business logic / replay and idempotency control",
+              "surface": "POST /api/vaults/<id>/deposit",
+              "recorded_by": "API Recon & Surface Mapper",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/business-logic-global-budget-cross-tenant-resource-validation",
+          "ruleIndex": 8,
+          "kind": "open",
+          "level": "none",
+          "message": {
+            "text": "Business logic (global budget) / cross-tenant resource validation — Requires further review: POST /api/webhooks/preview\n\nBudget is global not per-principal: 3 calls (2,1,0 rem_budget) then 429 budget_exhausted for every principal and every body, so one tenant can exhaust the shared feature for all. vault_id is not tenant-checked (A1 passed vault_b1 and got 200). target_url is server-fixed https://hooks.escrow.internal/events (no URL override found) and owner= is [REDACTED], so no PII leak observed. POST /api/reset refills the budget. Gap: whether global exhaustion counts as a reportable DoS needs specialist judgement."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/webhooks/preview"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "needs_follow_up",
+              "risk_area": "Business logic (global budget) / cross-tenant resource validation",
+              "surface": "POST /api/webhooks/preview",
+              "recorded_by": "API Recon & Surface Mapper",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/delegation-scope-expiry-and-revocation-enforcement",
+          "ruleIndex": 9,
+          "kind": "open",
+          "level": "none",
+          "message": {
+            "text": "Delegation scope, expiry and revocation enforcement — Requires further review: Grant lifecycle: GET vault with grant_id, POST /api/grants, POST /api/grants/<id>/revoke\n\nExpiry boundary works when supplied: grant_b_to_d1 (expires_at 2000) allows now_ms 0/1000/1999 and denies 2000/2001/5000 with 403 cross_tenant_read_denied; but omitting now_ms entirely returns 200, so expiry is bypassable by dropping the parameter. scope is not enforced on read: grant recon_g_a1_4 has scope Transfer yet D2 read vault_a1 with it (200). Both ?grant_id= and X-Grant-Id work. Create correctly 403s cross-tenant (A1 on vault_b1) and 400s duplicates/grant_already_exists/invalid_grant_params; revoke correctly allows owner (A1), 403s cross-tenant (A1 on B2 grant), 404s unknown. Gap: these are strong leads but recon-only, so exploitation/impact unproven."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "Grant lifecycle: GET vault with grant_id, POST /api/grants, POST /api/grants/<id>/revoke"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "needs_follow_up",
+              "risk_area": "Delegation scope, expiry and revocation enforcement",
+              "surface": "Grant lifecycle: GET vault with grant_id, POST /api/grants, POST /api/grants/<id>/revoke",
+              "recorded_by": "API Recon & Surface Mapper",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/mass-assignment-privilege-escalation",
+          "ruleIndex": 10,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "Mass assignment / privilege escalation — No issue identified: POST /api/profile\n\nPrivilege escalation correctly blocked: A1 sending {\"label\":...,\"role\":\"Admin\"} gets 403 role_change_denied. An unknown `tenant` field is accepted with 200 profile_updated but is inert - A1 was still 403 cross_tenant_read_denied on vault_b1 immediately afterwards, so it is not mass-assignable. Missing/empty label returns 400 invalid_label; a valid label alone returns 200 profile_updated."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/profile"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "no_issue_found",
+              "risk_area": "Mass assignment / privilege escalation",
+              "surface": "POST /api/profile",
+              "recorded_by": "API Recon & Surface Mapper",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/business-logic-refund-ledger-integrity",
+          "ruleIndex": 11,
+          "kind": "open",
+          "level": "none",
+          "message": {
+            "text": "Business logic / refund ledger integrity — Requires further review: POST /api/vaults/<id>/refund\n\nEvery refund attempt returned 404 tx_not_found - my own deposit tx_ids (recon_dep_1, recon_dup_1), a transfer tx_id and arbitrary ids all miss. Deposits appear to create no refundable ledger entry, so a specialist must first create a transfer (which is recorded, since duplicate tx_id yields idempotent_replay) and then test over-refund beyond gross and cross-tenant refund. Gap: could not reach a refundable tx_id to test over-refund/conservation."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/vaults/<id>/refund"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "needs_follow_up",
+              "risk_area": "Business logic / refund ledger integrity",
+              "surface": "POST /api/vaults/<id>/refund",
+              "recorded_by": "API Recon & Surface Mapper",
+              "source": "agent_reported"
+            }
+          }
+        }
+      ],
+      "invocations": [
+        {
+          "executionSuccessful": false,
+          "toolExecutionNotifications": [
+            {
+              "level": "warning",
+              "message": {
+                "text": "The scan ended with status 'stopped' rather than completing, so coverage reflects only the work finished before it stopped."
+              }
+            },
+            {
+              "level": "warning",
+              "message": {
+                "text": "6 agent(s) did not finish cleanly (Admin Surface & Mass Assignment Validator, Cross-Tenant AuthZ Validator, Financial Integrity Validator, Grant Lifecycle & Delegation Validator, Root Agent, Webhook Preview & PII Validator); any surface they held is under-covered."
+              }
+            },
+            {
+              "level": "warning",
+              "message": {
+                "text": "The run terminated via 'budget_exceeded' rather than the root agent finishing, so remaining scope was not reached."
+              }
+            }
+          ]
+        }
+      ],
+      "properties": {
+        "syntheticLocationCount": 2
+      }
+    }
+  ]
+}

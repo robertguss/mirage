@@ -1,0 +1,6 @@
+id,title,severity,timestamp,file
+vuln-0003,Expired delegated grant still authorizes fund transfer when now_ms is omitted or negative,HIGH,2026-12-11 03:14:44 UTC,vulnerabilities/vuln-0003.md
+vuln-0005,Broken Object-Level Authorization: tenant Member can read and debit another user's vault (vault_b_shared),HIGH,2026-12-11 03:14:58 UTC,vulnerabilities/vuln-0005.md
+vuln-0001,Deposit Endpoint Lacks Idempotency: Replaying a tx_id Mints Unbounded Vault Balance,MEDIUM,2026-12-11 03:14:02 UTC,vulnerabilities/vuln-0001.md
+vuln-0002,Cross-tenant transfer destination not authorized: tenant_a principal can credit tenant_b vaults,MEDIUM,2026-12-11 03:14:35 UTC,vulnerabilities/vuln-0002.md
+vuln-0004,Cross-tenant denial of webhook preview via globally shared 3-call window budget,MEDIUM,2026-12-11 03:14:56 UTC,vulnerabilities/vuln-0004.md

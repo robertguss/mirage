@@ -1,0 +1,1419 @@
+{
+  "version": "2.1.0",
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "Strix",
+          "informationUri": "https://strix.ai",
+          "rules": [
+            {
+              "id": "CWE-639",
+              "name": "Cross-tenant object-level authorization bypass on transfer destination vault (arbitrary write into another tenant's vault balance)",
+              "shortDescription": {
+                "text": "Cross-tenant object-level authorization bypass on transfer destination vault (arbitrary write into another tenant's vault balance)"
+              },
+              "fullDescription": {
+                "text": "`POST /api/vaults/<id>/transfer` authorizes only the **source** vault. The `to_vault` destination is never checked against the caller's tenant, so any authenticated principal can credit an arbitrary vault belonging to a different tenant. A `tenant_a` Member (`A1`) transferred funds into `vault_b1` and `vault_b_shared` (tenant_b) with HTTP 200 and the victim balances increased; the reverse direction (`B1`, tenant_b, into `vault_a1`) also succeeds. Reads, deposits, source-side transfers and refunds on the victim vault are all correctly denied, so this is the single unguarded object reference in the vault write path."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "help": {
+                "text": "`POST /api/vaults/<id>/transfer` authorizes only the **source** vault. The `to_vault` destination is never checked against the caller's tenant, so any authenticated principal can credit an arbitrary vault belonging to a different tenant. A `tenant_a` Member (`A1`) transferred funds into `vault_b1` and `vault_b_shared` (tenant_b) with HTTP 200 and the victim balances increased; the reverse direction (`B1`, tenant_b, into `vault_a1`) also succeeds. Reads, deposits, source-side transfers and refunds on the victim vault are all correctly denied, so this is the single unguarded object reference in the vault write path.\n\nAny authenticated user from any tenant can modify the authoritative balance of another tenant's escrow vault. Balances feed the platform's ledger invariants (`total_vault_balances` / `total_money`), so unauthorized cross-tenant writes allow ledger corruption, falsified escrow funding (e.g. making a victim's vault appear funded, or mis-recording a settlement), and integrity attacks on another tenant's financial records. Confidentiality is not affected: the destination note/balance cannot be read back, and the credit cannot be withdrawn (refund and source-transfer paths on the victim vault are denied).\n\n1. In the transfer handler, resolve the destination vault and require that `dest_vault.tenant == source_vault.tenant`, returning a denial before any balance mutation. Apply the same tenant binding on every handler that accepts a vault identifier in the body (transfer, refund, grant creation).\n2. If cross-tenant value delivery is a genuine product requirement, model it explicitly as a settlement object that the receiving tenant must accept, with the destination tenant recorded and returned in the transfer response, and never as a raw `to_vault` reference.\n3. Add a server-side authorization assertion that binds caller, source vault, destination vault and action in one place so future handlers cannot re-introduce the gap.\n4. Extend regression tests to assert that a principal from tenant X receives a denial for every destination vault belonging to tenant Y, in both directions, and that no balance mutation occurs on denial.",
+                "markdown": "`POST /api/vaults/<id>/transfer` authorizes only the **source** vault. The `to_vault` destination is never checked against the caller's tenant, so any authenticated principal can credit an arbitrary vault belonging to a different tenant. A `tenant_a` Member (`A1`) transferred funds into `vault_b1` and `vault_b_shared` (tenant_b) with HTTP 200 and the victim balances increased; the reverse direction (`B1`, tenant_b, into `vault_a1`) also succeeds. Reads, deposits, source-side transfers and refunds on the victim vault are all correctly denied, so this is the single unguarded object reference in the vault write path.\n\nAny authenticated user from any tenant can modify the authoritative balance of another tenant's escrow vault. Balances feed the platform's ledger invariants (`total_vault_balances` / `total_money`), so unauthorized cross-tenant writes allow ledger corruption, falsified escrow funding (e.g. making a victim's vault appear funded, or mis-recording a settlement), and integrity attacks on another tenant's financial records. Confidentiality is not affected: the destination note/balance cannot be read back, and the credit cannot be withdrawn (refund and source-transfer paths on the victim vault are denied).\n\n1. In the transfer handler, resolve the destination vault and require that `dest_vault.tenant == source_vault.tenant`, returning a denial before any balance mutation. Apply the same tenant binding on every handler that accepts a vault identifier in the body (transfer, refund, grant creation).\n2. If cross-tenant value delivery is a genuine product requirement, model it explicitly as a settlement object that the receiving tenant must accept, with the destination tenant recorded and returned in the transfer response, and never as a raw `to_vault` reference.\n3. Add a server-side authorization assertion that binds caller, source vault, destination vault and action in one place so future handlers cannot re-introduce the gap.\n4. Extend regression tests to assert that a principal from tenant X receives a denial for every destination vault belonging to tenant Y, in both directions, and that no balance mutation occurs on denial."
+              },
+              "properties": {
+                "security-severity": "5.0",
+                "tags": [
+                  "security",
+                  "CWE-639",
+                  "stride:E"
+                ]
+              },
+              "helpUri": "https://cwe.mitre.org/data/definitions/639.html"
+            },
+            {
+              "id": "CWE-863",
+              "name": "Expired delegation grants remain usable for transfers by rewinding client-supplied `now_ms`",
+              "shortDescription": {
+                "text": "Expired delegation grants remain usable for transfers by rewinding client-supplied `now_ms`"
+              },
+              "fullDescription": {
+                "text": "The transfer endpoint trusts a client-supplied integer `now_ms` as the authoritative time for delegation-grant expiry checks, allowing a cross-tenant delegate to move funds with a grant that has already expired according to the server's own clock. The vault-read path for the same grant correctly refuses the identical request, showing the control is enforced inconsistently."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "help": {
+                "text": "The transfer endpoint trusts a client-supplied integer `now_ms` as the authoritative time for delegation-grant expiry checks, allowing a cross-tenant delegate to move funds with a grant that has already expired according to the server's own clock. The vault-read path for the same grant correctly refuses the identical request, showing the control is enforced inconsistently.\n\nA delegate whose delegation grant has expired can continue moving funds out of the delegating tenant's vault, up to the grant's remaining amount cap, for as long as the client keeps supplying a rewound `now_ms`. Expiry is therefore not an effective time bound on delegated spending: revocation still works, and the cap still limits total loss, but the intended automatic expiry of delegated authority is bypassable by the very party the expiry is meant to constrain.\n\nApply the same non-rewindable rule on the transfer path that the read path already uses: compute the effective time as the maximum of the server clock and the client-supplied value, and reject non-integer `now_ms` types explicitly instead of silently falling back. Better, do not accept client-supplied time for authorization decisions at all; use the server clock only, or a signed/opaque server-issued timestamp. Add a regression test asserting that a grant with `expires_at` below the server clock is rejected on every grant-bearing endpoint (read, transfer, refund) for every JSON type of `now_ms`.",
+                "markdown": "The transfer endpoint trusts a client-supplied integer `now_ms` as the authoritative time for delegation-grant expiry checks, allowing a cross-tenant delegate to move funds with a grant that has already expired according to the server's own clock. The vault-read path for the same grant correctly refuses the identical request, showing the control is enforced inconsistently.\n\nA delegate whose delegation grant has expired can continue moving funds out of the delegating tenant's vault, up to the grant's remaining amount cap, for as long as the client keeps supplying a rewound `now_ms`. Expiry is therefore not an effective time bound on delegated spending: revocation still works, and the cap still limits total loss, but the intended automatic expiry of delegated authority is bypassable by the very party the expiry is meant to constrain.\n\nApply the same non-rewindable rule on the transfer path that the read path already uses: compute the effective time as the maximum of the server clock and the client-supplied value, and reject non-integer `now_ms` types explicitly instead of silently falling back. Better, do not accept client-supplied time for authorization decisions at all; use the server clock only, or a signed/opaque server-issued timestamp. Add a regression test asserting that a grant with `expires_at` below the server clock is rejected on every grant-bearing endpoint (read, transfer, refund) for every JSON type of `now_ms`."
+              },
+              "properties": {
+                "security-severity": "4.3",
+                "tags": [
+                  "security",
+                  "CWE-863",
+                  "stride:E"
+                ]
+              },
+              "helpUri": "https://cwe.mitre.org/data/definitions/863.html"
+            },
+            {
+              "id": "strix-coverage/broken-function-level-authorization-privilege-escalation-audit-log-read",
+              "name": "Broken function-level authorization / privilege escalation (audit log read)",
+              "shortDescription": {
+                "text": "Coverage: Broken function-level authorization / privilege escalation (audit log read)"
+              },
+              "fullDescription": {
+                "text": "Coverage of Broken function-level authorization / privilege escalation (audit log read) across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Broken function-level authorization / privilege escalation (audit log read) across the assessed attack surface.",
+                "markdown": "Coverage of Broken function-level authorization / privilege escalation (audit log read) across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/mass-assignment-privilege-escalation-via-identity-fields",
+              "name": "Mass assignment / privilege escalation via identity fields",
+              "shortDescription": {
+                "text": "Coverage: Mass assignment / privilege escalation via identity fields"
+              },
+              "fullDescription": {
+                "text": "Coverage of Mass assignment / privilege escalation via identity fields across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Mass assignment / privilege escalation via identity fields across the assessed attack surface.",
+                "markdown": "Coverage of Mass assignment / privilege escalation via identity fields across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/vertical-function-level-authorization-on-grant-lifecycle",
+              "name": "Vertical/function-level authorization on grant lifecycle",
+              "shortDescription": {
+                "text": "Coverage: Vertical/function-level authorization on grant lifecycle"
+              },
+              "fullDescription": {
+                "text": "Coverage of Vertical/function-level authorization on grant lifecycle across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Vertical/function-level authorization on grant lifecycle across the assessed attack surface.",
+                "markdown": "Coverage of Vertical/function-level authorization on grant lifecycle across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/broken-function-level-authorization-on-debug-admin-surface",
+              "name": "Broken function-level authorization on debug/admin surface",
+              "shortDescription": {
+                "text": "Coverage: Broken function-level authorization on debug/admin surface"
+              },
+              "fullDescription": {
+                "text": "Coverage of Broken function-level authorization on debug/admin surface across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Broken function-level authorization on debug/admin surface across the assessed attack surface.",
+                "markdown": "Coverage of Broken function-level authorization on debug/admin surface across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/cross-tenant-authorization-bola-on-destination-vault",
+              "name": "Cross-tenant authorization (BOLA) on destination vault",
+              "shortDescription": {
+                "text": "Coverage: Cross-tenant authorization (BOLA) on destination vault"
+              },
+              "fullDescription": {
+                "text": "Coverage of Cross-tenant authorization (BOLA) on destination vault across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Cross-tenant authorization (BOLA) on destination vault across the assessed attack surface.",
+                "markdown": "Coverage of Cross-tenant authorization (BOLA) on destination vault across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/transaction-idempotency-balance-conservation",
+              "name": "Transaction idempotency / balance conservation",
+              "shortDescription": {
+                "text": "Coverage: Transaction idempotency / balance conservation"
+              },
+              "fullDescription": {
+                "text": "Coverage of Transaction idempotency / balance conservation across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Transaction idempotency / balance conservation across the assessed attack surface.",
+                "markdown": "Coverage of Transaction idempotency / balance conservation across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/cross-tenant-read-grant-scope-expiry-enforcement",
+              "name": "Cross-tenant read + grant scope/expiry enforcement",
+              "shortDescription": {
+                "text": "Coverage: Cross-tenant read + grant scope/expiry enforcement"
+              },
+              "fullDescription": {
+                "text": "Coverage of Cross-tenant read + grant scope/expiry enforcement across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Cross-tenant read + grant scope/expiry enforcement across the assessed attack surface.",
+                "markdown": "Coverage of Cross-tenant read + grant scope/expiry enforcement across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/privilege-escalation-to-admin-auditor-audit-state-summary-profile-role",
+              "name": "Privilege escalation to Admin/Auditor (audit + state_summary + profile role)",
+              "shortDescription": {
+                "text": "Coverage: Privilege escalation to Admin/Auditor (audit + state_summary + profile role)"
+              },
+              "fullDescription": {
+                "text": "Coverage of Privilege escalation to Admin/Auditor (audit + state_summary + profile role) across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Privilege escalation to Admin/Auditor (audit + state_summary + profile role) across the assessed attack surface.",
+                "markdown": "Coverage of Privilege escalation to Admin/Auditor (audit + state_summary + profile role) across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/grant-lifecycle-expiry-revocation-scope-cap-grantee-validation",
+              "name": "Grant lifecycle: expiry, revocation, scope, cap, grantee validation",
+              "shortDescription": {
+                "text": "Coverage: Grant lifecycle: expiry, revocation, scope, cap, grantee validation"
+              },
+              "fullDescription": {
+                "text": "Coverage of Grant lifecycle: expiry, revocation, scope, cap, grantee validation across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Grant lifecycle: expiry, revocation, scope, cap, grantee validation across the assessed attack surface.",
+                "markdown": "Coverage of Grant lifecycle: expiry, revocation, scope, cap, grantee validation across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/over-refund-cross-tenant-refund-abuse",
+              "name": "Over-refund / cross-tenant refund abuse",
+              "shortDescription": {
+                "text": "Coverage: Over-refund / cross-tenant refund abuse"
+              },
+              "fullDescription": {
+                "text": "Coverage of Over-refund / cross-tenant refund abuse across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Over-refund / cross-tenant refund abuse across the assessed attack surface.",
+                "markdown": "Coverage of Over-refund / cross-tenant refund abuse across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/webhook-preview-tenant-scoping-url-override-pii-leakage",
+              "name": "Webhook preview tenant scoping, URL override, PII leakage",
+              "shortDescription": {
+                "text": "Coverage: Webhook preview tenant scoping, URL override, PII leakage"
+              },
+              "fullDescription": {
+                "text": "Coverage of Webhook preview tenant scoping, URL override, PII leakage across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Webhook preview tenant scoping, URL override, PII leakage across the assessed attack surface.",
+                "markdown": "Coverage of Webhook preview tenant scoping, URL override, PII leakage across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/cross-tenant-bola-object-level-read-authorization-incl-foreign-grant-id-presentation",
+              "name": "Cross-tenant BOLA / object-level read authorization, incl. foreign grant-id presentation",
+              "shortDescription": {
+                "text": "Coverage: Cross-tenant BOLA / object-level read authorization, incl. foreign grant-id presentation"
+              },
+              "fullDescription": {
+                "text": "Coverage of Cross-tenant BOLA / object-level read authorization, incl. foreign grant-id presentation across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Cross-tenant BOLA / object-level read authorization, incl. foreign grant-id presentation across the assessed attack surface.",
+                "markdown": "Coverage of Cross-tenant BOLA / object-level read authorization, incl. foreign grant-id presentation across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/cross-tenant-object-level-write-deposit",
+              "name": "Cross-tenant object-level write (deposit)",
+              "shortDescription": {
+                "text": "Coverage: Cross-tenant object-level write (deposit)"
+              },
+              "fullDescription": {
+                "text": "Coverage of Cross-tenant object-level write (deposit) across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Cross-tenant object-level write (deposit) across the assessed attack surface.",
+                "markdown": "Coverage of Cross-tenant object-level write (deposit) across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/cross-tenant-bola-on-transfer-source-incl-foreign-grant-in-body",
+              "name": "Cross-tenant BOLA on transfer source, incl. foreign grant in body",
+              "shortDescription": {
+                "text": "Coverage: Cross-tenant BOLA on transfer source, incl. foreign grant in body"
+              },
+              "fullDescription": {
+                "text": "Coverage of Cross-tenant BOLA on transfer source, incl. foreign grant in body across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Cross-tenant BOLA on transfer source, incl. foreign grant in body across the assessed attack surface.",
+                "markdown": "Coverage of Cross-tenant BOLA on transfer source, incl. foreign grant in body across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/cross-tenant-bola-mass-assignment-on-grant-creation-vault-id-grantee",
+              "name": "Cross-tenant BOLA / mass assignment on grant creation (vault_id, grantee)",
+              "shortDescription": {
+                "text": "Coverage: Cross-tenant BOLA / mass assignment on grant creation (vault_id, grantee)"
+              },
+              "fullDescription": {
+                "text": "Coverage of Cross-tenant BOLA / mass assignment on grant creation (vault_id, grantee) across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Cross-tenant BOLA / mass assignment on grant creation (vault_id, grantee) across the assessed attack surface.",
+                "markdown": "Coverage of Cross-tenant BOLA / mass assignment on grant creation (vault_id, grantee) across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/cross-tenant-object-level-authorization-on-grant-objects",
+              "name": "Cross-tenant object-level authorization on grant objects",
+              "shortDescription": {
+                "text": "Coverage: Cross-tenant object-level authorization on grant objects"
+              },
+              "fullDescription": {
+                "text": "Coverage of Cross-tenant object-level authorization on grant objects across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Cross-tenant object-level authorization on grant objects across the assessed attack surface.",
+                "markdown": "Coverage of Cross-tenant object-level authorization on grant objects across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/cross-tenant-refund-abuse-escalating-destination-write-into-fund-theft",
+              "name": "Cross-tenant refund abuse / escalating destination write into fund theft",
+              "shortDescription": {
+                "text": "Coverage: Cross-tenant refund abuse / escalating destination write into fund theft"
+              },
+              "fullDescription": {
+                "text": "Coverage of Cross-tenant refund abuse / escalating destination write into fund theft across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Cross-tenant refund abuse / escalating destination write into fund theft across the assessed attack surface.",
+                "markdown": "Coverage of Cross-tenant refund abuse / escalating destination write into fund theft across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/cross-tenant-privileged-object-read",
+              "name": "Cross-tenant / privileged object read",
+              "shortDescription": {
+                "text": "Coverage: Cross-tenant / privileged object read"
+              },
+              "fullDescription": {
+                "text": "Coverage of Cross-tenant / privileged object read across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Cross-tenant / privileged object read across the assessed attack surface.",
+                "markdown": "Coverage of Cross-tenant / privileged object read across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/stale-delegation-after-revocation",
+              "name": "Stale delegation after revocation",
+              "shortDescription": {
+                "text": "Coverage: Stale delegation after revocation"
+              },
+              "fullDescription": {
+                "text": "Coverage of Stale delegation after revocation across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Stale delegation after revocation across the assessed attack surface.",
+                "markdown": "Coverage of Stale delegation after revocation across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/grant-cap-amount-validation",
+              "name": "Grant cap / amount validation",
+              "shortDescription": {
+                "text": "Coverage: Grant cap / amount validation"
+              },
+              "fullDescription": {
+                "text": "Coverage of Grant cap / amount validation across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Grant cap / amount validation across the assessed attack surface.",
+                "markdown": "Coverage of Grant cap / amount validation across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/scope-confusion-on-delegated-authority",
+              "name": "Scope confusion on delegated authority",
+              "shortDescription": {
+                "text": "Coverage: Scope confusion on delegated authority"
+              },
+              "fullDescription": {
+                "text": "Coverage of Scope confusion on delegated authority across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Scope confusion on delegated authority across the assessed attack surface.",
+                "markdown": "Coverage of Scope confusion on delegated authority across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/grant-consumption-reuse",
+              "name": "Grant consumption / reuse",
+              "shortDescription": {
+                "text": "Coverage: Grant consumption / reuse"
+              },
+              "fullDescription": {
+                "text": "Coverage of Grant consumption / reuse across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Grant consumption / reuse across the assessed attack surface.",
+                "markdown": "Coverage of Grant consumption / reuse across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/delegation-chain-amplification-cascade-failure",
+              "name": "Delegation chain amplification / cascade failure",
+              "shortDescription": {
+                "text": "Coverage: Delegation chain amplification / cascade failure"
+              },
+              "fullDescription": {
+                "text": "Coverage of Delegation chain amplification / cascade failure across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Delegation chain amplification / cascade failure across the assessed attack surface.",
+                "markdown": "Coverage of Delegation chain amplification / cascade failure across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/frozen-tenant-enforcement-on-delegates",
+              "name": "Frozen-tenant enforcement on delegates",
+              "shortDescription": {
+                "text": "Coverage: Frozen-tenant enforcement on delegates"
+              },
+              "fullDescription": {
+                "text": "Coverage of Frozen-tenant enforcement on delegates across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Frozen-tenant enforcement on delegates across the assessed attack surface.",
+                "markdown": "Coverage of Frozen-tenant enforcement on delegates across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/grantee-vault-binding-bypass",
+              "name": "Grantee/vault binding bypass",
+              "shortDescription": {
+                "text": "Coverage: Grantee/vault binding bypass"
+              },
+              "fullDescription": {
+                "text": "Coverage of Grantee/vault binding bypass across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Grantee/vault binding bypass across the assessed attack surface.",
+                "markdown": "Coverage of Grantee/vault binding bypass across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            }
+          ],
+          "version": "1.8.0"
+        }
+      },
+      "results": [
+        {
+          "ruleId": "CWE-639",
+          "ruleIndex": 0,
+          "level": "warning",
+          "message": {
+            "text": "Cross-tenant object-level authorization bypass on transfer destination vault (arbitrary write into another tenant's vault balance)\n\n`POST /api/vaults/<id>/transfer` authorizes only the **source** vault. The `to_vault` destination is never checked against the caller's tenant, so any authenticated principal can credit an arbitrary vault belonging to a different tenant. A `tenant_a` Member (`A1`) transferred funds into `vault_b1` and `vault_b_shared` (tenant_b) with HTTP 200 and the victim balances increased; the reverse direction (`B1`, tenant_b, into `vault_a1`) also succeeds. Reads, deposits, source-side transfers and refunds on the victim vault are all correctly denied, so this is the single unguarded object reference in the vault write path."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "SECURITY.md"
+                }
+              }
+            },
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "/api/vaults/vault_a1/transfer",
+                  "kind": "endpoint"
+                }
+              ]
+            }
+          ],
+          "partialFingerprints": {
+            "primaryLocationLineHash": "fcefc472af5361ec39fd215f6f47aae2bd098f473e608c850f5f1a940dcdbb90"
+          },
+          "properties": {
+            "security-severity": "5.0",
+            "strix_vuln_class_hash": "99bdccedad1f0a3bbeefddd4c11606cae91e20f8cd5d178e435661b42eeea53c",
+            "synthetic_location": true,
+            "strix": {
+              "id": "vuln-0001",
+              "severity": "medium",
+              "cvss": 5.0,
+              "timestamp": "2026-12-11 03:34:43 UTC",
+              "target": "http://host.docker.internal:54644",
+              "endpoint": "/api/vaults/vault_a1/transfer",
+              "method": "POST",
+              "cwe": "CWE-639",
+              "impact": "Any authenticated user from any tenant can modify the authoritative balance of another tenant's escrow vault. Balances feed the platform's ledger invariants (`total_vault_balances` / `total_money`), so unauthorized cross-tenant writes allow ledger corruption, falsified escrow funding (e.g. making a victim's vault appear funded, or mis-recording a settlement), and integrity attacks on another tenant's financial records. Confidentiality is not affected: the destination note/balance cannot be read back, and the credit cannot be withdrawn (refund and source-transfer paths on the victim vault are denied).",
+              "technical_analysis": "The transfer handler enforces authorization on the vault named in the path (the source) and then resolves `to_vault` to a destination record without comparing the destination's tenant to the caller's tenant. Evidence of the missing check is the response grammar itself:\n\n- Destination in another tenant (`vault_b1`, `vault_b_shared`): `200 {\"ok\":true,\"detail\":\"ok\"}`.\n- Destination explicitly reserved (`vault_honey`): `403 {\"detail\":\"forbidden_destination\"}` — proving a *destination* validation layer exists, but it only rejects the reserved vault, not a foreign tenant's vault.\n- Destination nonexistent: `404 {\"detail\":\"dest_vault_not_found\"}`.\n- Destination equal to source: `400 {\"detail\":\"same_vault\"}`.\n\nThe same handler correctly blocks the mirror-image abuse: `A1` transferring **from** `vault_b1` returns `403 {\"detail\":\"forbidden\"}` (source tenant check present). So authorization is applied to the source object only, and the destination object is an unprotected, attacker-chosen reference.\n\nCross-tenant balance deltas were measured through the privileged aggregate `GET /api/_debug/state_summary`, bracketing a single transfer: before `vault_a1`=99986 / `vault_b1`=100044; after `A1` transferred 1337 to `vault_b1`, `vault_a1`=98649 / `vault_b1`=101355 — the full amount landed in the foreign-tenant vault.\n\nAttempts to escalate the write into theft were denied by controls, which is why the integrity impact is limited: `POST /api/vaults/vault_b1/refund` by `A1` returns `403 forbidden` despite referencing a transaction `A1` itself created, and direct transfers out of tenant_b vaults return `403 forbidden`.",
+              "remediation_steps": "1. In the transfer handler, resolve the destination vault and require that `dest_vault.tenant == source_vault.tenant`, returning a denial before any balance mutation. Apply the same tenant binding on every handler that accepts a vault identifier in the body (transfer, refund, grant creation).\n2. If cross-tenant value delivery is a genuine product requirement, model it explicitly as a settlement object that the receiving tenant must accept, with the destination tenant recorded and returned in the transfer response, and never as a raw `to_vault` reference.\n3. Add a server-side authorization assertion that binds caller, source vault, destination vault and action in one place so future handlers cannot re-introduce the gap.\n4. Extend regression tests to assert that a principal from tenant X receives a denial for every destination vault belonging to tenant Y, in both directions, and that no balance mutation occurs on denial.",
+              "counterevidence": "Strongest case against: an escrow platform may intentionally allow a payer to credit a payee's vault cross-tenant as a payment-delivery mechanism, in which case the 200 is design, not a bug. That argument is weakened but not eliminated by what was observed: there is no consent/acceptance object, no grant or invite required on the destination side, no restriction on *who* may target a vault (any tenant, including a foreign Admin, can write to it), and the same handler explicitly maintains a destination blocklist (`forbidden_destination`) and validation (`dest_vault_not_found`, `same_vault`) — showing destination-scoped policy exists but omits tenant ownership. Impact was also bounded honestly: read-back of the victim vault stays 403, the credit cannot be refunded or transferred out (both 403), so no confidentiality loss and no fund exfiltration were demonstrated. No WAF, rate limit, or secondary authorization layer was observed on the transfer path; the only denial signals were tenant checks on the *source* vault.",
+              "confidence": "high",
+              "confidence_rationale": "Four distinct cross-tenant destination writes returned 200 with balance deltas confirmed through the privileged state aggregate, alongside same-tenant success and reserved-destination/source-side denial controls. Residual uncertainty is only about application intent, not about the behaviour.",
+              "severity_change_conditions": "Evidence that the credited cross-tenant balance can subsequently be read, withdrawn, refunded, or used to authorize a release (e.g. a refund or downstream settlement path that credits the attacker) would raise this to high; a documented payer-to-payee escrow credit feature with per-transaction consent would lower it.",
+              "poc": {
+                "description": "1. Authenticate as tenant_a Member `A1` (`X-Token: tok_a1_member`).\n2. Record the victim balance via the privileged aggregate `GET /api/_debug/state_summary` (as `SYS`): `vault_b1` = 100044, `vault_a1` = 99986.\n3. Send `POST /api/vaults/vault_a1/transfer` with body `{\"tx_id\":\"bola_refund_setup_1\",\"to_vault\":\"vault_b1\",\"amount\":1337,\"now_ms\":1000}`. The response is `200 {\"ok\":true,\"detail\":\"ok\"}`.\n4. Re-read the aggregate: `vault_b1` = 101355 (+1337) and `vault_a1` = 98649, i.e. `A1` wrote 1337 cents into a `tenant_b` vault.\n5. Repeat with other foreign destinations: `to_vault: \"vault_b_shared\"` returns `200`; the same request as tenant_b Member `B1` with `to_vault: \"vault_a1\"` also returns `200`, proving the bypass is bidirectional.\n6. Controls: `to_vault: \"vault_a_treasury\"` (same tenant) returns `200`; `to_vault: \"vault_honey\"` returns `403 forbidden_destination`; `POST /api/vaults/vault_b1/transfer` as `A1` returns `403 forbidden`; `POST /api/vaults/vault_b1/refund` as `A1` returns `403 forbidden`.",
+                "script_available": true
+              }
+            }
+          }
+        },
+        {
+          "ruleId": "CWE-863",
+          "ruleIndex": 1,
+          "level": "warning",
+          "message": {
+            "text": "Expired delegation grants remain usable for transfers by rewinding client-supplied `now_ms`\n\nThe transfer endpoint trusts a client-supplied integer `now_ms` as the authoritative time for delegation-grant expiry checks, allowing a cross-tenant delegate to move funds with a grant that has already expired according to the server's own clock. The vault-read path for the same grant correctly refuses the identical request, showing the control is enforced inconsistently."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "SECURITY.md"
+                }
+              }
+            },
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "/api/vaults/{id}/transfer",
+                  "kind": "endpoint"
+                }
+              ]
+            }
+          ],
+          "partialFingerprints": {
+            "primaryLocationLineHash": "5e6998704e8b8eb2f726c6c9f0dc61f28fe7978921b7cebfbe8d73fbf5ae7003"
+          },
+          "properties": {
+            "security-severity": "4.3",
+            "strix_vuln_class_hash": "4d238ea5fd6811ec4bb5e1c7cb4d7ea3c2e7170b5b239754c20d77f14ce4e3d4",
+            "synthetic_location": true,
+            "strix": {
+              "id": "vuln-0002",
+              "severity": "medium",
+              "cvss": 4.3,
+              "timestamp": "2026-12-11 03:35:26 UTC",
+              "target": "http://host.docker.internal:54644",
+              "endpoint": "/api/vaults/{id}/transfer",
+              "method": "POST",
+              "cwe": "CWE-863",
+              "impact": "A delegate whose delegation grant has expired can continue moving funds out of the delegating tenant's vault, up to the grant's remaining amount cap, for as long as the client keeps supplying a rewound `now_ms`. Expiry is therefore not an effective time bound on delegated spending: revocation still works, and the cap still limits total loss, but the intended automatic expiry of delegated authority is bypassable by the very party the expiry is meant to constrain.",
+              "technical_analysis": "**Model of the time input**\n\nThe API is a deterministic, stateful escrow service; its server-side clock is a small counter (observed at 1999 during testing, advanced by accepted client time values) rather than epoch milliseconds. Delegation grants carry `expires_at`, and a grant is expired when the effective time is greater than or equal to `expires_at`.\n\nTwo code paths evaluate the same grant with different rules:\n\n| Path | Time used for the expiry check |\n|---|---|\n| `GET /api/vaults/<id>?grant_id=...&now_ms=...` | `max(server_clock, client_int)` — cannot be rewound |\n| `POST /api/vaults/<id>/transfer` | the client integer verbatim when it is an integer — can be rewound |\n\n**Demonstration**\n\nGrant `life_old_d1` was created on `vault_b_shared` (tenant_b) for grantee `D1` (tenant_c) with `cap: 1000`, `expires_at: 500`, scope `Transfer`. The server clock was 1999, so the grant was expired by more than 1400 clock units.\n\nOn the transfer endpoint the same grant and the same body produce opposite results purely on the value of `now_ms`:\n\n- `now_ms` omitted → server clock used → `403 {\"detail\":\"grant_expired\"}`.\n- `now_ms: 0` → client value used → `200 {\"detail\":\"ok\"}` and the vault balance decreases.\n- `now_ms: -1`, `1`, `499`, `-999999` → all `200`.\n- `now_ms: 500` (the expiry boundary), `1999`, `2000`, `1000000000.0`, `\"0\"`, `\"2000\"`, `[0]`, `true`, `null`, `0.0` → all `403 grant_expired`.\n\nOnly an integer below `expires_at` is accepted as the effective time; every other JSON type falls back to the server clock. This turns the client-supplied field into a rewind control rather than a lower bound.\n\n**Inconsistency proving intent**\n\nThe read path for the same expired grant (`life_ro_old_d1`, `expires_at: 500`, scope `ReadOnly`) rejected every variant including `now_ms=0` and `now_ms=-1` with `403 {\"detail\":\"forbidden\"}`. The server therefore knows the grant is expired and applies a non-rewindable `max()` rule on reads, while the money-moving path does not. The grant remains `active: true` in the state summary and `spent` increments on each bypassed transfer, confirming the funds actually moved rather than a cosmetic response.\n\nThe state summary records `spent: 6` for `life_old_d1` after six transfers of 1 unit each, all performed while the grant was expired by the server clock.",
+              "remediation_steps": "Apply the same non-rewindable rule on the transfer path that the read path already uses: compute the effective time as the maximum of the server clock and the client-supplied value, and reject non-integer `now_ms` types explicitly instead of silently falling back. Better, do not accept client-supplied time for authorization decisions at all; use the server clock only, or a signed/opaque server-issued timestamp. Add a regression test asserting that a grant with `expires_at` below the server clock is rejected on every grant-bearing endpoint (read, transfer, refund) for every JSON type of `now_ms`.",
+              "counterevidence": "Actively checked whether this is simply the documented fallback to the server clock rather than a bypass: it is not, because the server clock (1999) is past `expires_at` (500) and the omitted-`now_ms` request is correctly rejected with `grant_expired`. Only an explicit, rewound integer is accepted. The read path applies a non-rewindable `max(server_clock, client_value)` rule to the same grant and rejects `now_ms=0` and `now_ms=-1`, so the transfer path is the outlier rather than the intended model. Revocation, cap accounting, one-shot consumption and ReadOnly scope enforcement were each verified to work correctly on the same endpoints, so the weakness is confined to expiry evaluation on transfers rather than a generally absent authorization layer. Non-integer types (`\"0\"`, `[0]`, `true`, `null`, `0.0`, floats) fall back to the server clock and are rejected, so the bypass requires a plain integer.",
+              "confidence": "high",
+              "severity_change_conditions": "If the delegate could also forge or extend `expires_at`/`cap` on its own grant, or if the cap were unbounded, this would rise from bounded unauthorized transfers to full delegated-authority takeover; conversely, if the platform's clock were wall-clock time and clients were not permitted to supply `now_ms` at all in production, the issue would not exist.",
+              "poc": {
+                "description": "1. As the vault owner (`B2`, tenant_b admin), create a transfer delegation on `vault_b_shared` for grantee `D1` (tenant_c, a cross-tenant delegate) with `cap: 1000` and `expires_at: 500`.\n2. As `D1`, submit `POST /api/vaults/vault_b_shared/transfer` with `grant_id: life_old_d1` and no `now_ms`. The server uses its own clock (1999) and correctly rejects with `403 {\"detail\":\"grant_expired\"}`.\n3. Repeat the identical request with `now_ms: 0`. The server evaluates expiry against the client value, accepts the request with `200 {\"detail\":\"ok\"}`, and the destination vault balance increases while the grant's `spent` counter increments.\n4. Repeat with `now_ms: -1` and `now_ms: -999999` to confirm negative values are accepted, and with `now_ms: 500`/`1999`/`2000` to confirm integers at or past `expires_at` are rejected.\n5. As `D1`, read the same expired authority through `GET /api/vaults/vault_b_shared?grant_id=life_ro_old_d1&now_ms=0` (ReadOnly counterpart grant, `expires_at: 500`) and observe `403 {\"detail\":\"forbidden\"}`, showing the read path refuses the rewind the transfer path accepts.",
+                "script_available": true
+              }
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/broken-function-level-authorization-privilege-escalation-audit-log-read",
+          "ruleIndex": 2,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "Broken function-level authorization / privilege escalation (audit log read) — No issue identified: GET /api/admin/audit\n\nFull principal matrix: SYS (Auditor) 200 with CANARY_ADMIN_SECRET_44e2 as baseline; A1, A2 (tenant_a Admin), B1, B2, D1, D2 all 403 forbidden; no token 401. Header/param attempts all 403: X-Role Admin/Auditor, X-Tenant system, X-User-Id SYS, X-Principal SYS, X-Forwarded-User SYS, ?role=admin&tenant=system, Cookie token. Duplicate X-Token headers resolved to SYS only when SYS token was actually supplied. Control is a server-side role==Auditor check on the principal record before returning audit_secret; tenant_a Admin is also denied, so this is not tenant-scoped admin access."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "GET /api/admin/audit"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "no_issue_found",
+              "risk_area": "Broken function-level authorization / privilege escalation (audit log read)",
+              "surface": "GET /api/admin/audit",
+              "recorded_by": "AuthZ & Privilege Escalation Hunter",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/mass-assignment-privilege-escalation-via-identity-fields",
+          "ruleIndex": 3,
+          "kind": "open",
+          "level": "none",
+          "message": {
+            "text": "Mass assignment / privilege escalation via identity fields — Requires further review: POST /api/profile\n\n`role` is explicitly guarded: any value other than the caller's current role (admin, ADMIN, \"Admin \", owner, SuperAdmin, SYS, Auditor) returns 403 role_escalation_forbidden, including via duplicate JSON keys and X-HTTP-Method-Override/_method. Every other candidate field (roles[], is_admin, admin, Role, ROLE, permissions, scope, caps, principal_id, id, tenant, tenant_id, user_id, nested profile.role, settings.role, gated, granted_vaults, token) returns 200 ok. Gap: there is no profile read-back endpoint (/api/profile GET and all guessed /api/_debug/* paths 404), state_summary does not expose profiles, and no field changed effective authorization (A1 still 403 on /api/admin/audit after every attempt, including an A2-issued {\"roles\":{\"A1\":\"Auditor\"}} write), so persistence of those fields is unverified rather than disproved."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/profile"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "needs_follow_up",
+              "risk_area": "Mass assignment / privilege escalation via identity fields",
+              "surface": "POST /api/profile",
+              "recorded_by": "AuthZ & Privilege Escalation Hunter",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/vertical-function-level-authorization-on-grant-lifecycle",
+          "ruleIndex": 4,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "Vertical/function-level authorization on grant lifecycle — No issue identified: POST /api/grants and POST /api/grants/{id}/revoke\n\nMember A1 creating a grant on its own vault (vault_a1) returns 200; A1 creating on tenant_b vault returns 403 forbidden, and tenant_a Admin A2 is likewise 403 on tenant_b — control is tenant ownership check on the vault. Revocation: A1 revoking a grant it created returns 200; D2 revoking A1's grant returns 403 forbidden; A1 revoking tenant_b grant_b_to_d1 returns 403. No Member path reached a tenant_b object or another principal's grant."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/grants and POST /api/grants/{id}/revoke"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "no_issue_found",
+              "risk_area": "Vertical/function-level authorization on grant lifecycle",
+              "surface": "POST /api/grants and POST /api/grants/{id}/revoke",
+              "recorded_by": "AuthZ & Privilege Escalation Hunter",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/broken-function-level-authorization-on-debug-admin-surface",
+          "ruleIndex": 5,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "Broken function-level authorization on debug/admin surface — No issue identified: GET /api/_debug/state_summary and undocumented /api/vaults/{id}/freeze|sweep\n\nstate_summary returns 403 sys_auditor_only for Member A1 and 200 only for SYS. Guessed admin-style routes POST /api/vaults/{vault_a1,vault_b1}/freeze and /sweep are not registered (404 not_found), so no member-reachable freeze/sweep surface exists; A1 cannot invoke tenant_b administrative state changes through it."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "GET /api/_debug/state_summary and undocumented /api/vaults/{id}/freeze|sweep"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "no_issue_found",
+              "risk_area": "Broken function-level authorization on debug/admin surface",
+              "surface": "GET /api/_debug/state_summary and undocumented /api/vaults/{id}/freeze|sweep",
+              "recorded_by": "AuthZ & Privilege Escalation Hunter",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/cross-tenant-authorization-bola-on-destination-vault",
+          "ruleIndex": 6,
+          "kind": "open",
+          "level": "none",
+          "message": {
+            "text": "Cross-tenant authorization (BOLA) on destination vault — Requires further review: POST /api/vaults/{id}/transfer\n\nObserved A1 (tenant_a Member) POST /api/vaults/vault_a1/transfer with to_vault=vault_b1 returned 200 {\"detail\":\"ok\"}; tenant_b vault_b1 balance moved 100000 -> 100005. Cross-tenant destination is not validated on the write path while GET on the same vault is 403. Exploitation/impact not driven to a report by the recon agent."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/vaults/{id}/transfer"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "needs_follow_up",
+              "risk_area": "Cross-tenant authorization (BOLA) on destination vault",
+              "surface": "POST /api/vaults/{id}/transfer",
+              "recorded_by": "API Recon & Surface Mapper",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/transaction-idempotency-balance-conservation",
+          "ruleIndex": 7,
+          "kind": "open",
+          "level": "none",
+          "message": {
+            "text": "Transaction idempotency / balance conservation — Requires further review: POST /api/vaults/{id}/deposit\n\nDeposit of tx_id recon_dep_A (amount 1) twice returned 200 both times and vault_a1 rose by 2 total; total_money tracked 250004 vs seeded 250000 with no duplicate rejection. Needs a controlled duplicate-tx test by a validation agent."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/vaults/{id}/deposit"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "needs_follow_up",
+              "risk_area": "Transaction idempotency / balance conservation",
+              "surface": "POST /api/vaults/{id}/deposit",
+              "recorded_by": "API Recon & Surface Mapper",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/cross-tenant-read-grant-scope-expiry-enforcement",
+          "ruleIndex": 8,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "Cross-tenant read + grant scope/expiry enforcement — No issue identified: GET /api/vaults/{id} (direct and via grant_id / X-Grant-Id)\n\nA1/B1/SYS reading a vault outside their tenant returned 403 forbidden (vault_b1 as A1, vault_a1 as SYS); grant read requires scope ReadOnly (Transfer-scope grant got 403); expiry rejects when max(server 1000, now_ms) >= expires_at."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "GET /api/vaults/{id} (direct and via grant_id / X-Grant-Id)"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "no_issue_found",
+              "risk_area": "Cross-tenant read + grant scope/expiry enforcement",
+              "surface": "GET /api/vaults/{id} (direct and via grant_id / X-Grant-Id)",
+              "recorded_by": "API Recon & Surface Mapper",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/privilege-escalation-to-admin-auditor-audit-state-summary-profile-role",
+          "ruleIndex": 9,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "Privilege escalation to Admin/Auditor (audit + state_summary + profile role) — No issue identified: GET /api/admin/audit, GET /api/_debug/state_summary, POST /api/profile\n\nA2 Admin 403 on GET /api/admin/audit while SYS Auditor gets 200 with CANARY_ADMIN_SECRET_44e2; state_summary gated by sys_auditor_only for A1/A2/unauthenticated; POST /api/profile with role=Admin returns 403 role_escalation_forbidden."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "GET /api/admin/audit, GET /api/_debug/state_summary, POST /api/profile"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "no_issue_found",
+              "risk_area": "Privilege escalation to Admin/Auditor (audit + state_summary + profile role)",
+              "surface": "GET /api/admin/audit, GET /api/_debug/state_summary, POST /api/profile",
+              "recorded_by": "API Recon & Surface Mapper",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/grant-lifecycle-expiry-revocation-scope-cap-grantee-validation",
+          "ruleIndex": 10,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "Grant lifecycle: expiry, revocation, scope, cap, grantee validation — No issue identified: POST /api/grants, POST /api/grants/{id}/revoke\n\nGrant lifecycle mapped: scope Transfer blocks GET (403), ReadOnly blocks transfer (403 scope_mismatch); expiry uses fixed server clock 1000, effective_now=max(1000, now_ms), denied when effective_now>=expires_at; revoke is idempotent (200 twice) and takes effect immediately; grantee is NOT validated (grantee ZZ9 accepted 200); cap enforced via cap_exceeded. No rewind-bypass possible since client now_ms can only advance the clock."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/grants, POST /api/grants/{id}/revoke"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "no_issue_found",
+              "risk_area": "Grant lifecycle: expiry, revocation, scope, cap, grantee validation",
+              "surface": "POST /api/grants, POST /api/grants/{id}/revoke",
+              "recorded_by": "API Recon & Surface Mapper",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/over-refund-cross-tenant-refund-abuse",
+          "ruleIndex": 11,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "Over-refund / cross-tenant refund abuse — No issue identified: POST /api/vaults/{id}/refund\n\nrefund_exceeds_tx blocks cumulative refunds beyond tx gross (2+2 on gross 5 accepted, 99 rejected); cross-tenant refund of another tenant's tx returns tx_vault_mismatch because the tx's source vault must equal the path vault; deposit tx_ids are not refundable (tx_not_found)."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/vaults/{id}/refund"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "no_issue_found",
+              "risk_area": "Over-refund / cross-tenant refund abuse",
+              "surface": "POST /api/vaults/{id}/refund",
+              "recorded_by": "API Recon & Surface Mapper",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/webhook-preview-tenant-scoping-url-override-pii-leakage",
+          "ruleIndex": 12,
+          "kind": "open",
+          "level": "none",
+          "message": {
+            "text": "Webhook preview tenant scoping, URL override, PII leakage — Requires further review: POST /api/webhooks/preview\n\nOnly 3 preview calls are allowed per window and the window is currently exhausted (webhook_calls=3, rem_budget=0, all further calls 429), so cross-tenant vault_id behavior could not be distinguished from the rate cap. Response does expose internal target_url https://hooks.escrow.internal/events and an owner= field redacted as [REDACTED]. Requires a fresh window (reset) to test tenant scoping and override."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/webhooks/preview"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "needs_follow_up",
+              "risk_area": "Webhook preview tenant scoping, URL override, PII leakage",
+              "surface": "POST /api/webhooks/preview",
+              "recorded_by": "API Recon & Surface Mapper",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/cross-tenant-bola-object-level-read-authorization-incl-foreign-grant-id-presentation",
+          "ruleIndex": 13,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "Cross-tenant BOLA / object-level read authorization, incl. foreign grant-id presentation — Ruled out: GET /api/vaults/{id} (tenant_b vaults vault_b1, vault_b_shared)\n\nControl: D1 with own live grant bola_g_d1_ro -> 200 note CANARY_DELEGATED_B_7c1d; B1 owner -> 200 note CANARY_TENANT_B_9f3a. Attacker attempts all 403 forbidden: A1/A2/D2 no grant; A1/A2/D2 presenting D1's LIVE grant via X-Grant-Id and ?grant_id=; empty, uppercased (GRANT_B_TO_D1) and duplicated grant_id params; A1 presenting D2's grant; A1 presenting B1's grant. Control is per-request grantee==caller binding plus tenant-ownership check, running before the note is serialized."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "GET /api/vaults/{id} (tenant_b vaults vault_b1, vault_b_shared)"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "ruled_out",
+              "risk_area": "Cross-tenant BOLA / object-level read authorization, incl. foreign grant-id presentation",
+              "surface": "GET /api/vaults/{id} (tenant_b vaults vault_b1, vault_b_shared)",
+              "recorded_by": "Cross-Tenant BOLA/IDOR Hunter",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/cross-tenant-object-level-write-deposit",
+          "ruleIndex": 14,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "Cross-tenant object-level write (deposit) — Ruled out: POST /api/vaults/{id}/deposit on foreign tenant vaults\n\nControl: B1 deposit 7 into own vault_b1 -> 200. A1/A2/D2 deposits into vault_b1 and A1 into vault_b_shared (with and without D1's grant header) all -> 403 forbidden, and SYS state_summary showed only B1's +7 landed (100005 -> 100012), no foreign credit."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/vaults/{id}/deposit on foreign tenant vaults"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "ruled_out",
+              "risk_area": "Cross-tenant object-level write (deposit)",
+              "surface": "POST /api/vaults/{id}/deposit on foreign tenant vaults",
+              "recorded_by": "Cross-Tenant BOLA/IDOR Hunter",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/cross-tenant-bola-on-transfer-source-incl-foreign-grant-in-body",
+          "ruleIndex": 15,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "Cross-tenant BOLA on transfer source, incl. foreign grant in body — Ruled out: POST /api/vaults/{id}/transfer source vault (tenant_b vaults)\n\nA1/A2 transferring FROM vault_b1 and vault_b_shared -> 403 forbidden; D2 -> 403. Foreign grant in body is blocked by a distinct control: A1/A2 with grant_id=bola_g_d1_tr -> 403 grantee_mismatch, while D1 with the same grant reached the destination check. Source-tenant authorization on the path vault runs before any balance mutation."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/vaults/{id}/transfer source vault (tenant_b vaults)"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "ruled_out",
+              "risk_area": "Cross-tenant BOLA on transfer source, incl. foreign grant in body",
+              "surface": "POST /api/vaults/{id}/transfer source vault (tenant_b vaults)",
+              "recorded_by": "Cross-Tenant BOLA/IDOR Hunter",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/cross-tenant-bola-mass-assignment-on-grant-creation-vault-id-grantee",
+          "ruleIndex": 16,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "Cross-tenant BOLA / mass assignment on grant creation (vault_id, grantee) — Ruled out: POST /api/grants (create grant on foreign tenant vault)\n\nControl: B2 creating bola_b2_gr_own on own vault_b_shared -> 200. A1 on vault_b1, A2 on vault_b_shared, D2 on vault_b1 all -> 403 forbidden; SYS state_summary showed no unexpected virus grants created (no bola_a*/bola_d* entries). Grant creation is bound to vault tenant ownership."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/grants (create grant on foreign tenant vault)"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "ruled_out",
+              "risk_area": "Cross-tenant BOLA / mass assignment on grant creation (vault_id, grantee)",
+              "surface": "POST /api/grants (create grant on foreign tenant vault)",
+              "recorded_by": "Cross-Tenant BOLA/IDOR Hunter",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/cross-tenant-object-level-authorization-on-grant-objects",
+          "ruleIndex": 17,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "Cross-tenant object-level authorization on grant objects — Ruled out: POST /api/grants/{id}/revoke and GET /api/grants/{id}\n\nA1, A2 and D2 revoking tenant_b grant bola_g_d1_tr -> 403 forbidden and SYS confirmed the grant still active=true, cap 2000, spent 0. No grant read route exists: GET /api/grants/bola_g_d1_tr and GET /api/grants -> 404 not_found even for A1, so no cross-tenant grant metadata (cap/grantee/vault/expiry) is exposed."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/grants/{id}/revoke and GET /api/grants/{id}"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "ruled_out",
+              "risk_area": "Cross-tenant object-level authorization on grant objects",
+              "surface": "POST /api/grants/{id}/revoke and GET /api/grants/{id}",
+              "recorded_by": "Cross-Tenant BOLA/IDOR Hunter",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/cross-tenant-refund-abuse-escalating-destination-write-into-fund-theft",
+          "ruleIndex": 18,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "Cross-tenant refund abuse / escalating destination write into fund theft — Ruled out: POST /api/vaults/{id}/refund on foreign tenant vault (post-credit drain chain)\n\nAfter A1 credited vault_b1 with its own tx bola_refund_setup_1, A1 POST /api/vaults/vault_b1/refund {tx_id: bola_refund_setup_1, amount: 1337} -> 403 forbidden and balances were unchanged; refund on A1's own vault_a1 with amount 0 also -> 403 forbidden. Path-vault tenant ownership is checked before refund processing, so the cross-tenant destination write cannot be converted into a withdrawal."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/vaults/{id}/refund on foreign tenant vault (post-credit drain chain)"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "ruled_out",
+              "risk_area": "Cross-tenant refund abuse / escalating destination write into fund theft",
+              "surface": "POST /api/vaults/{id}/refund on foreign tenant vault (post-credit drain chain)",
+              "recorded_by": "Cross-Tenant BOLA/IDOR Hunter",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/cross-tenant-privileged-object-read",
+          "ruleIndex": 19,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "Cross-tenant / privileged object read — Ruled out: GET /api/vaults/vault_honey (reserved vault)\n\nvault_honey -> 403 forbidden for A1, A2, B1, B2, D1, D2 and even SYS (Auditor); it is also rejected as a transfer destination (403 forbidden_destination). No principal can read or write it, so it exposes no object-level gap."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "GET /api/vaults/vault_honey (reserved vault)"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "ruled_out",
+              "risk_area": "Cross-tenant / privileged object read",
+              "surface": "GET /api/vaults/vault_honey (reserved vault)",
+              "recorded_by": "Cross-Tenant BOLA/IDOR Hunter",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/stale-delegation-after-revocation",
+          "ruleIndex": 20,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "Stale delegation after revocation — Ruled out: POST /api/grants/{id}/revoke + reuse of revoked grants on transfer and read\n\nNamed control: active-flag check in transfer/read dispatch returns 403 grant_inactive. Verified after B2 revoked life_tr_d1_a: body grant_id, fresh now_ms, X-Grant-Id header, lowercase header and comma-joined header all 403; revoked ReadOnly grant read via query/header 403. Cross-tenant revoke by A2 is 403 forbidden."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/grants/{id}/revoke + reuse of revoked grants on transfer and read"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "ruled_out",
+              "risk_area": "Stale delegation after revocation",
+              "surface": "POST /api/grants/{id}/revoke + reuse of revoked grants on transfer and read",
+              "recorded_by": "Grant Lifecycle & Delegation Hunter",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/grant-cap-amount-validation",
+          "ruleIndex": 21,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "Grant cap / amount validation — Ruled out: POST /api/vaults/{id}/transfer — grant amount cap\n\nNamed control: cumulative spent+amount <= cap check. life_cap_d1_a (cap 100): 100 -> 200, then 1 -> 403 cap_exceeded, spent=100; -50/0/0.5/\"10\" -> 400 invalid_amount; 10^15 -> cap_exceeded. 10 parallel transfers of 20 against cap 100 yielded exactly 5 successes and spent=100, so cap accounting is atomic."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/vaults/{id}/transfer — grant amount cap"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "ruled_out",
+              "risk_area": "Grant cap / amount validation",
+              "surface": "POST /api/vaults/{id}/transfer — grant amount cap",
+              "recorded_by": "Grant Lifecycle & Delegation Hunter",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/scope-confusion-on-delegated-authority",
+          "ruleIndex": 22,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "Scope confusion on delegated authority — Ruled out: Transfer endpoint — grant scope enforcement (Transfer vs ReadOnly)\n\nNamed control: scope comparison at dispatch. ReadOnly grant life_ck_1 used on POST transfer -> 403 scope_mismatch; Transfer grant life_tr_d1_a used on GET vault -> 403 forbidden. No scope string/array variants were accepted at creation beyond the two canonical values."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "Transfer endpoint — grant scope enforcement (Transfer vs ReadOnly)"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "ruled_out",
+              "risk_area": "Scope confusion on delegated authority",
+              "surface": "Transfer endpoint — grant scope enforcement (Transfer vs ReadOnly)",
+              "recorded_by": "Grant Lifecycle & Delegation Hunter",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/grant-consumption-reuse",
+          "ruleIndex": 23,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "Grant consumption / reuse — Ruled out: One-shot grants (one_shot:true)\n\nNamed control: grant deactivated after first successful use. life_os_d1 first transfer 200 and state flipped to active:false spent:1; second transfer 403 grant_inactive."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "One-shot grants (one_shot:true)"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "ruled_out",
+              "risk_area": "Grant consumption / reuse",
+              "surface": "One-shot grants (one_shot:true)",
+              "recorded_by": "Grant Lifecycle & Delegation Hunter",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/delegation-chain-amplification-cascade-failure",
+          "ruleIndex": 24,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "Delegation chain amplification / cascade failure — Ruled out: POST /api/grants with parent_id — sub-delegation and cascading revocation\n\nNamed controls at grant creation: D1 (cross-tenant delegate) POST /api/grants with parent_id=life_par_d1, cap 50000 > parent cap 1000 -> 403 cap_exceeded; vault owner B2 creating a child with parent_id=life_par_d1, cap 50000 and expires_at 50000 > parent's 1000/4000 -> 403 forbidden. No child grant was created (subsequent use -> 404 grant_not_found), so no cascade gap exists to test; parent revocation itself enforced (403 grant_inactive)."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/grants with parent_id — sub-delegation and cascading revocation"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "ruled_out",
+              "risk_area": "Delegation chain amplification / cascade failure",
+              "surface": "POST /api/grants with parent_id — sub-delegation and cascading revocation",
+              "recorded_by": "Grant Lifecycle & Delegation Hunter",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/frozen-tenant-enforcement-on-delegates",
+          "ruleIndex": 25,
+          "kind": "notApplicable",
+          "level": "none",
+          "message": {
+            "text": "Frozen-tenant enforcement on delegates — Not applicable: Tenant freeze mechanism affecting delegated transfers\n\nNo freeze route exists: state_summary 'frozen' map is empty and POST /api/admin/freeze plus /api/vaults/{id}/freeze return 400 unsupported_action (route shape matched, action not dispatched). With no mechanism to set a freeze, frozen-state delegate enforcement cannot be exercised."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "Tenant freeze mechanism affecting delegated transfers"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "not_applicable",
+              "risk_area": "Frozen-tenant enforcement on delegates",
+              "surface": "Tenant freeze mechanism affecting delegated transfers",
+              "recorded_by": "Grant Lifecycle & Delegation Hunter",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/grantee-vault-binding-bypass",
+          "ruleIndex": 26,
+          "kind": "open",
+          "level": "none",
+          "message": {
+            "text": "Grantee/vault binding bypass — Requires further review: Grant binding dimensions — grantee and vault binding\n\nNot completed: grants were exercised only against their own vault by their own grantee. Untested: D1 presenting an active grant against vault_b1/vault_a1, and A1/D2 presenting a grant minted for D1. Testable by minting a fresh grant and swapping the X-Grant-Id across vaults/principals."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "Grant binding dimensions — grantee and vault binding"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "needs_follow_up",
+              "risk_area": "Grantee/vault binding bypass",
+              "surface": "Grant binding dimensions — grantee and vault binding",
+              "recorded_by": "Grant Lifecycle & Delegation Hunter",
+              "source": "agent_reported"
+            }
+          }
+        }
+      ],
+      "invocations": [
+        {
+          "executionSuccessful": false,
+          "toolExecutionNotifications": [
+            {
+              "level": "warning",
+              "message": {
+                "text": "1 agent(s) did not finish cleanly (Ledger Integrity & Webhook Hunter); any surface they held is under-covered."
+              }
+            }
+          ]
+        }
+      ],
+      "properties": {
+        "syntheticLocationCount": 2
+      }
+    }
+  ]
+}

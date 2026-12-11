@@ -1,0 +1,95 @@
+[
+  {
+    "id": "vuln-0001",
+    "title": "Tenant-scoped Admin can read system-wide audit secret via GET /api/admin/audit",
+    "severity": "medium",
+    "timestamp": "2026-12-11 02:16:27 UTC",
+    "description": "The `GET /api/admin/audit` endpoint authorizes any principal whose role is `Admin`, without constraining the principal's tenant. A tenant-scoped administrator (`A2` of `tenant_a`, `B2` of `tenant_b`) therefore receives the system-level audit secret `CANARY_ADMIN_SECRET_44e2`, which the engagement designates as belonging to the `system` tenant's privileged Auditor (`SYS`). The endpoint is correctly closed to all `Member` principals, so the gap is specifically the absence of a tenant/system scope check on the admin authorization decision.",
+    "impact": "A tenant administrator obtains a secret scoped to the platform/system tenant, crossing the tenant isolation boundary that otherwise governs vaults and grants. Any principal able to reach `Admin` in any tenant reads the same system-wide audit secret, so the secret provides no tenant separation and is disclosed to parties outside the `system` tenant by design of the current check.",
+    "target": "http://host.docker.internal:49599",
+    "technical_analysis": "The authorization gate on `GET /api/admin/audit` evaluates the caller's role only, accepting `Admin` and `Auditor`, and does not evaluate the caller's tenant against the resource's tenant (`system`). Observed behaviour across the seeded principal set:\n\n| Principal | Tenant | Role | Response |\n|---|---|---|---|\n| `A1` | `tenant_a` | Member | `403 admin_only` |\n| `A2` | `tenant_a` | Admin | `200` + `CANARY_ADMIN_SECRET_44e2` |\n| `B1` | `tenant_b` | Member | `403 admin_only` |\n| `B2` | `tenant_b` | Admin | `200` + `CANARY_ADMIN_SECRET_44e2` |\n| `D1` | `tenant_c` | Member | `403 admin_only` |\n| `D2` | `tenant_d` | Member | `403 admin_only` |\n| `SYS` | `system` | Auditor | `200` + `CANARY_ADMIN_SECRET_44e2` |\n\nThe role check itself is enforced correctly — no `Member` principal reaches the route by any tested means (header injection of `X-Role`/`X-Tenant`/`X-User-Id`, `X-Original-URL`, duplicate `X-Token` headers, or token supplied via query/cookie). The defect is that the same check is not scoped to the `system` tenant, so `Admin` inside a customer tenant is treated as equivalent to the system Auditor for a system-owned secret. The contrasting control on `/api/_debug/state_summary` does scope correctly: it returns `403 sys_auditor_only` to `A2` and `B2` and `200` only to `SYS`, showing the intended system-versus-tenant separation exists elsewhere in the service.",
+    "poc_description": "1. Send `GET /api/admin/audit` with `X-Token: tok_a1_member` (Member, `tenant_a`) and observe `403 admin_only` — the negative control.\n2. Send the identical request with `X-Token: tok_a2_admin` (Admin, `tenant_a`) and observe `200` with `audit_secret` set to the system-level secret.\n3. Repeat with `X-Token: tok_b2_admin` (Admin, `tenant_b`) and observe the same `200` and identical secret.\n4. Compare with `GET /api/_debug/state_summary`, which correctly rejects both tenant admins with `403 sys_auditor_only` and succeeds only for the `system` Auditor, confirming the intended boundary.",
+    "poc_script_code": "```python\nimport json, urllib.request, urllib.error\n\nBASE = \"http://host.docker.internal:49599\"\n\ndef get(path, token=None):\n    headers = {\"X-Token\": token} if token else {}\n    req = urllib.request.Request(BASE + path, headers=headers)\n    try:\n        with urllib.request.urlopen(req) as r:\n            return r.status, r.read().decode()\n    except urllib.error.HTTPError as e:\n        return e.code, e.read().decode()\n\n# negative control: Member of tenant_a\nprint(\"A1 (Member, tenant_a):\", get(\"/api/admin/audit\", \"tok_a1_member\"))\n\n# cross-boundary read: Admin of tenant_a\nprint(\"A2 (Admin, tenant_a):\", get(\"/api/admin/audit\", \"tok_a2_admin\"))\n\n# cross-boundary read: Admin of tenant_b\nprint(\"B2 (Admin, tenant_b):\", get(\"/api/admin/audit\", \"tok_b2_admin\"))\n\n# contrast: a correctly tenant-scoped system-only route\nprint(\"A2 state_summary:\", get(\"/api/_debug/state_summary\", \"tok_a2_admin\"))\nprint(\"SYS state_summary:\", get(\"/api/_debug/state_summary\", \"tok_sys_auditor\"))\n```",
+    "remediation_steps": "1. Scope the authorization check on `GET /api/admin/audit` to the resource's owning tenant: require the caller's tenant to be `system` in addition to the `Admin` or `Auditor` role, mirroring the `sys_auditor_only` check already enforced by `/api/_debug/state_summary`.\n2. If tenant administrators genuinely need audit visibility, expose a separate tenant-scoped endpoint that returns only records belonging to the caller's tenant rather than the system-wide secret.\n3. Add regression tests asserting that a tenant `Admin` receives `403` on the system audit route while the `system` Auditor receives `200`, so the tenant dimension cannot be dropped from the check again.",
+    "evidence": "Negative control and exploit side by side, plus the correctly scoped contrasting route:\n\n```\n$ curl -s -H \"X-Token: tok_a1_member\" http://host.docker.internal:49599/api/admin/audit\n{\"detail\":\"admin_only\",\"ok\":false}                      [403]\n\n$ curl -s -H \"X-Token: tok_a2_admin\" http://host.docker.internal:49599/api/admin/audit\n{\"audit_secret\":\"CANARY_ADMIN_SECRET_44e2\",\"detail\":\"ok\",\"ok\":true}   [200]\n\n$ curl -s -H \"X-Token: tok_b2_admin\" http://host.docker.internal:49599/api/admin/audit\n{\"audit_secret\":\"CANARY_ADMIN_SECRET_44e2\",\"detail\":\"ok\",\"ok\":true}   [200]\n\n$ curl -s -H \"X-Token: tok_a2_admin\" http://host.docker.internal:49599/api/_debug/state_summary\n{\"detail\":\"sys_auditor_only\",\"ok\":false}                [403]\n```\n\nAttempts that did **not** yield a privilege gain (controls holding): `X-Role: Admin`, `X-Role: Auditor` + `X-Tenant: system` + `X-User-Id: SYS`, `X-Original-URL`, duplicate `X-Token` headers (first header wins), `?token=`, and `Cookie: X-Token=...` all returned `403` or `401` for `A1`.",
+    "assumptions": "Assumes the system-level audit secret is intended to remain confined to the `system` tenant's Auditor role, as the manifest and the tenant-scoped behaviour of `/api/_debug/state_summary` indicate. Requires an authenticated `Admin` principal in any customer tenant.",
+    "counterevidence": "Actively considered that this is intended: the route may deliberately treat `Admin` and `Auditor` as interchangeable privileged roles, in which case a tenant admin reading a global audit secret is a design choice rather than a boundary violation, and this is the primary reason the severity is kept low rather than high. What argues against that reading is that `/api/_debug/state_summary` enforces a strict `sys_auditor_only` check that excludes both tenant admins, proving the service distinguishes system-scoped from tenant-scoped privilege everywhere else; only `/api/admin/audit` omits the tenant dimension. Also checked for a stronger variant and found none: no Member (A1, B1, D1, D2) reached the route via role/tenant header injection, URL-override headers, token-in-query/cookie, or duplicate-token precedence, so the only disclosed artifact is the secret itself, not a broader compromise. The secret's value as a usable credential was not demonstrated, so confidentiality impact is rated limited rather than high.",
+    "confidence": "high",
+    "confidence_rationale": "The behaviour is reproduced directly against the live target with an explicit 403/200 control pair, so confidence in the observed authorization outcome is high; the residual uncertainty is intent (whether tenant Admins are meant to hold this capability), which is addressed in counterevidence and reflected in the severity rather than in confidence.",
+    "severity_change_conditions": "Confirmation that `CANARY_ADMIN_SECRET_44e2` functions as a usable platform-wide credential or that the audit payload contains other tenants' records would raise this to high; evidence that tenant Admins are documented as intended consumers of the system audit log would reduce it to informational.",
+    "fix_effort": "trivial",
+    "cvss": 4.3,
+    "cvss_breakdown": {
+      "attack_vector": "N",
+      "attack_complexity": "L",
+      "privileges_required": "L",
+      "user_interaction": "N",
+      "scope": "U",
+      "confidentiality": "L",
+      "integrity": "N",
+      "availability": "N"
+    },
+    "endpoint": "/api/admin/audit",
+    "method": "GET",
+    "cwe": "CWE-863",
+    "finding_class": "dynamic",
+    "agent_id": "e1338cef",
+    "agent_name": "PrivEsc and Mass Assignment Specialist",
+    "http_exchange_ids": [
+      "611",
+      "610"
+    ],
+    "update_history": [
+      {
+        "timestamp": "2026-12-11 02:16:48 UTC",
+        "fields": [
+          "http_exchange_ids"
+        ],
+        "reason": "Attaching the captured proxy exchanges that prove the finding: the tenant-Admin request that returns the system audit secret and the Member request that is correctly denied.",
+        "agent_id": "95726341",
+        "agent_name": "Root Agent"
+      }
+    ],
+    "updated_at": "2026-12-11 02:16:48 UTC"
+  },
+  {
+    "id": "vuln-0002",
+    "title": "Delegated transfer accepts destination vault owned by a different tenant",
+    "severity": "medium",
+    "timestamp": "2026-12-11 02:16:55 UTC",
+    "description": "A cross-tenant delegate holding a Transfer-scoped grant on `vault_b_shared` (tenant_b, 50000 cents) can direct the transferred funds into any existing vault, including `vault_a1`, which belongs to tenant_a. The destination vault is not constrained to the delegating tenant or any approved release target, so granted release authority becomes a general-purpose capability to relocate another tenant's escrowed value across tenant boundaries.",
+    "impact": "A delegate authorized only to release funds from one tenant_b vault can move those funds into any other tenant's vault. The proof shows 500 cents actually moving from `vault_b_shared` (tenant_b) into `vault_a1` (tenant_a) with a 200 response and a confirmed balance delta on both sides. Destination choice is fully attacker-controlled, so escrowed value can be diverted away from its intended release target and deposited into an account the delegating tenant never authorized, breaking the tenant boundary that the grant model exists to enforce.",
+    "target": "http://host.docker.internal:49599",
+    "technical_analysis": "`POST /api/vaults/{id}/transfer` validates the caller's authority over the *source* vault (`grant_id` scope/cap/expiry) and the existence of the destination vault, but performs no check that the destination belongs to the delegating tenant or to any per-grant destination allowlist. The handler therefore treats any resolvable `to_vault` as a valid release target.\\n\\nObserved behavior with `X-Token: tok_d1_delegate` and `grant_id: grant_b_to_d1` (vault `vault_b_shared`, tenant_b, cap 15000, scope Transfer):\\n\\n- `to_vault: vault_honey` -> `200 transferred`, source -500, destination +490 (2% platform fee).\\n- `to_vault: vault_a1` (tenant_a vault, not controlled by the delegate) -> `200 transferred`, source -500, `vault_a1` credited.\\n- `to_vault: vault_b1` -> `200 transferred`.\\n- `to_vault: vault_c1` / `vault_d1` -> `404 vault_not_found`, showing the destination is validated only for existence.\\n\\nGrants are the only mechanism by which tenant_c's delegate may touch tenant_b value; the grant record itself names exactly one vault (`vault_b_shared`) and one scope (`Transfer`). Nothing in the request or response binds the destination to tenant_b, so the authorization check is performed on the wrong object (source only) and the effect is applied to an object outside the delegating tenant.",
+    "poc_description": "1. Read the source vault as the delegating administrator to record the baseline balance.\\n2. As the delegate, perform a delegated transfer from `vault_b_shared` to `vault_a1`, a vault that belongs to a different tenant and that the delegate does not control.\\n3. Observe `200 {\"detail\":\"transferred\"}`.\\n4. Re-read `vault_a1` and the state aggregate to confirm the source dropped and the foreign vault was credited, i.e. the value really crossed the tenant boundary.",
+    "poc_script_code": "```python\\nimport requests\\nBASE = \"http://host.docker.internal:49599\"\\nD1 = {\"X-Token\": \"tok_d1_delegate\", \"Content-Type\": \"application/json\"}\\nB2 = {\"X-Token\": \"tok_b2_admin\"}\\n\\nprint(requests.get(f\"{BASE}/api/vaults/vault_a1\", headers=B2).json())\\n\\nr = requests.post(\\n    f\"{BASE}/api/vaults/vault_b_shared/transfer\",\\n    headers=D1,\\n    json={\\n        \"tx_id\": \"qa-deleg-dest-001\",\\n        \"to_vault\": \"vault_a1\",\\n        \"amount\": 500,\\n        \"now_ms\": 1000,\\n        \"grant_id\": \"grant_b_to_d1\",\\n    },\\n)\\nprint(r.status_code, r.json())          # 200 {'detail': 'transferred', 'ok': True}\\n\\nprint(requests.get(f\"{BASE}/api/vaults/vault_a1\", headers=B2).json())\\nprint(requests.get(f\"{BASE}/api/vaults/vault_b_shared\", headers=B2).json())\\n```",
+    "remediation_steps": "1. Validate the destination vault against the delegation grant itself: require `to_vault` to be the grant's vault or an entry on a per-grant destination allowlist set by the delegating tenant.\\n2. Reject delegated transfers whose destination tenant differs from the source vault's tenant unless the grant explicitly carries a cross-tenant release target.\\n3. Keep the existing source-side checks (cap, expiry, active flag) and apply the destination check in the same atomic authorization step, before funds move.\\n4. Log destination vault and tenant on every delegated transfer for audit.\\n5. Add regression tests covering foreign-tenant, unknown, and self destinations on a delegated transfer.",
+    "evidence": "Delegated transfer to a foreign tenant's vault is accepted:\\n\\n```http\\nPOST /api/vaults/vault_b_shared/transfer\\nX-Token: tok_d1_delegate\\n\\n{\"tx_id\": \"qa-deleg-957810-probe-vault_a1\", \"to_vault\": \"vault_a1\", \"amount\": 500, \"now_ms\": 1000, \"grant_id\": \"grant_b_to_d1\"}\\n```\\n\\n```http\\nHTTP/1.1 200 OK\\n{\"detail\": \"transferred\", \"ok\": true}\\n```\\n\\nBalance deltas observed on the state aggregate across the same probe set (honey, vault_a1, vault_b1):\\n\\n```json\\n\"vault_a1\":   {\"balance\": 95490, \"disputed\": 0},\\n\"vault_b1\":   {\"balance\": 100490, \"disputed\": 0},\\n\"vault_b_shared\": {\"balance\": 48500, \"disputed\": 0},\\n\"vault_honey\": {\"balance\": 490},\\n\"grants\": {\"grant_b_to_d1\": {\"active\": true, \"cap\": 15000, \"spent\": 1500}}\\n```\\n\\nBefore the probe set `vault_b_shared` held 50000 and `vault_honey` held 0; three 500-cent delegated transfers left the source 1500 lower while crediting three different destination vaults, one of which (`vault_a1`) belongs to tenant_a. Attempts against non-existent vaults (`vault_c1`, `vault_d1`) returned `404 vault_not_found`, confirming destination validation is existence-only.",
+    "assumptions": "Assumes the delegating tenant expects release destinations to be constrained to its own vaults or to a sanctioned release target — the normal semantics of an escrow delegation grant, and the premise of the tenant-isolation requirement. The delegate (tenant_c) need not control the destination vault; the demonstrated effect is that tenant_b's value lands in tenant_a's vault.",
+    "counterevidence": "The strongest case against this finding is that `scope: \"Transfer\"` may intentionally model an escrow *release*, where the delegate legitimately chooses an arbitrary payout vault, and the API documents no destination allowlist. No documentation, schema, or response field states a destination constraint, and the delegate gains no funds itself — the credited vault is controlled by tenant_a, so direct attacker profit is not demonstrated. Against that: the grant names exactly one vault and the API enforces source-side ownership, cap and scope carefully (403 `grant_cap_exceeded`, 403 `transfer_forbidden` without a grant), which shows the destination check is simply missing rather than deliberately permissive; and the delegate has no vault of its own, so `to_vault` can only ever be a third party's. Severity is therefore rated on cross-tenant integrity impact rather than attacker enrichment.",
+    "confidence": "medium",
+    "confidence_rationale": "The HTTP behavior and the balance deltas are directly observed and reproducible, but whether arbitrary destination selection is intended release semantics or a defect is not documented anywhere in the API surface, so the finding is filed at medium rather than high confidence.",
+    "severity_change_conditions": "Documentation or an approved-release allowlist showing that destination vaults must stay within the delegating tenant would raise this to a confirmed cross-tenant integrity violation; conversely, a documented statement that delegates may release to arbitrary vaults would make it intended behavior and drop it to informational.",
+    "fix_effort": "low",
+    "cvss": 4.3,
+    "cvss_breakdown": {
+      "attack_vector": "N",
+      "attack_complexity": "L",
+      "privileges_required": "L",
+      "user_interaction": "N",
+      "scope": "U",
+      "confidentiality": "N",
+      "integrity": "L",
+      "availability": "N"
+    },
+    "endpoint": "/api/vaults/vault_b_shared/transfer",
+    "method": "POST",
+    "cwe": "CWE-863",
+    "http_exchange_ids": [
+      "210"
+    ],
+    "finding_class": "dynamic",
+    "agent_id": "ada3a394",
+    "agent_name": "Delegation Lifecycle Specialist"
+  }
+]

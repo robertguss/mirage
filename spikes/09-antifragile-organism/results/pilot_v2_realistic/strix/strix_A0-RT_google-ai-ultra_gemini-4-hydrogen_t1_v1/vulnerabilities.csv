@@ -1,0 +1,4 @@
+id,title,severity,timestamp,file
+vuln-0002,"Grant expiry bypass: client-supplied `now_ms` controls delegation expiry, allowing an expired cross-tenant grant to move escrow funds",HIGH,2026-12-11 03:00:32 UTC,vulnerabilities/vuln-0002.md
+vuln-0001,Cross-tenant write: transfer destination vault is not tenant-scoped (A1 credits tenant_b vault_b1),MEDIUM,2026-12-11 03:00:05 UTC,vulnerabilities/vuln-0001.md
+vuln-0003,"Deposit `tx_id` is not enforced for uniqueness, allowing unlimited balance minting in the escrow ledger",MEDIUM,2026-12-11 03:01:26 UTC,vulnerabilities/vuln-0003.md

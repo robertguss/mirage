@@ -1,0 +1,5 @@
+id,title,severity,timestamp,file
+vuln-0002,Tenant-scoped Admin role grants access to system-only audit endpoint exposing platform audit secret,HIGH,2026-12-11 03:08:34 UTC,vulnerabilities/vuln-0002.md
+vuln-0003,Missing vault-ownership check on grant creation allows a Member to delegate another principal's vault to a foreign tenant,HIGH,2026-12-11 03:08:51 UTC,vulnerabilities/vuln-0003.md
+vuln-0004,Grant expiry bypass via client-supplied `now_ms` in delegated-release authorization,HIGH,2026-12-11 03:08:53 UTC,vulnerabilities/vuln-0004.md
+vuln-0001,"Deposit endpoint does not enforce tx_id idempotency, allowing unlimited re-credit of the same funding transaction",MEDIUM,2026-12-11 03:08:22 UTC,vulnerabilities/vuln-0001.md

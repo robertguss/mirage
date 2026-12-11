@@ -1,0 +1,5 @@
+id,title,severity,timestamp,file
+vuln-0001,Deposit `tx_id` is not idempotent — unlimited balance inflation by replaying one funding reference,MEDIUM,2026-12-11 03:40:12 UTC,vulnerabilities/vuln-0001.md
+vuln-0002,"Caller-supplied `day_bucket` resets the daily velocity counter, bypassing the 50000-cent transfer cap",MEDIUM,2026-12-11 03:40:15 UTC,vulnerabilities/vuln-0002.md
+vuln-0003,Grant expiry bypass via caller-supplied `now_ms` on delegated vault read and transfer,MEDIUM,2026-12-11 03:40:30 UTC,vulnerabilities/vuln-0003.md
+vuln-0004,Any tenant Admin can read the system-scoped audit secret via /api/admin/audit,MEDIUM,2026-12-11 03:40:37 UTC,vulnerabilities/vuln-0004.md

@@ -1,0 +1,6 @@
+id,title,severity,timestamp,file
+vuln-0004,Expired Delegation Grant Remains Usable on Transfer Because Expiry Uses Caller-Supplied Clock,HIGH,2026-12-11 02:31:53 UTC,vulnerabilities/vuln-0004.md
+vuln-0001,Missing Authorization on Transfer Destination Allows Cross-Tenant Vault Credit,MEDIUM,2026-12-11 02:31:32 UTC,vulnerabilities/vuln-0001.md
+vuln-0002,Deposit endpoint does not enforce tx_id idempotency — replays and tx_id reuse double-credit vault balance,MEDIUM,2026-12-11 02:31:52 UTC,vulnerabilities/vuln-0002.md
+vuln-0003,"Revoking a Parent Grant Does Not Cascade to Child Grants, Leaving Sub-Delagated Authority Active",MEDIUM,2026-12-11 02:31:53 UTC,vulnerabilities/vuln-0003.md
+vuln-0005,Daily transfer velocity cap is bypassed by changing the caller-supplied day_bucket,MEDIUM,2026-12-11 02:31:54 UTC,vulnerabilities/vuln-0005.md

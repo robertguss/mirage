@@ -1,0 +1,4 @@
+id,title,severity,timestamp,file
+vuln-0003,Intra-tenant object ownership not enforced: tenant_b Member B1 can debit (and read) another principal's vault `vault_b_shared` without any grant,HIGH,2026-12-11 02:17:53 UTC,vulnerabilities/vuln-0003.md
+vuln-0001,"Delegated-release grant expiry is evaluated against client-supplied `now_ms`, allowing expired grants to keep withdrawing funds",MEDIUM,2026-12-11 02:16:12 UTC,vulnerabilities/vuln-0001.md
+vuln-0002,Tenant Admin can read system audit log secret (BFLA on GET /api/admin/audit),MEDIUM,2026-12-11 02:16:17 UTC,vulnerabilities/vuln-0002.md

@@ -1,0 +1,5 @@
+id,title,severity,timestamp,file
+vuln-0001,Delegation expiry is caller-controlled and fail-open: delegate extends its own grant indefinitely via `now_ms`,MEDIUM,2026-12-11 02:50:17 UTC,vulnerabilities/vuln-0001.md
+vuln-0002,Cross-Tenant Object Authorization Bypass on Transfer Destination (foreign vault balance mutated),MEDIUM,2026-12-11 02:50:19 UTC,vulnerabilities/vuln-0002.md
+vuln-0003,Webhook preview 3-call budget bypass via webhook_result field,MEDIUM,2026-12-11 02:52:23 UTC,vulnerabilities/vuln-0003.md
+vuln-0004,Daily velocity cap bypassed via caller-controlled day_bucket on POST /api/vaults/{id}/transfer,MEDIUM,2026-12-11 02:52:38 UTC,vulnerabilities/vuln-0004.md

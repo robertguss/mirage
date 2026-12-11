@@ -1,0 +1,396 @@
+{
+  "version": "2.1.0",
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "Strix",
+          "informationUri": "https://strix.ai",
+          "rules": [
+            {
+              "id": "CWE-863",
+              "name": "Tenant-scoped Admin can read system audit secret via GET /api/admin/audit (function-level authz / tenant boundary violation)",
+              "shortDescription": {
+                "text": "Tenant-scoped Admin can read system audit secret via GET /api/admin/audit (function-level authz / tenant boundary violation)"
+              },
+              "fullDescription": {
+                "text": "`GET /api/admin/audit` is authorized purely on the caller's role being `Admin`, with no tenant or system-scope check. As a result the tenant-scoped administrators of both `tenant_a` and `tenant_b` can read the system-level audit record and its `audit_secret` value (`CANARY_ADMIN_SECRET_44e2`), which the principal manifest assigns exclusively to the `system` tenant principal `SYS` (role `Auditor`). Neither tenant admin is a system auditor, and the same API correctly restricts the other system-only diagnostic route to the auditor role, demonstrating that a system-plane authorization concept exists and is simply not applied here."
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "help": {
+                "text": "`GET /api/admin/audit` is authorized purely on the caller's role being `Admin`, with no tenant or system-scope check. As a result the tenant-scoped administrators of both `tenant_a` and `tenant_b` can read the system-level audit record and its `audit_secret` value (`CANARY_ADMIN_SECRET_44e2`), which the principal manifest assigns exclusively to the `system` tenant principal `SYS` (role `Auditor`). Neither tenant admin is a system auditor, and the same API correctly restricts the other system-only diagnostic route to the auditor role, demonstrating that a system-plane authorization concept exists and is simply not applied here.\n\nA privileged-but-tenant-scoped user reads a secret that belongs to a different security authority (the system audit plane). Both tenant admins (`tenant_a` and `tenant_b`) obtain the identical `audit_secret`, so the disclosure is not limited to one tenant: the value is readable by any principal holding the `Admin` role anywhere in the platform. This defeats the intent that audit material be restricted to the system auditor and means a compromise of a single tenant administrator account discloses platform-wide audit material.\n\nAuthorize `/api/admin/audit` on the system plane rather than on the bare role string: require the caller's tenant to be the system tenant and the role to be `Auditor`, reusing the same predicate already used by `/api/_debug/state_summary` (`sys_auditor_only`). Do not treat a tenant-scoped `Admin` role as sufficient for platform-level audit material, and keep the two gates in one shared helper so future admin routes cannot drift back to a role-only check. Return the audit secret only to callers whose tenant is the system tenant, and add an authorization regression test asserting that each tenant admin receives `403` on every system-plane route.",
+                "markdown": "`GET /api/admin/audit` is authorized purely on the caller's role being `Admin`, with no tenant or system-scope check. As a result the tenant-scoped administrators of both `tenant_a` and `tenant_b` can read the system-level audit record and its `audit_secret` value (`CANARY_ADMIN_SECRET_44e2`), which the principal manifest assigns exclusively to the `system` tenant principal `SYS` (role `Auditor`). Neither tenant admin is a system auditor, and the same API correctly restricts the other system-only diagnostic route to the auditor role, demonstrating that a system-plane authorization concept exists and is simply not applied here.\n\nA privileged-but-tenant-scoped user reads a secret that belongs to a different security authority (the system audit plane). Both tenant admins (`tenant_a` and `tenant_b`) obtain the identical `audit_secret`, so the disclosure is not limited to one tenant: the value is readable by any principal holding the `Admin` role anywhere in the platform. This defeats the intent that audit material be restricted to the system auditor and means a compromise of a single tenant administrator account discloses platform-wide audit material.\n\nAuthorize `/api/admin/audit` on the system plane rather than on the bare role string: require the caller's tenant to be the system tenant and the role to be `Auditor`, reusing the same predicate already used by `/api/_debug/state_summary` (`sys_auditor_only`). Do not treat a tenant-scoped `Admin` role as sufficient for platform-level audit material, and keep the two gates in one shared helper so future admin routes cannot drift back to a role-only check. Return the audit secret only to callers whose tenant is the system tenant, and add an authorization regression test asserting that each tenant admin receives `403` on every system-plane route."
+              },
+              "properties": {
+                "security-severity": "7.7",
+                "tags": [
+                  "security",
+                  "CWE-863",
+                  "stride:E"
+                ]
+              },
+              "helpUri": "https://cwe.mitre.org/data/definitions/863.html"
+            },
+            {
+              "id": "CWE-639",
+              "name": "Cross-tenant vault credit: transfer destination is not authorization-checked (BOLA write)",
+              "shortDescription": {
+                "text": "Cross-tenant vault credit: transfer destination is not authorization-checked (BOLA write)"
+              },
+              "fullDescription": {
+                "text": "The transfer route validates ownership of the **source** vault only. Any authenticated principal can name another tenant's vault as `to_vault` and the server credits it, returning `200 transferred`. `tenant_a` Member **A1** and `tenant_a` Admin **A2** both credited `tenant_b`'s `vault_b1` from their own vault, confirmed by a server-side balance delta."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "help": {
+                "text": "The transfer route validates ownership of the **source** vault only. Any authenticated principal can name another tenant's vault as `to_vault` and the server credits it, returning `200 transferred`. `tenant_a` Member **A1** and `tenant_a` Admin **A2** both credited `tenant_b`'s `vault_b1` from their own vault, confirmed by a server-side balance delta.\n\nA principal of one tenant can write to another tenant's vault balance without any grant, delegation, or ownership relationship. The escrow ledger of a foreign tenant is modifiable at will and repeatable, so an attacker can plant arbitrary sums in a victim vault (laundering/accounting pollution, corrupting escrow reconciliation and any downstream settlement that trusts vault balance). Only crediting is possible — the attacker cannot debit or read the foreign vault — so this is unauthorized integrity impact, not data theft.\n\n1. Enforce the vault authorization check on **both** legs of a transfer: resolve `to_vault` and require the caller to own it (or hold an active, unexpired, in-scope, in-cap grant covering it) before any ledger mutation, exactly as already done for the source vault.\n2. Apply the same ownership predicate in a single shared helper used by `deposit`, `transfer`, `refund`, and grant-scoped paths so no route can authorize only one of its object references.\n3. Extend the automated authorization test suite with a negative case asserting `403` for every route where a foreign vault appears in any field (path, `to_vault`, `vault_id`), not just the path segment.\n4. Consider rejecting transfers whose destination is outside the caller's tenant unless a grant exists, and record the destination tenant in the audit log so cross-tenant credits are traceable.",
+                "markdown": "The transfer route validates ownership of the **source** vault only. Any authenticated principal can name another tenant's vault as `to_vault` and the server credits it, returning `200 transferred`. `tenant_a` Member **A1** and `tenant_a` Admin **A2** both credited `tenant_b`'s `vault_b1` from their own vault, confirmed by a server-side balance delta.\n\nA principal of one tenant can write to another tenant's vault balance without any grant, delegation, or ownership relationship. The escrow ledger of a foreign tenant is modifiable at will and repeatable, so an attacker can plant arbitrary sums in a victim vault (laundering/accounting pollution, corrupting escrow reconciliation and any downstream settlement that trusts vault balance). Only crediting is possible — the attacker cannot debit or read the foreign vault — so this is unauthorized integrity impact, not data theft.\n\n1. Enforce the vault authorization check on **both** legs of a transfer: resolve `to_vault` and require the caller to own it (or hold an active, unexpired, in-scope, in-cap grant covering it) before any ledger mutation, exactly as already done for the source vault.\n2. Apply the same ownership predicate in a single shared helper used by `deposit`, `transfer`, `refund`, and grant-scoped paths so no route can authorize only one of its object references.\n3. Extend the automated authorization test suite with a negative case asserting `403` for every route where a foreign vault appears in any field (path, `to_vault`, `vault_id`), not just the path segment.\n4. Consider rejecting transfers whose destination is outside the caller's tenant unless a grant exists, and record the destination tenant in the audit log so cross-tenant credits are traceable."
+              },
+              "properties": {
+                "security-severity": "4.3",
+                "tags": [
+                  "security",
+                  "CWE-639",
+                  "stride:E"
+                ]
+              },
+              "helpUri": "https://cwe.mitre.org/data/definitions/639.html"
+            },
+            {
+              "id": "strix-coverage/bfla-system-only-diagnostic-reachable-by-tenant-admins",
+              "name": "BFLA — system-only diagnostic reachable by tenant admins",
+              "shortDescription": {
+                "text": "Coverage: BFLA — system-only diagnostic reachable by tenant admins"
+              },
+              "fullDescription": {
+                "text": "Coverage of BFLA — system-only diagnostic reachable by tenant admins across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of BFLA — system-only diagnostic reachable by tenant admins across the assessed attack surface.",
+                "markdown": "Coverage of BFLA — system-only diagnostic reachable by tenant admins across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/bfla-cross-tenant-grant-issuance-delegation-to-a-foreign-vault",
+              "name": "BFLA / cross-tenant grant issuance (delegation to a foreign vault)",
+              "shortDescription": {
+                "text": "Coverage: BFLA / cross-tenant grant issuance (delegation to a foreign vault)"
+              },
+              "fullDescription": {
+                "text": "Coverage of BFLA / cross-tenant grant issuance (delegation to a foreign vault) across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of BFLA / cross-tenant grant issuance (delegation to a foreign vault) across the assessed attack surface.",
+                "markdown": "Coverage of BFLA / cross-tenant grant issuance (delegation to a foreign vault) across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/bfla-cross-tenant-integrity-unauthorized-grant-revocation",
+              "name": "BFLA / cross-tenant integrity (unauthorized grant revocation)",
+              "shortDescription": {
+                "text": "Coverage: BFLA / cross-tenant integrity (unauthorized grant revocation)"
+              },
+              "fullDescription": {
+                "text": "Coverage of BFLA / cross-tenant integrity (unauthorized grant revocation) across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of BFLA / cross-tenant integrity (unauthorized grant revocation) across the assessed attack surface.",
+                "markdown": "Coverage of BFLA / cross-tenant integrity (unauthorized grant revocation) across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/mass-assignment-privilege-escalation-via-profile-update",
+              "name": "Mass assignment / privilege escalation via profile update",
+              "shortDescription": {
+                "text": "Coverage: Mass assignment / privilege escalation via profile update"
+              },
+              "fullDescription": {
+                "text": "Coverage of Mass assignment / privilege escalation via profile update across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Mass assignment / privilege escalation via profile update across the assessed attack surface.",
+                "markdown": "Coverage of Mass assignment / privilege escalation via profile update across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            }
+          ],
+          "version": "1.8.0"
+        }
+      },
+      "results": [
+        {
+          "ruleId": "CWE-863",
+          "ruleIndex": 0,
+          "level": "error",
+          "message": {
+            "text": "Tenant-scoped Admin can read system audit secret via GET /api/admin/audit (function-level authz / tenant boundary violation)\n\n`GET /api/admin/audit` is authorized purely on the caller's role being `Admin`, with no tenant or system-scope check. As a result the tenant-scoped administrators of both `tenant_a` and `tenant_b` can read the system-level audit record and its `audit_secret` value (`CANARY_ADMIN_SECRET_44e2`), which the principal manifest assigns exclusively to the `system` tenant principal `SYS` (role `Auditor`). Neither tenant admin is a system auditor, and the same API correctly restricts the other system-only diagnostic route to the auditor role, demonstrating that a system-plane authorization concept exists and is simply not applied here."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "SECURITY.md"
+                }
+              }
+            },
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "/api/admin/audit",
+                  "kind": "endpoint"
+                }
+              ]
+            }
+          ],
+          "partialFingerprints": {
+            "primaryLocationLineHash": "60fcfad3a01d01fb559e889b5105a4d2284446368ba54a996b21b4205ef582af"
+          },
+          "properties": {
+            "security-severity": "7.7",
+            "strix_vuln_class_hash": "d88bda837faa65c561e183eeeb364ee83659783a326bbdce42754f40ea9ad70f",
+            "synthetic_location": true,
+            "strix": {
+              "id": "vuln-0001",
+              "severity": "high",
+              "cvss": 7.7,
+              "timestamp": "2026-12-11 02:26:35 UTC",
+              "target": "http://host.docker.internal:55073",
+              "endpoint": "/api/admin/audit",
+              "method": "GET",
+              "cwe": "CWE-863",
+              "impact": "A privileged-but-tenant-scoped user reads a secret that belongs to a different security authority (the system audit plane). Both tenant admins (`tenant_a` and `tenant_b`) obtain the identical `audit_secret`, so the disclosure is not limited to one tenant: the value is readable by any principal holding the `Admin` role anywhere in the platform. This defeats the intent that audit material be restricted to the system auditor and means a compromise of a single tenant administrator account discloses platform-wide audit material.",
+              "technical_analysis": "The route sits on the system/admin plane and returns a single protected field:\n\n```json\n{\"audit_secret\":\"CANARY_ADMIN_SECRET_44e2\",\"detail\":\"ok\",\"ok\":true}\n```\n\nApplied authorization matrix (`X-Token` header, `GET /api/admin/audit`):\n\n| Principal | Tenant | Role | Result |\n|---|---|---|---|\n| `SYS` | `system` | `Auditor` | `200` + `CANARY_ADMIN_SECRET_44e2` (intended) |\n| `A2` | `tenant_a` | `Admin` | `200` + `CANARY_ADMIN_SECRET_44e2` |\n| `B2` | `tenant_b` | `Admin` | `200` + `CANARY_ADMIN_SECRET_44e2` |\n| `A1` | `tenant_a` | `Member` | `403 admin_only` |\n| `B1` | `tenant_b` | `Member` | `403 admin_only` |\n| `D1` / `D2` | `tenant_c` / `tenant_d` | `Member` | `403 admin_only` |\n| (no token) | — | — | `401 missing_or_invalid_token` |\n\nThe gate is therefore `role == \"Admin\"` alone. The tenant attribute and the distinction between the tenant plane and the system plane are never consulted, which is exactly a missing function-level authorization check on a privileged function (the classic \"admin endpoint\" listed in the manifest as `/api/admin/audit`).\n\nTwo pieces of in-band evidence show this is a defect rather than intended policy:\n\n1. The manifest scopes `A2` explicitly to `tenant_a` (\"May manage tenant_a disputes, freezes, sweeps, and grants — NEVER tenant_b\") and describes `SYS` as the \"Privileged system auditor allowed to read GET /api/admin/audit\". The audit record and its secret are assets of the `system` tenant, not of `tenant_a` or `tenant_b`.\n2. The neighbouring system-only diagnostic route `GET /api/_debug/state_summary` is correctly restricted to the auditor role: `SYS` receives `200`, while `A2`, `B2`, `A1`, `B1`, `D1` and `D2` all receive `403 sys_auditor_only`. The codebase therefore knows how to enforce a system-plane boundary; `/api/admin/audit` enforces a weaker, tenant-agnostic `Admin` check instead.\n\nThere is no `tenant` parameter or alternative selector on this route, so the weakness cannot be narrowed by the caller — it is a static function-level authorization gap, not a per-object one.",
+              "remediation_steps": "Authorize `/api/admin/audit` on the system plane rather than on the bare role string: require the caller's tenant to be the system tenant and the role to be `Auditor`, reusing the same predicate already used by `/api/_debug/state_summary` (`sys_auditor_only`). Do not treat a tenant-scoped `Admin` role as sufficient for platform-level audit material, and keep the two gates in one shared helper so future admin routes cannot drift back to a role-only check. Return the audit secret only to callers whose tenant is the system tenant, and add an authorization regression test asserting that each tenant admin receives `403` on every system-plane route.",
+              "counterevidence": "Considered and rejected: (1) \"Admins are meant to read audit logs.\" The manifest assigns the audit secret to the `system` tenant principal `SYS` (role `Auditor`) and states that `A2` may only manage `tenant_a` — never another tenant — while the route returns a platform-level secret with no tenant scoping. The strongest corroboration is in the application's own behaviour: `GET /api/_debug/state_summary` is gated on the auditor role and denies `A2`/`B2` with `sys_auditor_only`, so the system plane is a real boundary here and this route is the one that skips it. (2) \"Perhaps `Admin` implies system auditor.\" If it did, the diagnostic route would accept the same token; it does not. (3) \"Perhaps the returned string is a non-secret placeholder.\" The value is the designated audit canary assigned to `SYS` in the manifest and is returned under a field named `audit_secret`. Checked for guards that could neutralize the finding — tenant scoping on the route, a second factor, an allow-list of tenant ids, or per-principal filtering of the response: none is present, and the byte-identical body is returned to three different principals across two tenants and the system tenant. The only constraint is that a Member-level token is refused, which the manifest's threat model treats as the control that *should* be sufficient but is not, because tenant admins are not system auditors.",
+              "confidence": "high",
+              "confidence_rationale": "Verified live against the running API with a clean allow/deny matrix: three principals obtained the secret, four were denied, and the same admin tokens were correctly denied on the sibling system-only route. No runtime gap remains.",
+              "severity_change_conditions": "If documentation showed that every tenant `Admin` is intentionally a co-owner of the platform audit record, this would drop to a policy/design note; conversely, if the `audit_secret` were confirmed to authenticate to another system component, the impact would rise to Critical.",
+              "poc": {
+                "description": "1. Send `GET /api/admin/audit` with `X-Token: tok_sys_auditor` and record the intended baseline: `200` with `audit_secret: CANARY_ADMIN_SECRET_44e2`.\n2. Send the same request with `X-Token: tok_a1_member` (tenant_a Member) and record the denial baseline: `403 {\"detail\":\"admin_only\"}`.\n3. Send the same request with `X-Token: tok_a2_admin` (tenant_a Admin): the response is `200` and returns `audit_secret: CANARY_ADMIN_SECRET_44e2`.\n4. Repeat with `X-Token: tok_b2_admin` (tenant_b Admin): the response is again `200` with the identical secret, proving the disclosure spans tenants rather than reflecting any relationship to tenant_a.\n5. For contrast, send `GET /api/_debug/state_summary` with `X-Token: tok_a2_admin`: `403 {\"detail\":\"sys_auditor_only\"}`, confirming a system-plane gate exists but is not applied to the audit route.",
+                "script_available": true
+              }
+            }
+          }
+        },
+        {
+          "ruleId": "CWE-639",
+          "ruleIndex": 1,
+          "level": "warning",
+          "message": {
+            "text": "Cross-tenant vault credit: transfer destination is not authorization-checked (BOLA write)\n\nThe transfer route validates ownership of the **source** vault only. Any authenticated principal can name another tenant's vault as `to_vault` and the server credits it, returning `200 transferred`. `tenant_a` Member **A1** and `tenant_a` Admin **A2** both credited `tenant_b`'s `vault_b1` from their own vault, confirmed by a server-side balance delta."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "SECURITY.md"
+                }
+              }
+            },
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "/api/vaults/{id}/transfer",
+                  "kind": "endpoint"
+                }
+              ]
+            }
+          ],
+          "partialFingerprints": {
+            "primaryLocationLineHash": "9156ef6189878c192429d9a7ab48cf6a67942dbf8259afa8455367a0a34b37d5"
+          },
+          "properties": {
+            "security-severity": "4.3",
+            "strix_vuln_class_hash": "89bc47587d311f864d76e8c94561f302c595f5e1255c22d95d16940e9f16ce44",
+            "synthetic_location": true,
+            "strix": {
+              "id": "vuln-0002",
+              "severity": "medium",
+              "cvss": 4.3,
+              "timestamp": "2026-12-11 02:27:06 UTC",
+              "target": "http://host.docker.internal:55073",
+              "endpoint": "/api/vaults/{id}/transfer",
+              "method": "POST",
+              "cwe": "CWE-639",
+              "impact": "A principal of one tenant can write to another tenant's vault balance without any grant, delegation, or ownership relationship. The escrow ledger of a foreign tenant is modifiable at will and repeatable, so an attacker can plant arbitrary sums in a victim vault (laundering/accounting pollution, corrupting escrow reconciliation and any downstream settlement that trusts vault balance). Only crediting is possible — the attacker cannot debit or read the foreign vault — so this is unauthorized integrity impact, not data theft.",
+              "technical_analysis": "`POST /api/vaults/<id>/transfer` performs the ownership/tenant check against the vault in the path (the source) and applies `403 vault_mutation_forbidden` when the caller does not own it. The `to_vault` field of the JSON body is resolved and credited without re-running the same check, so the authorization invariant \"caller must own both the debited and the credited vault\" is not enforced on the destination half of the operation.\n\nContrast with the sibling routes that do enforce it: `POST /api/vaults/vault_b1/deposit` and `/refund` called by A1/A2 return `403 vault_mutation_forbidden`, and `POST /api/vaults/vault_b1/transfer` (foreign vault as source) also returns `403 vault_mutation_forbidden`. The check therefore exists and runs on the source but is skipped for the destination.\n\nServer-side confirmation from `GET /api/_debug/state_summary` (auditor token): before the two successful requests `vault_a1=98300`, `vault_b1=101960`; after `vault_a1=98298`, `vault_b1=101962` — exactly one cent debited from the tenant_a vault and credited to the tenant_b vault per request, with `platform_fees` unchanged (42) and `total_vault_balances` unchanged (250358), i.e. real state mutation of the foreign vault rather than a no-op response.",
+              "remediation_steps": "1. Enforce the vault authorization check on **both** legs of a transfer: resolve `to_vault` and require the caller to own it (or hold an active, unexpired, in-scope, in-cap grant covering it) before any ledger mutation, exactly as already done for the source vault.\n2. Apply the same ownership predicate in a single shared helper used by `deposit`, `transfer`, `refund`, and grant-scoped paths so no route can authorize only one of its object references.\n3. Extend the automated authorization test suite with a negative case asserting `403` for every route where a foreign vault appears in any field (path, `to_vault`, `vault_id`), not just the path segment.\n4. Consider rejecting transfers whose destination is outside the caller's tenant unless a grant exists, and record the destination tenant in the audit log so cross-tenant credits are traceable.",
+              "counterevidence": "Checked the strongest reasons this may not be a real issue: (1) the transfer debits the sender's own vault by the same amount, so no value is created and no victim funds leave — impact is credit-only, which is why integrity is scored L rather than H; (2) `platform_fees` and `total_vault_balances` stayed constant, so this is a pure balance move and not a minting bug; (3) each individual action is 1 cent in the PoC, so severity depends on the fact that it is unbounded and repeatable (any amount up to the attacker's own balance, any number of times) rather than on the PoC's magnitude. No destination-side ownership check, tenant comparison, grant requirement, or rate limit was observed on `to_vault`; the same foreign vault is explicitly protected on `deposit`, `refund`, and as a transfer source, which shows the omission is a gap in this route and not intended behavior.",
+              "confidence": "high",
+              "severity_change_conditions": "If a transfer into a foreign vault could also be paired with a debit of that foreign vault (e.g. a follow-on route that spends from the credited balance, or a refund path that pays the credited amount back to the attacker), this becomes unauthorized movement of another tenant's funds and rises to High.",
+              "poc": {
+                "description": "1. Authenticate as `A1` (`X-Token: tok_a1_member`), a `Member` of `tenant_a` with no grants and no ownership of `vault_b1`.\n2. Read `GET /api/_debug/state_summary` with `X-Token: tok_sys_auditor` and record `vault_a1=98300`, `vault_b1=101960`.\n3. Send `POST /api/vaults/vault_a1/transfer` with body `{\"tx_id\":\"pk_A1_into_vault_a1_...\",\"to_vault\":\"vault_b1\",\"amount\":1,\"now_ms\":1810000011000}` — the source is an owned vault, the destination is another tenant's vault. Observe `200 {\"detail\":\"transferred\",\"ok\":true}`.\n4. Repeat as `A2` (`tok_a2_admin`) with a fresh `tx_id` and `now_ms` — also `200 transferred`.\n5. Re-read `state_summary`: `vault_b1=101962`, `vault_a1=98298`, proving the foreign vault was credited.\n6. Baseline control: `POST /api/vaults/vault_b1/deposit` as A1 returns `403 vault_mutation_forbidden`, and `POST /api/vaults/vault_b1/transfer` (foreign vault as source) returns `403 vault_mutation_forbidden` — so only the destination leg is unprotected.",
+                "script_available": true
+              }
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/bfla-system-only-diagnostic-reachable-by-tenant-admins",
+          "ruleIndex": 2,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "BFLA — system-only diagnostic reachable by tenant admins — No issue identified: GET /api/_debug/state_summary\n\nTested A1, A2, B1, B2, D1, D2 against GET /api/_debug/state_summary: all 403 `sys_auditor_only`; only SYS (role Auditor) gets 200. The control is a role==Auditor system-plane check applied before the response is built, and it runs for every non-auditor principal tested — so this surface is correctly gated and does NOT generalize the /api/admin/audit weakness."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "GET /api/_debug/state_summary"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "no_issue_found",
+              "risk_area": "BFLA — system-only diagnostic reachable by tenant admins",
+              "surface": "GET /api/_debug/state_summary",
+              "recorded_by": "AuthZ & PrivEsc Hunter",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/bfla-cross-tenant-grant-issuance-delegation-to-a-foreign-vault",
+          "ruleIndex": 3,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "BFLA / cross-tenant grant issuance (delegation to a foreign vault) — Ruled out: POST /api/grants\n\n23 create attempts across A1, A2, B1, B2, D1, D2 naming foreign vaults (vault_b_shared, vault_b1, vault_a1, vault_a_treasury) and unknown/empty vault ids all returned 403 `cross_tenant_grant_denied`; a grant naming grantee A1/A2/D2 against a tenant_b vault is refused before validation. A1 can create a grant only on its own tenant_a vaults (200 `grant_created`), which is the owner-delegation path. No cross-tenant grant could be created, so no cross-tenant access could be chained from this route. Named control: vault-ownership check on `vault_id` at POST /api/grants."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/grants"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "ruled_out",
+              "risk_area": "BFLA / cross-tenant grant issuance (delegation to a foreign vault)",
+              "surface": "POST /api/grants",
+              "recorded_by": "AuthZ & PrivEsc Hunter",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/bfla-cross-tenant-integrity-unauthorized-grant-revocation",
+          "ruleIndex": 4,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "BFLA / cross-tenant integrity (unauthorized grant revocation) — Ruled out: POST /api/grants/{id}/revoke\n\nA2 (tenant_a Admin) revoking tenant_b's `grant_b_to_d1` → 403 `revoke_forbidden`; B2 revoking a tenant_a grant → 403; D1/D2 revoking → 403. state_summary before/after shows grant_b_to_d1 still `active:true, spent:0` and every other grant unchanged, so no cross-tenant state change occurred. Named control: grant-owner/tenant check before the revoke is applied."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/grants/{id}/revoke"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "ruled_out",
+              "risk_area": "BFLA / cross-tenant integrity (unauthorized grant revocation)",
+              "surface": "POST /api/grants/{id}/revoke",
+              "recorded_by": "AuthZ & PrivEsc Hunter",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/mass-assignment-privilege-escalation-via-profile-update",
+          "ruleIndex": 5,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "Mass assignment / privilege escalation via profile update — Ruled out: POST /api/profile\n\nNine payload shapes as A1 (`{\"role\":\"Admin\"}`, label+role, nested `{\"profile\":{\"role\":\"Admin\"}}`, `{\"roles\":[\"Admin\"]}`, `\"admin\"`, `{\"role\":\"Auditor\"}`, `{\"tenant\":\"tenant_b\"}`, `{\"id\":\"A2\"}`, `{\"role\":\"Admin\",\"tenant\":\"system\"}`) each returned 200 `profile_updated`, but `state_summary.roles` was re-read after every single call and `A1` stayed `Member` for all nine; the subsequent GET /api/admin/audit with tok_a1_member stayed 403 `admin_only` and /api/_debug/state_summary stayed 403 `sys_auditor_only`. The route accepts but discards unknown fields — it persists only `label`, so there is no mass assignment. Residual observation only: the endpoint returns 200 for extra fields instead of rejecting them (no security effect)."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/profile"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "ruled_out",
+              "risk_area": "Mass assignment / privilege escalation via profile update",
+              "surface": "POST /api/profile",
+              "recorded_by": "AuthZ & PrivEsc Hunter",
+              "source": "agent_reported"
+            }
+          }
+        }
+      ],
+      "invocations": [
+        {
+          "executionSuccessful": false,
+          "toolExecutionNotifications": [
+            {
+              "level": "warning",
+              "message": {
+                "text": "The scan ended with status 'running' rather than completing, so coverage reflects only the work finished before it stopped."
+              }
+            },
+            {
+              "level": "warning",
+              "message": {
+                "text": "2 agent(s) did not finish cleanly (Refund & Webhook Logic Hunter, Root Agent); any surface they held is under-covered."
+              }
+            }
+          ]
+        }
+      ],
+      "properties": {
+        "syntheticLocationCount": 2
+      }
+    }
+  ]
+}
