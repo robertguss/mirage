@@ -1,8 +1,9 @@
 use mirage_core::bounds::{SCAR_SHRINK_ITERS_MAX, VOPR_EVENTS_PER_SEED_MAX, VOPR_SEEDS_DEFAULT};
 use mirage_core::json::{JsonVal, parse_json};
 use mirage_core::sha256::domain_hash_hex;
+use mirage_ir::types::{Schema, Ty};
+use std::collections::BTreeMap;
 use std::time::Instant;
-
 #[derive(Debug, Clone)]
 pub struct TraceStep {
     pub step: usize,
@@ -30,6 +31,14 @@ pub struct TraceRunOutcome {
 }
 
 #[derive(Debug, Clone)]
+pub struct ScarMatchDetail {
+    pub matched_step_index: usize,
+    pub actual_http_status: Option<i64>,
+    pub actual_body_preview: String,
+    pub violated_predicate: JsonVal,
+}
+
+#[derive(Debug, Clone)]
 pub struct FuzzReport {
     pub ok: bool,
     pub blocked_by: Option<String>,
@@ -40,11 +49,12 @@ pub struct FuzzReport {
     pub elapsed_ms: i64,
     pub new_scar: Option<JsonVal>,
     pub causal_trace: Vec<JsonVal>,
+    pub scar_detail: Option<ScarMatchDetail>,
 }
 
 impl FuzzReport {
     pub fn to_json(&self) -> JsonVal {
-        JsonVal::obj(vec![
+        let mut pairs = vec![
             ("ok", JsonVal::Bool(self.ok)),
             (
                 "blocked_by",
@@ -72,7 +82,20 @@ impl FuzzReport {
                 },
             ),
             ("causal_trace", JsonVal::Arr(self.causal_trace.clone())),
-        ])
+        ];
+        if let Some(det) = &self.scar_detail {
+            pairs.push(("matched_step_index", JsonVal::Int(det.matched_step_index as i64)));
+            pairs.push((
+                "actual_http_status",
+                match det.actual_http_status {
+                    Some(s) => JsonVal::Int(s),
+                    None => JsonVal::Null,
+                },
+            ));
+            pairs.push(("actual_body_preview", JsonVal::Str(det.actual_body_preview.clone())));
+            pairs.push(("violated_predicate", det.violated_predicate.clone()));
+        }
+        JsonVal::obj(pairs)
     }
 }
 
@@ -95,8 +118,66 @@ impl SplitMix64 {
 
     pub fn next_range(&mut self, lo: i64, hi_inclusive: i64) -> i64 {
         assert!(hi_inclusive >= lo);
-        let span = (hi_inclusive - lo) as u64 + 1;
-        lo + (self.next_u64() % span) as i64
+        let span_u128 = (hi_inclusive as i128 - lo as i128) as u128 + 1;
+        let offset = if span_u128 > u64::MAX as u128 {
+            (self.next_u64() as u128) % span_u128
+        } else {
+            (self.next_u64() % (span_u128 as u64)) as u128
+        };
+        (lo as i128 + offset as i128) as i64
+    }
+}
+
+pub fn gen_random_value_for_ty(rng: &mut SplitMix64, ty: &Ty, schema: &Schema) -> JsonVal {
+    match ty {
+        Ty::Int => JsonVal::Int(rng.next_range(-10_000, 10_000)),
+        Ty::Budget => JsonVal::Int(rng.next_range(0, 100)),
+        Ty::Bool => JsonVal::Bool((rng.next_u64() & 1) == 1),
+        Ty::Str | Ty::Bytes => JsonVal::Str(format!("s{}", rng.next_range(0, 999))),
+        Ty::Trusted(i) | Ty::Untrusted(i) | Ty::Pii(i) => gen_random_value_for_ty(rng, i, schema),
+        Ty::Enum(en) => {
+            let v = schema
+                .enums
+                .get(en)
+                .and_then(|d| {
+                    let idx = rng.next_range(0, (d.variants.len().saturating_sub(1)) as i64) as usize;
+                    d.variants.get(idx).cloned()
+                })
+                .unwrap_or_default();
+            JsonVal::Str(v)
+        }
+        Ty::List(el) => {
+            let n = rng.next_range(0, 3) as usize;
+            JsonVal::Arr((0..n).map(|_| gen_random_value_for_ty(rng, el, schema)).collect())
+        }
+        Ty::Map(_, vt) => {
+            let mut m = BTreeMap::new();
+            let n = rng.next_range(0, 2) as usize;
+            for i in 0..n {
+                m.insert(format!("k{i}"), gen_random_value_for_ty(rng, vt, schema));
+            }
+            JsonVal::Obj(m)
+        }
+        Ty::Record(rn) => {
+            let mut m = BTreeMap::new();
+            if let Some(rd) = schema.records.get(rn) {
+                for (fname, fty) in &rd.fields {
+                    let fv = match rd.field_bound(fname) {
+                        Some((lo, hi)) => JsonVal::Int(rng.next_range(lo, hi)),
+                        None => gen_random_value_for_ty(rng, fty, schema),
+                    };
+                    m.insert(fname.clone(), fv);
+                }
+            }
+            JsonVal::Obj(m)
+        }
+        Ty::Result(ok_t, err_t) => {
+            if (rng.next_u64() & 1) == 0 {
+                JsonVal::obj(vec![("ok", gen_random_value_for_ty(rng, ok_t, schema))])
+            } else {
+                JsonVal::obj(vec![("err", gen_random_value_for_ty(rng, err_t, schema))])
+            }
+        }
     }
 }
 
@@ -262,9 +343,25 @@ fn is_pinned_setup_step(ev: &JsonVal, idx: usize, len: usize, assertion: &JsonVa
     false
 }
 
-pub fn violates_forbidden_assertion(trace: &[TraceStep], assertion: &JsonVal) -> bool {
+fn build_scar_match_detail(idx: usize, step: &TraceStep, assertion: &JsonVal) -> ScarMatchDetail {
+    let actual_http_status = step.output.get("http_status").and_then(|v| v.as_i64());
+    let raw_body = match step.output.get("body") {
+        Some(JsonVal::Str(s)) => s.clone(),
+        Some(other) => other.to_compact_string(),
+        None => step.output.to_compact_string(),
+    };
+    let actual_body_preview: String = raw_body.chars().take(300).collect();
+    ScarMatchDetail {
+        matched_step_index: idx,
+        actual_http_status,
+        actual_body_preview,
+        violated_predicate: assertion.clone(),
+    }
+}
+
+pub fn find_violated_step(trace: &[TraceStep], assertion: &JsonVal) -> Option<ScarMatchDetail> {
     if trace.is_empty() {
-        return false;
+        return None;
     }
     if let Some(step_idx) = assertion.get("step").and_then(|v| v.as_i64()) {
         let idx = if step_idx < 0 {
@@ -272,9 +369,21 @@ pub fn violates_forbidden_assertion(trace: &[TraceStep], assertion: &JsonVal) ->
         } else {
             step_idx as usize
         };
-        return trace.get(idx).is_some_and(|t| step_matches_assertion(t, assertion));
+        return trace
+            .get(idx)
+            .filter(|t| step_matches_assertion(t, assertion))
+            .map(|t| build_scar_match_detail(idx, t, assertion));
     }
-    trace.iter().any(|t| step_matches_assertion(t, assertion))
+    for (idx, t) in trace.iter().enumerate() {
+        if step_matches_assertion(t, assertion) {
+            return Some(build_scar_match_detail(idx, t, assertion));
+        }
+    }
+    None
+}
+
+pub fn violates_forbidden_assertion(trace: &[TraceStep], assertion: &JsonVal) -> bool {
+    find_violated_step(trace, assertion).is_some()
 }
 
 pub fn shrink_exploit_receipt_to_scar<F>(
@@ -342,9 +451,10 @@ where
         *total_events += evs.len();
         let has_fa = scar.get("forbidden_assertion").is_some();
         let out = runner(evs, !has_fa);
-        let receipt_hit = scar
+        let scar_detail = scar
             .get("forbidden_assertion")
-            .is_some_and(|fa| violates_forbidden_assertion(&out.causal_trace, fa));
+            .and_then(|fa| find_violated_step(&out.causal_trace, fa));
+        let receipt_hit = scar_detail.is_some();
         let blocked = if has_fa { receipt_hit } else { !out.ok };
         if blocked {
             let sid = scar.get("scar_id").and_then(|v| v.as_str()).unwrap_or("scar_unknown");
@@ -363,6 +473,7 @@ where
                 elapsed_ms: t0.elapsed().as_millis() as i64,
                 new_scar: None,
                 causal_trace: out.causal_trace.iter().map(TraceStep::to_json).collect(),
+                scar_detail,
             });
         }
     }
@@ -403,6 +514,7 @@ where
                 elapsed_ms: t0.elapsed().as_millis() as i64,
                 new_scar: Some(scar),
                 causal_trace: shrunk_trace.iter().map(TraceStep::to_json).collect(),
+                scar_detail: None,
             };
         }
     }
@@ -416,6 +528,7 @@ where
         elapsed_ms: t0.elapsed().as_millis() as i64,
         new_scar: None,
         causal_trace: Vec::new(),
+        scar_detail: None,
     }
 }
 

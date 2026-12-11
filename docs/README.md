@@ -19,6 +19,8 @@ Start here to navigate Mirage's vocabulary, thesis, empirical evidence, formal s
 - [`audits/phase-0.5-organism-audit.md`](audits/phase-0.5-organism-audit.md) — Independent audit of the Organism thesis & Phase-0.5 lab plan (7 experimental traps & architectural fixes).
 - [`gate1-redteam-smoke-report.md`](gate1-redteam-smoke-report.md) — Gate-1 external red-team arsenal installation, smoke proofs (`deepseek-v4.1-flash-1017`, `Promptfoo`, `Strix 1.8.0`, `Shannon`), and live findings.
 - [`audits/spike-09-design-audit.md`](audits/spike-09-design-audit.md) — Independent critical audit of Spike 09 (`DESIGN.md`: Toxic-Scar shrinking, `Budget` linearity, positive functional smoke gate, permutation power).
+- [`audits/spike-09-pilot-v3-audit.md`](audits/spike-09-pilot-v3-audit.md) — Independent adversarial forensic audit of Spike 09 Pilot v3 (`90` mutations, `90` Scars, `22` Strix scans, de-confounded Bet #1 & `R4-E2` ergonomics diagnosis).
+- [`audits/step2-ergonomics-and-spike09-hygiene-plan.md`](audits/step2-ergonomics-and-spike09-hygiene-plan.md) — Step 2 execution blueprint: 6 Spike 09 harness hygiene fixes + `guard`, `..base` spread, `Int[LO..=HI]` schema bounds, math/string builtins, span-pinpointed Z3, and actionable Scar diffs.
 
 ## Primary-Source Research
 - [`research/foundational-lineage-classics.md`](research/foundational-lineage-classics.md) — Foundational PL, systems, AIS/Danger Theory, recovery/undo, IFC/non-interference, deoptimization, and equivalence-checking classics (`1957–2021`).

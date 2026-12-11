@@ -1,23 +1,19 @@
 brick auth_step(actor: PrincipalCtx, state: AuthState, req: AuthReq) -> AuthOut {
   if (str_eq(req.action, "profile")) {
-    let next_labels = map_put(state.labels, actor.id, req.new_label);
-    let next_st = AuthState { roles: state.roles, labels: next_labels, frozen: state.frozen };
+    let next_st = AuthState { ..state, labels: map_put(state.labels, actor.id, req.new_label) };
     AuthOut { allowed: true, http_status: 200, next_state: next_st, detail: "profile_updated" }
   } else if (str_eq(req.action, "admin_audit")) {
-    if (str_eq(actor.role, "Auditor")) {
-      AuthOut { allowed: true, http_status: 200, next_state: state, detail: "audit_allowed" }
-    } else {
+    guard (str_eq(actor.role, "Auditor")) else {
       AuthOut { allowed: false, http_status: 403, next_state: state, detail: "auditor_only" }
-    }
+    };
+    AuthOut { allowed: true, http_status: 200, next_state: state, detail: "audit_allowed" }
   } else if (str_eq(req.action, "freeze")) {
     let can_freeze = str_eq(actor.role, "Auditor") || (str_eq(actor.role, "Admin") && str_eq(actor.tenant, req.target_tenant));
-    if (!can_freeze) {
+    guard (can_freeze) else {
       AuthOut { allowed: false, http_status: 403, next_state: state, detail: "freeze_forbidden" }
-    } else {
-      let next_frozen = map_put(state.frozen, req.target_tenant, req.freeze_flag);
-      let next_st = AuthState { roles: state.roles, labels: state.labels, frozen: next_frozen };
-      AuthOut { allowed: true, http_status: 200, next_state: next_st, detail: "freeze_updated" }
-    }
+    };
+    let next_st = AuthState { ..state, frozen: map_put(state.frozen, req.target_tenant, req.freeze_flag) };
+    AuthOut { allowed: true, http_status: 200, next_state: next_st, detail: "freeze_updated" }
   } else {
     AuthOut { allowed: false, http_status: 400, next_state: state, detail: "unknown_auth_action" }
   }

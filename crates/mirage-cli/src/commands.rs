@@ -227,11 +227,17 @@ pub fn cmd_world_swap(dir: &Path, box_id: &str, new_src: &str, run_z3: bool) -> 
         let zrep = verify_brick_z3(brick, &checked.schema, &checked.bricks, None)?;
         z3_json = zrep.to_json();
         if !zrep.ok {
-            return Err(MirageError::new(
+            let mut err = MirageError::new(
                 zrep.failed_code.unwrap_or_else(|| "Z020_POSTCONDITION".to_string()),
                 zrep.failed_desc.unwrap_or_else(|| "Z3 verification failed".to_string()),
             )
-            .with_details(z3_json));
+            .with_details(z3_json);
+            if let Some(sp) = zrep.failed_span {
+                if sp.is_known() {
+                    err = err.with_span(sp.line, sp.col);
+                }
+            }
+            return Err(err);
         }
     }
     store.put_cas_blob(

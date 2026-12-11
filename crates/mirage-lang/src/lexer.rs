@@ -12,6 +12,7 @@ pub enum TokKind {
     KwEnum,
     KwBrick,
     KwLet,
+    KwGuard,
     KwIf,
     KwElse,
     KwMatch,
@@ -30,12 +31,15 @@ pub enum TokKind {
     RBrace,
     LParen,
     RParen,
+    LBracket,
+    RBracket,
     Comma,
     Colon,
     ColonColon,
     Semi,
     Dot,
     DotDot,
+    DotDotEq,
     Arrow,
     FatArrow,
     Eq,
@@ -177,7 +181,15 @@ impl<'a> Lexer<'a> {
         let two = (b, self.peek());
         let kind = match two {
             (b':', Some(b':')) => { self.bump(); TokKind::ColonColon }
-            (b'.', Some(b'.')) => { self.bump(); TokKind::DotDot }
+            (b'.', Some(b'.')) => {
+                self.bump();
+                if self.peek() == Some(b'=') {
+                    self.bump();
+                    TokKind::DotDotEq
+                } else {
+                    TokKind::DotDot
+                }
+            }
             (b'-', Some(b'>')) => { self.bump(); TokKind::Arrow }
             (b'=', Some(b'>')) => { self.bump(); TokKind::FatArrow }
             (b'=', Some(b'=')) => { self.bump(); TokKind::EqEq }
@@ -190,6 +202,8 @@ impl<'a> Lexer<'a> {
             (b'}', _) => TokKind::RBrace,
             (b'(', _) => TokKind::LParen,
             (b')', _) => TokKind::RParen,
+            (b'[', _) => TokKind::LBracket,
+            (b']', _) => TokKind::RBracket,
             (b',', _) => TokKind::Comma,
             (b':', _) => TokKind::Colon,
             (b';', _) => TokKind::Semi,
@@ -249,6 +263,7 @@ fn keyword_or_ident(w: String) -> TokKind {
         "enum" => TokKind::KwEnum,
         "brick" => TokKind::KwBrick,
         "let" => TokKind::KwLet,
+        "guard" => TokKind::KwGuard,
         "if" => TokKind::KwIf,
         "else" => TokKind::KwElse,
         "match" => TokKind::KwMatch,

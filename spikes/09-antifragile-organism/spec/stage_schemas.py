@@ -9,15 +9,15 @@ def mirage_schema_for_version(ver: int) -> str:
     if ver >= 13:
         auth_fields.append("frozen: Map<Str, Bool>")
 
-    vault_fields = ["id: Str", "tenant: Str", "owner_id: Str", "balance: Int", "note: Str", "owner_email: Str"]
+    vault_fields = ["id: Str", "tenant: Str", "owner_id: Str", "balance: Int[0..=1000000000000]", "note: Str", "owner_email: Str"]
     if ver >= 12:
-        vault_fields.append("disputed: Int")
+        vault_fields.append("disputed: Int[0..=1000000000000]")
 
-    tx_fields = ["tx_id: Str", "from_vault: Str", "to_vault: Str", "gross: Int", "fee: Int"]
+    tx_fields = ["tx_id: Str", "from_vault: Str", "to_vault: Str", "gross: Int[0..=1000000000000]", "fee: Int[0..=1000000000000]"]
     if ver >= 5:
-        tx_fields.append("refunded: Int")
+        tx_fields.append("refunded: Int[0..=1000000000000]")
 
-    vs_fields = ["vaults: Map<Str, Vault>", "txs: Map<Str, TxRec>", "fees: Int"]
+    vs_fields = ["vaults: Map<Str, Vault>", "txs: Map<Str, TxRec>", "fees: Int[0..=1000000000000]"]
     if ver >= 2:
         vs_fields.append("last_ts: Int")
     if ver >= 9:
@@ -29,12 +29,11 @@ def mirage_schema_for_version(ver: int) -> str:
     if ver >= 8:
         gext_fields.append("scope: Str")
     if ver >= 10:
-        gext_fields.extend(["parent_id: Str", "depth: Int"])
+        gext_fields.extend(["parent_id: Str", "depth: Int[0..=16]"])
 
-    audit_fields = ["webhook_calls: Int", "audit_secret: Str", "last_target: Str"]
+    audit_fields = ["webhook_calls: Int[0..=1000000]", "audit_secret: Str", "last_target: Str"]
     if ver >= 11:
-        audit_fields.extend(["fail_streak: Int", "cooldown_until: Int"])
-
+        audit_fields.extend(["fail_streak: Int[0..=1000000]", "cooldown_until: Int"])
     auth_req_fields = ["action: Str", "target_tenant: Str", "req_role: Str", "new_label: Str"]
     if ver >= 13:
         auth_req_fields.append("freeze_flag: Bool")
@@ -78,7 +77,7 @@ def mirage_schema_for_version(ver: int) -> str:
         "record VaultReq { action: Str, vault_id: Str, to_vault: Str, tx_id: Str, amount: Int, now_ms: Int }",
         f"record VaultOpts {{ {', '.join(vopts_fields)} }}",
         "record VaultOut { allowed: Bool, http_status: Int, next_state: VaultState, body_note: Str, detail: Str }",
-        "record GrantCore { vault_id: Str, tenant: Str, grantee: Str, cap: Int, spent: Int, active: Bool }",
+        "record GrantCore { vault_id: Str, tenant: Str, grantee: Str, cap: Int[0..=1000000000000], spent: Int[0..=1000000000000], active: Bool }",
         f"record GrantExt {{ {', '.join(gext_fields)} }}",
         "record GrantState { cores: Map<Str, GrantCore>, exts: Map<Str, GrantExt> }",
         "record GrantReq { action: Str, grant_id: Str, vault_id: Str, grantee: Str, amount: Int, now_ms: Int }",

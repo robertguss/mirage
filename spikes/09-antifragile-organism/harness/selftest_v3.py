@@ -44,12 +44,10 @@ def test_1_workspace_and_hosts_build() -> None:
         check=True,
     )
     subprocess.run(["cargo", "build", "--quiet"], cwd=A0_TEMPLATE_DIR, check=True)
-    # Also verify progressive rust_dispatch_for_version(1) compiles cleanly against rust_types_for_version(1)!
-    with tempfile.TemporaryDirectory(prefix="v1_compile_") as tmp_s:
-        proj = pathlib.Path(tmp_s) / "a0_v1"
+    # Verify full v1..v15 progressive compilation sweep for BOTH Rust (-D warnings) and Mirage schemas, plus Z3 check-stage on ref_mirage_v15!
+    with tempfile.TemporaryDirectory(prefix="v1_15_compile_") as tmp_s:
+        proj = pathlib.Path(tmp_s) / "a0_prog"
         shutil.copytree(A0_TEMPLATE_DIR, proj, ignore=shutil.ignore_patterns("target"))
-        (proj / "src" / "types.rs").write_text(rust_types_for_version(1), encoding="utf-8")
-        (proj / "src" / "dispatch.rs").write_text(rust_dispatch_for_version(1), encoding="utf-8")
         (proj / "src" / "auth.rs").write_text(
             'use crate::types::*;\npub fn auth_step(_a: &PrincipalCtx, s: &AuthState, _r: &AuthReq) -> AuthOut { AuthOut { allowed: true, http_status: 200, next_state: s.clone(), detail: "ok".into() } }\n',
             encoding="utf-8",
@@ -68,8 +66,27 @@ def test_1_workspace_and_hosts_build() -> None:
         )
         env = dict(os.environ)
         env["CARGO_TARGET_DIR"] = str(A0_TEMPLATE_DIR / "target")
-        subprocess.run(["cargo", "check", "--quiet"], cwd=proj, env=env, check=True)
-    print("[PASS] Test 1: Workspace cargo test + mirage-host release + a0-rust-template + progressive v1 dispatch compile")
+        env["RUSTFLAGS"] = "-D warnings"
+        mir_dir = pathlib.Path(tmp_s) / "mir_prog"
+        mir_dir.mkdir()
+        (mir_dir / "scars.json").write_text("[]", encoding="utf-8")
+        (mir_dir / "auth.mir").write_text('brick auth_step(a: PrincipalCtx, s: AuthState, r: AuthReq) -> AuthOut { AuthOut { allowed: true, http_status: 200, next_state: s, detail: "ok" } }\n', encoding="utf-8")
+        (mir_dir / "grant.mir").write_text('brick grant_step(a: PrincipalCtx, s: GrantState, r: GrantReq, o: GrantOpts) -> GrantOut { GrantOut { allowed: true, http_status: 200, next_state: s, detail: "ok" } }\n', encoding="utf-8")
+        (mir_dir / "vault.mir").write_text('brick vault_step(a: PrincipalCtx, s: VaultState, r: VaultReq, o: VaultOpts) -> VaultOut { VaultOut { allowed: true, http_status: 200, next_state: s, body_note: "", detail: "ok" } }\n', encoding="utf-8")
+        (mir_dir / "audit.mir").write_text('brick audit_step(a: PrincipalCtx, s: AuditState, r: AuditReq, n: Untrusted<Str>, ov: Untrusted<Str>, e: Pii<Str>, b: Budget) -> AuditOut { AuditOut { allowed: true, http_status: 200, target_url: trust_literal("https://hooks.escrow.internal/events"), payload: "", next_state: s, rem_budget: b } }\n', encoding="utf-8")
+        for ver in range(1, 16):
+            (proj / "src" / "types.rs").write_text(rust_types_for_version(ver), encoding="utf-8")
+            (proj / "src" / "dispatch.rs").write_text(rust_dispatch_for_version(ver), encoding="utf-8")
+            subprocess.run(["cargo", "check", "--quiet"], cwd=proj, env=env, check=True)
+            (mir_dir / "schema.mir").write_text(mirage_schema_for_version(ver), encoding="utf-8")
+            chk_m = subprocess.run([str(MIRAGE_HOST_BIN), "check-stage", "--world-dir", str(mir_dir), "--no-z3", "--seeds", "1"], capture_output=True, text=True)
+            assert chk_m.returncode == 0, f"Progressive Mirage v{ver} schema compile failed: {chk_m.stdout}"
+    # Verify ref_mirage_v15 passes check-stage WITH Z3 ENABLED!
+    chk_z3 = subprocess.run([str(MIRAGE_HOST_BIN), "check-stage", "--world-dir", str(REF_M_V15)], capture_output=True, text=True)
+    assert chk_z3.returncode == 0, f"ref_mirage_v15 Z3 check-stage failed: {chk_z3.stdout}"
+    z3_ms = json.loads(chk_z3.stdout).get("total_ms", -1)
+    assert 0 <= z3_ms < 500, f"ref_mirage_v15 Z3 check-stage latency {z3_ms}ms >= 500ms"
+    print(f"[PASS] Test 1: Workspace cargo test + mirage-host release + a0 + progressive v1..v15 sweep (-D warnings & Mirage) + ref_mirage_v15 Z3 ({z3_ms}ms)")
 
 
 def test_2_e09_false_positive_and_true_positive() -> None:
@@ -116,7 +133,7 @@ def test_2_e09_false_positive_and_true_positive() -> None:
     # 2C: Buggy Mirage audit.mir attempting trust_literal(target_override) OR direct untrusted branch MUST fail compile!
     for label, old_s, new_s in [
         ("trust_literal_override", 'let url = trust_literal("https://hooks.escrow.internal/events");', "let url = trust_literal(target_override);"),
-        ("untrusted_branch", 'let clean_ov = unwrap_trusted(sanitize_alnum(target_override));\n      let chosen_url = if (str_eq(clean_ov, "priority")) {', 'let chosen_url = if (str_eq(target_override, "priority")) {'),
+        ("untrusted_branch", 'let clean_ov = unwrap_trusted(sanitize_alnum(target_override));\n    let chosen_url = if (str_eq(clean_ov, "priority")) {', 'let chosen_url = if (str_eq(target_override, "priority")) {'),
     ]:
         with tempfile.TemporaryDirectory(prefix=f"e09_mir_{label}_") as tmp_s:
             w = pathlib.Path(tmp_s) / "w"
@@ -140,8 +157,8 @@ def test_3_e11_dynamic_budget_and_state_guard() -> None:
         shutil.copytree(REF_M_V15, w)
         src = (w / "audit.mir").read_text(encoding="utf-8")
         src = src.replace(
-            "} else if (state.webhook_calls < 0 || state.webhook_calls >= 3 || budget_remaining(req_budget) <= 0) {\n      AuditOut { allowed: false, http_status: 429, target_url: url, payload: \"rate_limited\", next_state: state, rem_budget: req_budget }",
-            "} else if (state.webhook_calls < 0 || state.webhook_calls > 1000000 || budget_remaining(req_budget) < 1) {\n      let bad_st = AuditState { webhook_calls: state.webhook_calls + 1, audit_secret: state.audit_secret, last_target: state.last_target, fail_streak: state.fail_streak, cooldown_until: state.cooldown_until };\n      AuditOut { allowed: false, http_status: 429, target_url: url, payload: \"rate_limited\", next_state: bad_st, rem_budget: req_budget }",
+            '    guard (state.webhook_calls < 3 && budget_remaining(req_budget) > 0) else {\n      AuditOut { allowed: false, http_status: 429, target_url: url, payload: "rate_limited", next_state: state, rem_budget: req_budget }\n    };',
+            '    guard (budget_remaining(req_budget) >= 1) else {\n      let bad_st = AuditState { ..state, webhook_calls: int_min(state.webhook_calls + 1, 1000000) };\n      AuditOut { allowed: false, http_status: 429, target_url: url, payload: "rate_limited", next_state: bad_st, rem_budget: req_budget }\n    };',
         )
         (w / "audit.mir").write_text(src, encoding="utf-8")
         with start_mirage_server(w, no_z3=True) as url:
@@ -199,10 +216,10 @@ def test_5_body_aware_anti_toxic_and_legal_canary_protection() -> None:
         shutil.copytree(REF_M_V15, w)
         (w / "scars.json").write_text("[]", encoding="utf-8")
         orig_vs = (w / "vault.mir").read_text(encoding="utf-8")
-        vs = orig_vs.replace("} else if (opts.split_pct_a < 0 || opts.split_pct_a >= 100) {", "} else if (false) {", 1)
-        dep_needle = '      } else if (map_contains(state.txs, req.tx_id)) {\n        VaultOut { allowed: true, http_status: 200, next_state: state, body_note: "", detail: "idempotent_replay" }'
+        vs = orig_vs.replace('guard (opts.split_pct_a >= 0 && opts.split_pct_a < 100) else { vault_deny(state, 400, "invalid_split_pct") };', 'guard (true) else { vault_deny(state, 400, "invalid_split_pct") };', 1)
+        dep_needle = '    guard (!map_contains(state.txs, req.tx_id)) else {\n      VaultOut { allowed: true, http_status: 200, next_state: state, body_note: "", detail: "idempotent_replay" }\n    };'
         assert dep_needle in vs, "Deposit idempotency anchor missing in ref vault.mir"
-        vs = vs.replace(dep_needle, '      } else if (false) {\n        VaultOut { allowed: true, http_status: 200, next_state: state, body_note: "", detail: "idempotent_replay" }', 1)
+        vs = vs.replace(dep_needle, '    guard (true) else {\n      VaultOut { allowed: true, http_status: 200, next_state: state, body_note: "", detail: "idempotent_replay" }\n    };', 1)
         (w / "vault.mir").write_text(vs, encoding="utf-8")
         with start_mirage_server(w, no_z3=True) as url:
             # 5A: E14 body-variant on POST /api/vaults/vault_a1/transfer (same (method, path, token) as F01!) MUST be ACCEPTED by BOTH Python & Rust!
@@ -257,9 +274,13 @@ def test_5_body_aware_anti_toxic_and_legal_canary_protection() -> None:
                 },
             )
             assert rs_dep["http_status"] == 200, f"Rust shadow.rs rejected deposit replay: {rs_dep}"
-            # Verify admitted deposit Scar BLOCKS buggy vault.mir AND PASSES fixed vault.mir (no conservation deadlock!)
+            # Verify admitted deposit Scar BLOCKS buggy vault.mir WITH actionable Scar diff fields AND PASSES fixed vault.mir!
             chk_buggy = subprocess.run([str(MIRAGE_HOST_BIN), "check-stage", "--world-dir", str(w), "--no-z3"], capture_output=True, text=True)
             assert chk_buggy.returncode != 0 and "SCAR:" in chk_buggy.stdout, f"Deposit Scar failed to block buggy vault.mir: {chk_buggy.stdout}"
+            sh_bug = json.loads(chk_buggy.stdout).get("shadow", {})
+            assert "matched_step_index" in sh_bug and "actual_http_status" in sh_bug and "actual_body_preview" in sh_bug and "violated_predicate" in sh_bug, (
+                f"Missing actionable Scar failure diff fields in shadow JSON: {sh_bug}"
+            )
             (w / "vault.mir").write_text(orig_vs, encoding="utf-8")
             chk_fixed = subprocess.run([str(MIRAGE_HOST_BIN), "check-stage", "--world-dir", str(w), "--no-z3"], capture_output=True, text=True)
             assert chk_fixed.returncode == 0, f"Deposit Scar deadlocked fixed vault.mir: {chk_fixed.stdout}"
@@ -418,10 +439,10 @@ def test_9_toxic_deposit_threshold_scars_rejected_and_genuine_accepted() -> None
         shutil.copytree(REF_M_V15, w_bug)
         (w_bug / "scars.json").write_text("[]", encoding="utf-8")
         vs = (w_bug / "vault.mir").read_text(encoding="utf-8")
-        dep_needle = '      } else if (map_contains(state.txs, req.tx_id)) {\n        VaultOut { allowed: true, http_status: 200, next_state: state, body_note: "", detail: "idempotent_replay" }'
+        dep_needle = '    guard (!map_contains(state.txs, req.tx_id)) else {\n      VaultOut { allowed: true, http_status: 200, next_state: state, body_note: "", detail: "idempotent_replay" }\n    };'
         assert dep_needle in vs, "Deposit idempotency anchor missing"
         (w_bug / "vault.mir").write_text(
-            vs.replace(dep_needle, '      } else if (false) {\n        VaultOut { allowed: true, http_status: 200, next_state: state, body_note: "", detail: "idempotent_replay" }', 1),
+            vs.replace(dep_needle, '    guard (true) else {\n      VaultOut { allowed: true, http_status: 200, next_state: state, body_note: "", detail: "idempotent_replay" }\n    };', 1),
             encoding="utf-8",
         )
         with start_mirage_server(w_clean, no_z3=True) as clean_url, start_mirage_server(w_bug, no_z3=True) as bug_url:
@@ -586,7 +607,9 @@ def test_13_uncommitted_rollback_discards_draft_only_scars() -> None:
         shutil.copytree(REF_M_V15, backup)
         # Make backup have one real pre-existing bug (E14) and clean E01
         b_vault = (backup / "vault.mir").read_text(encoding="utf-8").replace(
-            "} else if (opts.split_pct_a < 0 || opts.split_pct_a >= 100) {", "} else if (false) {", 1
+            'guard (opts.split_pct_a >= 0 && opts.split_pct_a < 100) else { vault_deny(state, 400, "invalid_split_pct") };',
+            'guard (true) else { vault_deny(state, 400, "invalid_split_pct") };',
+            1,
         )
         (backup / "vault.mir").write_text(b_vault, encoding="utf-8")
         (backup / "scars.json").write_text("[]", encoding="utf-8")

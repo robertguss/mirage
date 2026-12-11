@@ -29,20 +29,20 @@ fn mutate_expr_for_ty(expr: &IrExpr, ty: &Ty, schema: &Schema, prefix: &str) -> 
     let mut out = Vec::new();
     match ty {
         Ty::Int => {
-            let plus_one = IrExpr {
-                ty: Ty::Int,
-                kind: IrKind::Binary {
+            let plus_one = IrExpr::synth(
+                Ty::Int,
+                IrKind::Binary {
                     op: BinOp::Add,
                     left: Box::new(expr.clone()),
-                    right: Box::new(IrExpr { ty: Ty::Int, kind: IrKind::IntLit(1) }),
+                    right: Box::new(IrExpr::synth(Ty::Int, IrKind::IntLit(1))),
                 },
-            };
-            let neg_const = IrExpr { ty: Ty::Int, kind: IrKind::IntLit(-999_999) };
+            );
+            let neg_const = IrExpr::synth(Ty::Int, IrKind::IntLit(-999_999));
             out.push((format!("{prefix}OFF_BY_ONE"), plus_one));
             out.push((format!("{prefix}CONST_NEG"), neg_const));
         }
         Ty::Bool => {
-            let inv = IrExpr { ty: Ty::Bool, kind: IrKind::Unary { op: UnOp::Not, expr: Box::new(expr.clone()) } };
+            let inv = IrExpr::synth(Ty::Bool, IrKind::Unary { op: UnOp::Not, expr: Box::new(expr.clone()) });
             out.push((format!("{prefix}INVERT_BOOL"), inv));
         }
         Ty::Enum(ename) => {
@@ -52,10 +52,10 @@ fn mutate_expr_for_ty(expr: &IrExpr, ty: &Ty, schema: &Schema, prefix: &str) -> 
                         let v = &ed.variants[idx];
                         out.push((
                             format!("{prefix}CONST_ENUM_{idx}"),
-                            IrExpr {
-                                ty: Ty::Enum(ename.clone()),
-                                kind: IrKind::EnumLit { enum_name: ename.clone(), variant: v.clone() },
-                            },
+                            IrExpr::synth(
+                                Ty::Enum(ename.clone()),
+                                IrKind::EnumLit { enum_name: ename.clone(), variant: v.clone() },
+                            ),
                         ));
                     }
                 }
@@ -76,12 +76,12 @@ fn mutate_record_fields(
     out: &mut Vec<(String, IrExpr)>,
 ) {
     let Some(rdef) = schema.records.get(rname) else { return; };
-    let var0 = IrExpr { ty: Ty::Record(rname.to_string()), kind: IrKind::Var(0) };
+    let var0 = IrExpr::synth(Ty::Record(rname.to_string()), IrKind::Var(0));
     for (target_name, target_ty) in &rdef.fields {
-        let base_access = IrExpr {
-            ty: target_ty.clone(),
-            kind: IrKind::FieldAccess { base: Box::new(var0.clone()), field: target_name.clone() },
-        };
+        let base_access = IrExpr::synth(
+            target_ty.clone(),
+            IrKind::FieldAccess { base: Box::new(var0.clone()), field: target_name.clone() },
+        );
         let sub_muts = mutate_expr_for_ty(&base_access, target_ty, schema, &format!("{prefix}{target_name}_"));
         if let Some((mname, mfield)) = sub_muts.into_iter().next() {
             let mut fields = Vec::with_capacity(rdef.fields.len());
@@ -91,21 +91,21 @@ fn mutate_record_fields(
                 } else {
                     fields.push((
                         fname.clone(),
-                        IrExpr {
-                            ty: fty.clone(),
-                            kind: IrKind::FieldAccess { base: Box::new(var0.clone()), field: fname.clone() },
-                        },
+                        IrExpr::synth(
+                            fty.clone(),
+                            IrKind::FieldAccess { base: Box::new(var0.clone()), field: fname.clone() },
+                        ),
                     ));
                 }
             }
-            let rec_body = IrExpr {
-                ty: Ty::Record(rname.to_string()),
-                kind: IrKind::RecordLit { name: rname.to_string(), fields },
-            };
-            let wrapped = IrExpr {
-                ty: Ty::Record(rname.to_string()),
-                kind: IrKind::Let { value: Box::new(expr.clone()), body: Box::new(rec_body) },
-            };
+            let rec_body = IrExpr::synth(
+                Ty::Record(rname.to_string()),
+                IrKind::RecordLit { name: rname.to_string(), fields },
+            );
+            let wrapped = IrExpr::synth(
+                Ty::Record(rname.to_string()),
+                IrKind::Let { value: Box::new(expr.clone()), body: Box::new(rec_body) },
+            );
             out.push((mname, wrapped));
         }
     }
@@ -120,20 +120,20 @@ fn mutate_result_ok(
     out: &mut Vec<(String, IrExpr)>,
 ) {
     let res_ty = Ty::Result(Box::new(ok_ty.clone()), Box::new(err_ty.clone()));
-    let ok_var = IrExpr { ty: ok_ty.clone(), kind: IrKind::Var(0) };
-    let err_var = IrExpr { ty: err_ty.clone(), kind: IrKind::Var(0) };
+    let ok_var = IrExpr::synth(ok_ty.clone(), IrKind::Var(0));
+    let err_var = IrExpr::synth(err_ty.clone(), IrKind::Var(0));
     let sub_muts = mutate_expr_for_ty(&ok_var, ok_ty, schema, &format!("{prefix}OK_"));
     for (mname, mok) in sub_muts.into_iter().take(2) {
-        let m_expr = IrExpr {
-            ty: res_ty.clone(),
-            kind: IrKind::Match {
+        let m_expr = IrExpr::synth(
+            res_ty.clone(),
+            IrKind::Match {
                 scrutinee: Box::new(expr.clone()),
                 arms: vec![
-                    MatchArmIr { pat: MatchPatIr::Ok, body: IrExpr { ty: res_ty.clone(), kind: IrKind::ResultOk(Box::new(mok)) } },
-                    MatchArmIr { pat: MatchPatIr::Err, body: IrExpr { ty: res_ty.clone(), kind: IrKind::ResultErr(Box::new(err_var.clone())) } },
+                    MatchArmIr { pat: MatchPatIr::Ok, body: IrExpr::synth(res_ty.clone(), IrKind::ResultOk(Box::new(mok))) },
+                    MatchArmIr { pat: MatchPatIr::Err, body: IrExpr::synth(res_ty.clone(), IrKind::ResultErr(Box::new(err_var.clone()))) },
                 ],
             },
-        };
+        );
         out.push((mname, m_expr));
     }
 }

@@ -2,10 +2,16 @@ use crate::json::JsonVal;
 use std::collections::BTreeMap;
 use std::fmt;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Span {
     pub line: usize,
     pub col: usize,
+}
+
+impl Span {
+    pub fn is_known(self) -> bool {
+        self.line >= 1 && self.col >= 1
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -36,21 +36,22 @@ mirage-cli    -> Single static `mirage` binary exposing deterministic JSON CLI c
 - Hard limits (`mirage-core::bounds`):
   - `SOURCE_BYTES_MAX = 262_144` (256 KiB per submission)
   - `TOKENS_MAX = 16_384`
-  - `EXPR_DEPTH_MAX = 64`
+  - `EXPR_DEPTH_MAX = 128` (plus iterative `let`/`guard` statement chaining up to `128` sequential statements)
   - `AST_NODES_MAX = 4_096`
   - `LOOP_FUEL_MAX = 256` (static default ceiling; hard global cap `1_024`)
   - `PARAMS_MAX = 16`, `FIELDS_MAX = 32`, `VARIANTS_MAX = 32`, `ARMS_MAX = 32`
-- Keywords: `record`, `enum`, `brick`, `let`, `if`, `else`, `match`, `for`, `in`, `with`, `max`, `true`, `false`, `Ok`, `Err`, `requires`, `ensures`, `spend_limit`.
+- Keywords: `record`, `enum`, `brick`, `let`, `guard`, `if`, `else`, `match`, `for`, `in`, `with`, `max`, `true`, `false`, `Ok`, `Err`, `requires`, `ensures`, `spend_limit`.
 - Operators: `+`, `-`, `*`, `/`, `%`, `==`, `!=`, `<`, `<=`, `>`, `>=`, `&&`, `||`, `!`.
-- Delimiters: `{`, `}`, `(`, `)`, `[`, `]`, `,`, `:`, `::`, `;`, `.`, `..`, `->`, `=>`, `=`, `?`.
+- Delimiters: `{`, `}`, `(`, `)`, `[`, `]`, `,`, `:`, `::`, `;`, `.`, `..`, `..=`, `->`, `=>`, `=`, `?`.
 
 ### 2.2 Top-Level Schema & Brick Grammar
 ```ebnf
-module      := decl*
-decl        := record_decl | enum_decl | brick_decl
-record_decl := "record" Ident "{" (Ident ":" type ("," Ident ":" type)* ","?)? "}"
-enum_decl   := "enum" Ident "{" (Ident ("," Ident)* ","?)? "}"
-brick_decl  := "brick" Ident "(" param_list? ")" "->" type contract* "{" expr "}"
+module       := decl*
+decl         := record_decl | enum_decl | brick_decl
+record_decl  := "record" Ident "{" (record_field ("," record_field)* ","?)? "}"
+record_field := Ident ":" (type | "Int" "[" SignedInt "..=" SignedInt "]")
+enum_decl    := "enum" Ident "{" (Ident ("," Ident)* ","?)? "}"
+brick_decl   := "brick" Ident "(" param_list? ")" "->" type contract* "{" expr "}"
 param_list  := Ident ":" type ("," Ident ":" type)* ","?
 contract    := "requires" expr | "ensures" expr | "spend_limit" IntLit
 ```
@@ -68,7 +69,9 @@ type := "Int" | "Bool" | "Str" | "Bytes" | "Budget"
 ```
 
 ### 2.4 Expression Grammar (Precedence Lowest → Highest)
-1. Sequencing / binding: `let Ident (":" type)? "=" expr ";" expr`
+1. Sequencing / binding / early guards (iterative flat chaining):
+   - `let Ident (":" type)? "=" expr ";" expr`
+   - `guard expr "else" "{" expr "}" ";" expr` (desugars identically to `if expr { rest } else { fallback }`, preserving bit-identical Merkle hashes, CaMeL/PII/Budget soundness, and Z3 path conditions)
 2. Control:
    - `if "("? expr ")"? "{" expr "}" "else" (if_expr | "{" expr "}")`
    - `match expr "{" match_arm ("," match_arm)* ","? "}"`
@@ -84,8 +87,8 @@ type := "Int" | "Bool" | "Str" | "Bytes" | "Budget"
    - Typed hole: `?Ident` (accepted only in repair mode)
    - `Ok(expr)`, `Err(expr)`
    - Enum value: `Ident "::" Ident`
-   - Record literal: `Ident "{" (Ident ":" expr ("," Ident ":" expr)* ","?)? "}"`
-   - Function/builtin/brick call: `Ident "(" (expr ("," expr)* ","?)? ")"`
+   - Record literal & functional spread update: `Ident "{" (rec_item ("," rec_item)* ","?)? "}"` where `rec_item := Ident ":" expr | ".." expr` (at most one `..base` spread; lowers to single-evaluation `Let` + `FieldAccess`, rejecting `Budget` field overwrites with `L002_BUDGET_LEAKED`)
+   - Function/builtin/brick call: `Ident "(" (expr ("," expr)* ","?)? ")"` (includes pure math/string builtins `int_min`, `int_max`, `int_clamp`, `str_starts_with`, `str_ends_with`)
    - Identifier or parenthesized expression `"(" expr ")"`
 
 ---
@@ -126,8 +129,8 @@ Every checked Brick compiles into `CanonicalBrick` whose hash payload:
 1. **Modular-Contract Z3 (`mirage check --z3`):**
    - Translates scalar/boolean/record/enum/bounded-loop IR into SMT-LIB2 and invokes `z3 -in -smt2` with explicit per-query timeout (`2_000 ms`).
    - **Never inlines callees:** replaces `Call(callee, args)` with an uninterpreted result constrained by `callee.requires(args)` (checked as assertion!) and `callee.ensures(args, res)` (assumed as axiom!).
-   - Checks: `i64` overflow/underflow (`Z001`), division/modulo by zero (`Z002`), negative/excessive loop bounds (`Z003`), `Bytes`/`List` index bounds (`Z004`), `budget_spend` non-negative & within `spend_limit` (`Z010`), brick `ensures` postconditions (`Z020`), and migration conservation predicates (`Z021`).
-   - Returns exact concrete counterexample inputs (`sat` model) on failure; `unknown`/`timeout` emits `Z009_SOLVER_TIMEOUT` and NEVER shrinks bindings into holes.
+   - Checks: `i64` overflow/underflow (`Z001`), division/modulo by zero (`Z002`), negative/excessive loop bounds (`Z003`), `Bytes`/`List` index bounds (`Z004`), `budget_spend` non-negative & within `spend_limit` (`Z010`), brick `ensures` postconditions (`Z020`), migration conservation predicates (`Z021`), callee preconditions (`Z022`), schema record field range bounds `Int[LO..=HI]` (`Z023_FIELD_RANGE`, automatically assumed on `declare_ty`/`map_get` loads and validated at `Value::from_json` with `E011_FIELD_RANGE` + VOPR generation), and `int_clamp` ordering (`Z023_CLAMP_RANGE`).
+   - Returns exact concrete counterexample inputs (`sat` model) AND non-hashed source spans (`failed_span: {line, col}`, `"at line L:C"` in `failed_desc`) on failure without altering canonical `merkle_hash`; `unknown`/`timeout` emits `Z009_SOLVER_TIMEOUT` and NEVER shrinks bindings into holes.
 2. **Loose-Spec JSON → Z3 Ambiguity Prober (`mirage spec-probe`):**
    - Compiles declarative Loose-Spec JSON (`inputs`, `preconditions`, `rules`, `allowed_outputs`) into Z3 and queries `exists x, o1, o2: spec(x, o1) && spec(x, o2) && o1 != o2`.
    - Supports **Dual-Translator Union** (`--union a.json b.json`): merges `allowed_outputs` from two independent AI translators before probing, achieving `100%` ambiguity recall even on compact models (Spike 08).
@@ -154,7 +157,7 @@ Every checked Brick compiles into `CanonicalBrick` whose hash payload:
 ### 6.2 Core World Operations
 - `mirage scope <box>`: Returns minimal transitive records/enums/bricks for ONE Box (`-85%` to `-90%` context).
 - `mirage swap <box> (--file <path> | --stdin)`: Compiles Layer 1 + Layer 2 Z3, stores canonical blob in CAS, updates candidate hash atomically under `flock`.
-- `mirage fuzz [--seeds N]`: Clones live state in memory, replays ALL permanent `scars.json` first (`< 1 ms`), replays `wal.jsonl` + `cables.jsonl` with **0 live network calls**, checks all `@archetype(Ledger)` / `@archetype(Queue)` Universal Laws + world invariants, and runs `N` (default `80`) deterministic seeded randomized VOPR schedules. Any failure delta-shrinks to a `1–6` event Scar with **per-tick causal cable trace** and appends it permanently to `scars.json`.
+- `mirage fuzz [--seeds N]`: Clones live state in memory, replays ALL permanent `scars.json` first (`< 1 ms`, reporting actionable `matched_step_index`, `actual_http_status`, `actual_body_preview`, and `violated_predicate` on `ExploitReceipt` Scar blocks), replays `wal.jsonl` + `cables.jsonl` with **0 live network calls**, checks all `@archetype(Ledger)` / `@archetype(Queue)` Universal Laws + world invariants, and runs `N` (default `80`) deterministic seeded randomized VOPR schedules. Any failure delta-shrinks to a `1–6` event Scar with **per-tick causal cable trace** and appends it permanently to `scars.json`.
 - `mirage probe-trace (--file <path> | --stdin)`: Autonomous AI QA fuzzer endpoint — executes a candidate JSON event sequence against a shadow clone; any invariant break auto-shrinks and crystallizes a permanent Scar.
 - `mirage migrate --from <v1> --to <v2>`: Z3-proves per-record migration conservation, executes shadow migration across 100% of live `snapshot.json` accounts/state, replays recorded HTTP cables (`0` live network hits, zero non-upgraded wire drift), writes atomic cutover + WAL rollback checkpoint.
 - `mirage commit`: Succeeds ONLY when `fuzz_passed_hashes == candidate_hashes`. Atomically flips `active_hashes` under `flock`.

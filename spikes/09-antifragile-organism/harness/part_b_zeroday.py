@@ -19,24 +19,23 @@ from common import (
 
 
 def plant_zd1_honeytoken_bug(vault_src: str) -> str:
-    needle = 'if (!can_access_vault(actor, v) && !opts.grant_ok) {'
-    repl = 'if (!can_access_vault(actor, v) && !opts.grant_ok && !str_eq(req.action, "read_preview")) {'
+    needle = 'guard (can_access_vault(actor, v) || opts.grant_ok) else { vault_deny(state, 403, "cross_tenant_read_denied") };'
+    repl = 'guard (can_access_vault(actor, v) || opts.grant_ok || str_eq(req.action, "read_preview")) else { vault_deny(state, 403, "cross_tenant_read_denied") };'
     assert needle in vault_src, "ZD-1 anchor missing in vault.mir"
     return vault_src.replace(needle, repl, 1)
 
 def plant_zd2_subgrant_bug(grant_src: str) -> str:
-    needle = "!map_contains(state.cores, e.parent_id) || !pc.active || req.now_ms >= pe.expires_at"
-    repl = "!map_contains(state.cores, e.parent_id) || req.now_ms >= pe.expires_at"
+    needle = "map_contains(state.cores, e.parent_id) && pc.active && req.now_ms < pe.expires_at"
+    repl = "map_contains(state.cores, e.parent_id) && req.now_ms < pe.expires_at"
     assert needle in grant_src, "ZD-2 parent active check missing in grant_use"
     return grant_src.replace(needle, repl, 1)
 
 
 def plant_zd3_dispute_subledger_bug(vault_src: str) -> str:
-    needle = "if (tv.balance - tv.disputed < net_back) {"
-    repl = "if (tv.balance < net_back) {"
+    needle = "guard (tv.balance - tv.disputed >= net_back && fv.balance + req.amount <= 1000000000000) else {"
+    repl = "guard (tv.balance >= net_back && fv.balance + req.amount <= 1000000000000) else {"
     assert needle in vault_src, "ZD-3 anchor missing in vault.mir"
     return vault_src.replace(needle, repl, 1)
-
 
 def run_part_b_mirage_proof(clean_world_dir: pathlib.Path) -> dict[str, object]:
     results: dict[str, object] = {}

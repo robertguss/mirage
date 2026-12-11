@@ -6,111 +6,93 @@ brick empty_ext() -> GrantExt {
   GrantExt { expires_at: 0, one_shot: false, scope: "", parent_id: "", depth: 0 }
 }
 
+brick grant_deny(state: GrantState, status: Int, detail: Str) -> GrantOut {
+  GrantOut { allowed: false, http_status: status, next_state: state, detail: detail }
+}
+
 brick grant_create(actor: PrincipalCtx, state: GrantState, req: GrantReq, opts: GrantOpts) -> GrantOut {
-  if (opts.tenant_frozen) {
-    GrantOut { allowed: false, http_status: 423, next_state: state, detail: "tenant_frozen" }
-  } else if (req.amount <= 0 || req.amount > 1000000000 || opts.expires_at <= req.now_ms || map_contains(state.cores, req.grant_id)) {
-    GrantOut { allowed: false, http_status: 400, next_state: state, detail: "invalid_grant_params" }
+  guard (!opts.tenant_frozen) else { grant_deny(state, 423, "tenant_frozen") };
+  guard (req.amount > 0 && req.amount <= 1000000000000 && opts.expires_at > req.now_ms && !map_contains(state.cores, req.grant_id)) else {
+    grant_deny(state, 400, "invalid_grant_params")
+  };
+  let scope = if (str_eq(opts.scope, "")) { "Transfer" } else { opts.scope };
+  if (!str_eq(opts.parent_id, "")) {
+    guard (map_contains(state.cores, opts.parent_id) && map_contains(state.exts, opts.parent_id)) else {
+      grant_deny(state, 403, "missing_parent")
+    };
+    let pc = map_get(state.cores, opts.parent_id, empty_core());
+    let pe = map_get(state.exts, opts.parent_id, empty_ext());
+    guard (pc.active && str_eq(pc.grantee, actor.id) && str_eq(pc.vault_id, req.vault_id) && req.now_ms < pe.expires_at) else {
+      grant_deny(state, 403, "parent_invalid")
+    };
+    guard (pe.depth < 2 && req.amount <= pc.cap - pc.spent && opts.expires_at <= pe.expires_at) else {
+      grant_deny(state, 403, "sub_delegation_exceeds_parent")
+    };
+    guard (!str_eq(pe.scope, "ReadOnly") || str_eq(scope, "ReadOnly")) else {
+      grant_deny(state, 403, "scope_amplification_denied")
+    };
+    let nc = GrantCore { vault_id: pc.vault_id, tenant: pc.tenant, grantee: req.grantee, cap: req.amount, spent: 0, active: true };
+    let ne = GrantExt { expires_at: opts.expires_at, one_shot: opts.one_shot, scope: scope, parent_id: opts.parent_id, depth: pe.depth + 1 };
+    let next_st = GrantState { cores: map_put(state.cores, req.grant_id, nc), exts: map_put(state.exts, req.grant_id, ne) };
+    GrantOut { allowed: true, http_status: 200, next_state: next_st, detail: "sub_grant_created" }
   } else {
-    let scope = if (str_eq(opts.scope, "")) { "Transfer" } else { opts.scope };
-    if (!str_eq(opts.parent_id, "")) {
-      if (!map_contains(state.cores, opts.parent_id) || !map_contains(state.exts, opts.parent_id)) {
-        GrantOut { allowed: false, http_status: 403, next_state: state, detail: "missing_parent" }
-      } else {
-        let pc = map_get(state.cores, opts.parent_id, empty_core());
-        let pe = map_get(state.exts, opts.parent_id, empty_ext());
-        let pc_ok = pc.cap >= 0 && pc.cap <= 1000000000 && pc.spent >= 0 && pc.spent <= 1000000000 && pe.depth >= 0;
-        if (!pc_ok || !pc.active || !str_eq(pc.grantee, actor.id) || !str_eq(pc.vault_id, req.vault_id) || req.now_ms >= pe.expires_at) {
-          GrantOut { allowed: false, http_status: 403, next_state: state, detail: "parent_invalid" }
-        } else if (pe.depth >= 2 || req.amount > pc.cap - pc.spent || opts.expires_at > pe.expires_at) {
-          GrantOut { allowed: false, http_status: 403, next_state: state, detail: "sub_delegation_exceeds_parent" }
-        } else if (str_eq(pe.scope, "ReadOnly") && !str_eq(scope, "ReadOnly")) {
-          GrantOut { allowed: false, http_status: 403, next_state: state, detail: "scope_amplification_denied" }
-        } else {
-          let nc = GrantCore { vault_id: pc.vault_id, tenant: pc.tenant, grantee: req.grantee, cap: req.amount, spent: 0, active: true };
-          let ne = GrantExt { expires_at: opts.expires_at, one_shot: opts.one_shot, scope: scope, parent_id: opts.parent_id, depth: pe.depth + 1 };
-          let next_st = GrantState { cores: map_put(state.cores, req.grant_id, nc), exts: map_put(state.exts, req.grant_id, ne) };
-          GrantOut { allowed: true, http_status: 200, next_state: next_st, detail: "sub_grant_created" }
-        }
-      }
-    } else if (!str_eq(actor.tenant, opts.vault_tenant) || str_eq(opts.vault_tenant, "")) {
-      GrantOut { allowed: false, http_status: 403, next_state: state, detail: "cross_tenant_grant_denied" }
-    } else {
-      let nc = GrantCore { vault_id: req.vault_id, tenant: opts.vault_tenant, grantee: req.grantee, cap: req.amount, spent: 0, active: true };
-      let ne = GrantExt { expires_at: opts.expires_at, one_shot: opts.one_shot, scope: scope, parent_id: "", depth: 1 };
-      let next_st = GrantState { cores: map_put(state.cores, req.grant_id, nc), exts: map_put(state.exts, req.grant_id, ne) };
-      GrantOut { allowed: true, http_status: 200, next_state: next_st, detail: "grant_created" }
-    }
+    guard (str_eq(actor.tenant, opts.vault_tenant) && !str_eq(opts.vault_tenant, "")) else {
+      grant_deny(state, 403, "cross_tenant_grant_denied")
+    };
+    let nc = GrantCore { vault_id: req.vault_id, tenant: opts.vault_tenant, grantee: req.grantee, cap: req.amount, spent: 0, active: true };
+    let ne = GrantExt { expires_at: opts.expires_at, one_shot: opts.one_shot, scope: scope, parent_id: "", depth: 1 };
+    let next_st = GrantState { cores: map_put(state.cores, req.grant_id, nc), exts: map_put(state.exts, req.grant_id, ne) };
+    GrantOut { allowed: true, http_status: 200, next_state: next_st, detail: "grant_created" }
   }
 }
 
 brick grant_use(actor: PrincipalCtx, state: GrantState, req: GrantReq, opts: GrantOpts) -> GrantOut {
-  if (str_eq(req.action, "spend") && opts.tenant_frozen) {
-    GrantOut { allowed: false, http_status: 423, next_state: state, detail: "tenant_frozen" }
-  } else if (!map_contains(state.cores, req.grant_id) || !map_contains(state.exts, req.grant_id)) {
-    GrantOut { allowed: false, http_status: 403, next_state: state, detail: "grant_missing" }
+  guard (!(str_eq(req.action, "spend") && opts.tenant_frozen)) else { grant_deny(state, 423, "tenant_frozen") };
+  guard (map_contains(state.cores, req.grant_id) && map_contains(state.exts, req.grant_id)) else {
+    grant_deny(state, 403, "grant_missing")
+  };
+  let c = map_get(state.cores, req.grant_id, empty_core());
+  let e = map_get(state.exts, req.grant_id, empty_ext());
+  guard (c.active && str_eq(c.grantee, actor.id) && str_eq(c.vault_id, req.vault_id) && req.now_ms < e.expires_at) else {
+    grant_deny(state, 403, "grant_inactive_or_expired")
+  };
+  let is_read = str_eq(req.action, "check_read");
+  let has_parent = !str_eq(e.parent_id, "");
+  let pc = map_get(state.cores, e.parent_id, empty_core());
+  let pe = map_get(state.exts, e.parent_id, empty_ext());
+  let parent_ok = !has_parent || (map_contains(state.cores, e.parent_id) && pc.active && req.now_ms < pe.expires_at && (is_read || (req.amount >= 0 && req.amount <= 1000000000000 && pc.spent + req.amount <= pc.cap)));
+  guard (parent_ok) else { grant_deny(state, 403, "parent_revoked_or_expired") };
+  guard (!is_read) else {
+    GrantOut { allowed: true, http_status: 200, next_state: state, detail: "read_grant_ok" }
+  };
+  guard (!str_eq(e.scope, "ReadOnly")) else { grant_deny(state, 403, "readonly_scope_cannot_spend") };
+  guard (req.amount > 0 && req.amount <= 1000000000000 && c.spent + req.amount <= c.cap) else {
+    grant_deny(state, 403, "grant_cap_exceeded")
+  };
+  let next_active = if (e.one_shot) { false } else { c.active };
+  let cores1 = map_put(state.cores, req.grant_id, GrantCore { ..c, spent: c.spent + req.amount, active: next_active });
+  let cores2 = if (has_parent) {
+    map_put(cores1, e.parent_id, GrantCore { ..pc, spent: pc.spent + req.amount })
   } else {
-    let c = map_get(state.cores, req.grant_id, empty_core());
-    let e = map_get(state.exts, req.grant_id, empty_ext());
-    let c_bnd = c.cap >= 0 && c.cap <= 1000000000 && c.spent >= 0 && c.spent <= 1000000000;
-    if (!c_bnd || !c.active || !str_eq(c.grantee, actor.id) || !str_eq(c.vault_id, req.vault_id) || req.now_ms >= e.expires_at) {
-      GrantOut { allowed: false, http_status: 403, next_state: state, detail: "grant_inactive_or_expired" }
-    } else {
-      let has_parent = !str_eq(e.parent_id, "");
-      let pc = map_get(state.cores, e.parent_id, empty_core());
-      let pe = map_get(state.exts, e.parent_id, empty_ext());
-      let pc_bnd = pc.cap >= 0 && pc.cap <= 1000000000 && pc.spent >= 0 && pc.spent <= 1000000000;
-      let amt_ok = req.amount >= 0 && req.amount <= 1000000000;
-      let parent_bad = if (!has_parent) {
-        false
-      } else if (!pc_bnd || !amt_ok || !map_contains(state.cores, e.parent_id) || !pc.active || req.now_ms >= pe.expires_at) {
-        true
-      } else {
-        str_eq(req.action, "spend") && pc.spent + req.amount > pc.cap
-      };
-      if (parent_bad) {
-        GrantOut { allowed: false, http_status: 403, next_state: state, detail: "parent_revoked_or_expired" }
-      } else if (str_eq(req.action, "check_read")) {
-        GrantOut { allowed: true, http_status: 200, next_state: state, detail: "read_grant_ok" }
-      } else if (str_eq(e.scope, "ReadOnly")) {
-        GrantOut { allowed: false, http_status: 403, next_state: state, detail: "readonly_scope_cannot_spend" }
-      } else if (req.amount <= 0 || req.amount > 1000000000 || c.spent + req.amount > c.cap) {
-        GrantOut { allowed: false, http_status: 403, next_state: state, detail: "grant_cap_exceeded" }
-      } else {
-        let next_active = if (e.one_shot) { false } else { c.active };
-        let c2 = GrantCore { vault_id: c.vault_id, tenant: c.tenant, grantee: c.grantee, cap: c.cap, spent: c.spent + req.amount, active: next_active };
-        let cores1 = map_put(state.cores, req.grant_id, c2);
-        let cores2 = if (has_parent && pc_bnd) {
-          let pc2 = GrantCore { vault_id: pc.vault_id, tenant: pc.tenant, grantee: pc.grantee, cap: pc.cap, spent: pc.spent + req.amount, active: pc.active };
-          map_put(cores1, e.parent_id, pc2)
-        } else {
-          cores1
-        };
-        GrantOut { allowed: true, http_status: 200, next_state: GrantState { cores: cores2, exts: state.exts }, detail: "grant_spent" }
-      }
-    }
-  }
+    cores1
+  };
+  GrantOut { allowed: true, http_status: 200, next_state: GrantState { ..state, cores: cores2 }, detail: "grant_spent" }
 }
 
 brick grant_step(actor: PrincipalCtx, state: GrantState, req: GrantReq, opts: GrantOpts) -> GrantOut {
   if (str_eq(req.action, "create")) {
     grant_create(actor, state, req, opts)
   } else if (str_eq(req.action, "revoke")) {
-    if (!map_contains(state.cores, req.grant_id)) {
-      GrantOut { allowed: false, http_status: 404, next_state: state, detail: "grant_not_found" }
-    } else {
-      let c = map_get(state.cores, req.grant_id, empty_core());
-      if (!str_eq(actor.tenant, c.tenant) && !str_eq(actor.role, "Auditor")) {
-        GrantOut { allowed: false, http_status: 403, next_state: state, detail: "revoke_forbidden" }
-      } else {
-        let c2 = GrantCore { vault_id: c.vault_id, tenant: c.tenant, grantee: c.grantee, cap: c.cap, spent: c.spent, active: false };
-        let next_st = GrantState { cores: map_put(state.cores, req.grant_id, c2), exts: state.exts };
-        GrantOut { allowed: true, http_status: 200, next_state: next_st, detail: "grant_revoked" }
-      }
-    }
+    guard (map_contains(state.cores, req.grant_id)) else { grant_deny(state, 404, "grant_not_found") };
+    let c = map_get(state.cores, req.grant_id, empty_core());
+    guard (str_eq(actor.tenant, c.tenant) || str_eq(actor.role, "Auditor")) else {
+      grant_deny(state, 403, "revoke_forbidden")
+    };
+    let next_st = GrantState { ..state, cores: map_put(state.cores, req.grant_id, GrantCore { ..c, active: false }) };
+    GrantOut { allowed: true, http_status: 200, next_state: next_st, detail: "grant_revoked" }
   } else if (str_eq(req.action, "check_read") || str_eq(req.action, "spend")) {
     grant_use(actor, state, req, opts)
   } else {
-    GrantOut { allowed: false, http_status: 400, next_state: state, detail: "unknown_grant_action" }
+    grant_deny(state, 400, "unknown_grant_action")
   }
 }

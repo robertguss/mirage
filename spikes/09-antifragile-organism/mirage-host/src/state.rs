@@ -239,8 +239,15 @@ pub fn compile_world_dir(dir: &Path, run_z3: bool) -> Result<CompiledCells, Mira
             if run_z3 {
                 let z3 = verify_brick_z3(b, &schema, &checked.bricks, None)?;
                 if !z3.ok {
+                    let code = z3.failed_code.unwrap_or_else(|| "Z020_CONTRACT".into());
                     let msg = z3.failed_desc.unwrap_or_else(|| "Z3 obligation failed".into());
-                    return Err(MirageError::new("Z020_CONTRACT", format!("{cell}.{bname}: {msg}")));
+                    let mut err = MirageError::new(code, format!("{cell}.{bname}: {msg}"));
+                    if let Some(sp) = z3.failed_span {
+                        if sp.is_known() {
+                            err = err.with_span(sp.line, sp.col);
+                        }
+                    }
+                    return Err(err);
                 }
             }
             bricks.insert(bname.clone(), b.clone());

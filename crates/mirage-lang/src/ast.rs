@@ -1,6 +1,6 @@
 use mirage_core::error::Span;
 use mirage_ir::ir::{BinOp, UnOp};
-
+use std::collections::BTreeMap;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TyAst {
     Named(String),
@@ -11,6 +11,7 @@ pub enum TyAst {
 pub struct RecordAst {
     pub name: String,
     pub fields: Vec<(String, TyAst)>,
+    pub field_bounds: BTreeMap<String, (i64, i64)>,
     pub span: Span,
 }
 
@@ -104,6 +105,7 @@ pub enum ExprKind {
     RecordLit {
         name: String,
         fields: Vec<(String, ExprAst)>,
+        spread: Option<Box<ExprAst>>,
     },
     FieldAccess {
         base: Box<ExprAst>,

@@ -103,7 +103,17 @@ impl Value {
                 let mut fields = BTreeMap::new();
                 for (fname, fty) in &rdef.fields {
                     let fval = obj.get(fname).ok_or_else(|| MirageError::new("E002_JSON_DECODE", format!("Missing field {rname}.{fname}")))?;
-                    fields.insert(fname.clone(), Self::from_json(fval, fty, schema)?);
+                    let decoded = Self::from_json(fval, fty, schema)?;
+                    if let Some((lo, hi)) = rdef.field_bound(fname) {
+                        let n = decoded.as_i64()?;
+                        if n < lo || n > hi {
+                            return Err(MirageError::new(
+                                "E011_FIELD_RANGE",
+                                format!("Field '{rname}.{fname}' value {n} outside [{lo}..={hi}]"),
+                            ));
+                        }
+                    }
+                    fields.insert(fname.clone(), decoded);
                 }
                 Ok(Self::Record { name: rname.clone(), fields })
             }
@@ -308,6 +318,19 @@ impl<'a> Evaluator<'a> {
             BuiltinOp::StrEq => Ok(Value::Bool(vals[0].as_str()? == vals[1].as_str()?)),
             BuiltinOp::StrConcat => Ok(Value::Str(format!("{}{}", vals[0].as_str()?, vals[1].as_str()?))),
             BuiltinOp::StrContains => Ok(Value::Bool(vals[0].as_str()?.contains(vals[1].as_str()?))),
+            BuiltinOp::StrStartsWith => Ok(Value::Bool(vals[0].as_str()?.starts_with(vals[1].as_str()?))),
+            BuiltinOp::StrEndsWith => Ok(Value::Bool(vals[0].as_str()?.ends_with(vals[1].as_str()?))),
+            BuiltinOp::IntMin => Ok(Value::Int(vals[0].as_i64()?.min(vals[1].as_i64()?))),
+            BuiltinOp::IntMax => Ok(Value::Int(vals[0].as_i64()?.max(vals[1].as_i64()?))),
+            BuiltinOp::IntClamp => {
+                let x = vals[0].as_i64()?;
+                let lo = vals[1].as_i64()?;
+                let hi = vals[2].as_i64()?;
+                if lo > hi {
+                    return Err(MirageError::new("E009_BOUNDS", format!("int_clamp invalid range [{lo}..={hi}]")));
+                }
+                Ok(Value::Int(x.clamp(lo, hi)))
+            }
             BuiltinOp::ListEmpty | BuiltinOp::ListLen | BuiltinOp::ListGet | BuiltinOp::ListPush | BuiltinOp::ListContains
             | BuiltinOp::MapEmpty | BuiltinOp::MapLen | BuiltinOp::MapContains | BuiltinOp::MapGet | BuiltinOp::MapPut | BuiltinOp::MapKeys => {
                 let (res, cost) = eval_collection_builtin(op, vals)?;

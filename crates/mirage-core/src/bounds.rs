@@ -1,6 +1,6 @@
 pub const SOURCE_BYTES_MAX: usize = 262_144;
 pub const TOKENS_MAX: usize = 16_384;
-pub const EXPR_DEPTH_MAX: usize = 64;
+pub const EXPR_DEPTH_MAX: usize = 128;
 pub const AST_NODES_MAX: usize = 4_096;
 pub const LOOP_FUEL_DEFAULT_MAX: i64 = 256;
 pub const LOOP_FUEL_HARD_MAX: i64 = 1_024;

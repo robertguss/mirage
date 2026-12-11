@@ -162,18 +162,35 @@ impl Ty {
 pub struct RecordDef {
     pub name: String,
     pub fields: Vec<(String, Ty)>,
+    pub field_bounds: BTreeMap<String, (i64, i64)>,
 }
 
 impl RecordDef {
     pub fn new(name: impl Into<String>, fields: Vec<(String, Ty)>) -> Self {
+        Self::with_bounds(name, fields, BTreeMap::new())
+    }
+
+    pub fn with_bounds(
+        name: impl Into<String>,
+        fields: Vec<(String, Ty)>,
+        field_bounds: BTreeMap<String, (i64, i64)>,
+    ) -> Self {
         let n = name.into();
         assert!(!n.is_empty());
         assert!(fields.len() <= FIELDS_MAX);
-        Self { name: n, fields }
+        for (fname, (lo, hi)) in &field_bounds {
+            assert!(lo <= hi);
+            assert!(fields.iter().any(|(k, t)| k == fname && matches!(t, Ty::Int)));
+        }
+        Self { name: n, fields, field_bounds }
     }
 
     pub fn field_ty(&self, field: &str) -> Option<&Ty> {
         self.fields.iter().find(|(k, _)| k == field).map(|(_, t)| t)
+    }
+
+    pub fn field_bound(&self, field: &str) -> Option<(i64, i64)> {
+        self.field_bounds.get(field).copied()
     }
 }
 
@@ -253,7 +270,10 @@ impl Schema {
             let fields: Vec<String> = rec
                 .fields
                 .iter()
-                .map(|(k, t)| format!("{k}: {}", t.canonical_str()))
+                .map(|(k, t)| match rec.field_bounds.get(k) {
+                    Some((lo, hi)) => format!("{k}: Int[{lo}..={hi}]"),
+                    None => format!("{k}: {}", t.canonical_str()),
+                })
                 .collect();
             lines.push(format!("record {} {{ {} }}", rec.name, fields.join(", ")));
         }
@@ -266,7 +286,16 @@ impl Schema {
             let fs: Vec<JsonVal> = rec
                 .fields
                 .iter()
-                .map(|(k, t)| JsonVal::obj(vec![("name", JsonVal::Str(k.clone())), ("ty", JsonVal::Str(t.canonical_str()))]))
+                .map(|(k, t)| {
+                    let mut pairs = vec![
+                        ("name", JsonVal::Str(k.clone())),
+                        ("ty", JsonVal::Str(t.canonical_str())),
+                    ];
+                    if let Some((lo, hi)) = rec.field_bounds.get(k) {
+                        pairs.push(("bounds", JsonVal::Arr(vec![JsonVal::Int(*lo), JsonVal::Int(*hi)])));
+                    }
+                    JsonVal::obj(pairs)
+                })
                 .collect();
             recs.insert(name.clone(), JsonVal::Arr(fs));
         }

@@ -1,7 +1,7 @@
 use crate::hash::compute_brick_hash;
 use crate::types::Ty;
+use mirage_core::error::Span;
 use mirage_core::json::JsonVal;
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BinOp {
     Add,
@@ -86,6 +86,11 @@ pub enum BuiltinOp {
     BudgetRemaining,
     BudgetSpend,
     BudgetClose,
+    IntMin,
+    IntMax,
+    IntClamp,
+    StrStartsWith,
+    StrEndsWith,
 }
 impl BuiltinOp {
     pub fn tag(self) -> u8 {
@@ -120,6 +125,11 @@ impl BuiltinOp {
             Self::PiiWrap => 28,
             Self::PiiLen => 29,
             Self::PiiEq => 30,
+            Self::IntMin => 31,
+            Self::IntMax => 32,
+            Self::IntClamp => 33,
+            Self::StrStartsWith => 34,
+            Self::StrEndsWith => 35,
         }
     }
 }
@@ -137,10 +147,29 @@ pub struct MatchArmIr {
     pub body: IrExpr,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct IrExpr {
     pub ty: Ty,
     pub kind: IrKind,
+    pub span: Span,
+}
+
+impl PartialEq for IrExpr {
+    fn eq(&self, other: &Self) -> bool {
+        self.ty == other.ty && self.kind == other.kind
+    }
+}
+
+impl Eq for IrExpr {}
+
+impl IrExpr {
+    pub fn new(ty: Ty, kind: IrKind, span: Span) -> Self {
+        Self { ty, kind, span }
+    }
+
+    pub fn synth(ty: Ty, kind: IrKind) -> Self {
+        Self { ty, kind, span: Span::default() }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -231,6 +231,14 @@ pub fn compute_schema_hash(schema: &Schema) -> String {
         for (fname, fty) in &rec.fields {
             push_str(&mut buf, fname);
             encode_ty(&mut buf, fty);
+            match rec.field_bounds.get(fname) {
+                Some((lo, hi)) => {
+                    buf.push(1);
+                    buf.extend_from_slice(&lo.to_be_bytes());
+                    buf.extend_from_slice(&hi.to_be_bytes());
+                }
+                None => buf.push(0),
+            }
         }
     }
     domain_hash_hex("mirage.schema.v1", &buf)

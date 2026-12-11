@@ -7,7 +7,14 @@ use mirage_core::bounds::{
 };
 use mirage_core::error::{MirageError, Span};
 use mirage_ir::ir::{BinOp, UnOp};
+use std::collections::BTreeMap;
 
+const STMT_CHAIN_MAX: usize = 128;
+
+enum ChainStep {
+    Let { name: String, ann: Option<TyAst>, value: ExprAst, span: Span },
+    Guard { cond: ExprAst, fallback: ExprAst, span: Span },
+}
 struct Parser {
     tokens: Vec<Token>,
     pos: usize,
@@ -86,18 +93,61 @@ impl Parser {
         }
     }
 
+    fn parse_signed_i64(&mut self) -> Result<i64, MirageError> {
+        let sp = self.peek().span;
+        if self.peek().kind == TokKind::Minus {
+            self.bump();
+            if let TokKind::Int(n) = self.peek().kind {
+                self.bump();
+                if n == 9_223_372_036_854_775_808_u64 {
+                    return Ok(i64::MIN);
+                }
+                let pos = i64::try_from(n).map_err(|_| MirageError::new("P002_INT_OVERFLOW", "Integer bound exceeds i64").with_span(sp.line, sp.col))?;
+                return Ok(-pos);
+            }
+            return Err(self.err_here("P003_PARSE", "Expected integer after '-' in range bound"));
+        }
+        if let TokKind::Int(n) = self.peek().kind {
+            self.bump();
+            return i64::try_from(n).map_err(|_| MirageError::new("P002_INT_OVERFLOW", "Integer bound exceeds i64").with_span(sp.line, sp.col));
+        }
+        Err(self.err_here("P003_PARSE", "Expected integer literal in range bound"))
+    }
+
+    fn parse_field_bounds(&mut self, fty: &TyAst, fspan: Span) -> Result<Option<(i64, i64)>, MirageError> {
+        if self.peek().kind != TokKind::LBracket {
+            return Ok(None);
+        }
+        if !matches!(fty, TyAst::Named(n) if n == "Int") {
+            return Err(MirageError::new("T012_INVALID_RANGE", "Field range bounds [LO..=HI] require Int field type").with_span(fspan.line, fspan.col));
+        }
+        self.bump();
+        let lo = self.parse_signed_i64()?;
+        self.expect(&TokKind::DotDotEq)?;
+        let hi = self.parse_signed_i64()?;
+        self.expect(&TokKind::RBracket)?;
+        if lo > hi {
+            return Err(MirageError::new("T012_INVALID_RANGE", format!("Invalid field range [{lo}..={hi}]: lower bound exceeds upper bound")).with_span(fspan.line, fspan.col));
+        }
+        Ok(Some((lo, hi)))
+    }
+
     fn parse_record(&mut self) -> Result<RecordAst, MirageError> {
         let span = self.expect(&TokKind::KwRecord)?;
         let (name, _) = self.expect_ident()?;
         self.expect(&TokKind::LBrace)?;
         let mut fields = Vec::new();
+        let mut field_bounds = BTreeMap::new();
         while self.peek().kind != TokKind::RBrace {
             if fields.len() >= FIELDS_MAX {
                 return Err(self.err_here("P004_BOUND_EXCEEDED", "Record field limit exceeded"));
             }
-            let (fname, _) = self.expect_ident()?;
+            let (fname, fspan) = self.expect_ident()?;
             self.expect(&TokKind::Colon)?;
             let fty = self.parse_ty(0)?;
+            if let Some(bounds) = self.parse_field_bounds(&fty, fspan)? {
+                field_bounds.insert(fname.clone(), bounds);
+            }
             fields.push((fname, fty));
             if self.peek().kind == TokKind::Comma {
                 self.bump();
@@ -106,7 +156,7 @@ impl Parser {
             }
         }
         self.expect(&TokKind::RBrace)?;
-        Ok(RecordAst { name, fields, span })
+        Ok(RecordAst { name, fields, field_bounds, span })
     }
 
     fn parse_enum(&mut self) -> Result<EnumAst, MirageError> {
@@ -194,7 +244,7 @@ impl Parser {
             return Err(self.err_here("P004_BOUND_EXCEEDED", "Expression nesting depth exceeded"));
         }
         match self.peek().kind {
-            TokKind::KwLet => self.parse_let(depth),
+            TokKind::KwLet | TokKind::KwGuard => self.parse_stmt_chain(depth),
             TokKind::KwIf => self.parse_if(depth),
             TokKind::KwMatch => self.parse_match(depth),
             TokKind::KwFor => self.parse_for(depth),
@@ -202,7 +252,7 @@ impl Parser {
         }
     }
 
-    fn parse_let(&mut self, depth: usize) -> Result<ExprAst, MirageError> {
+    fn parse_let_step(&mut self, depth: usize) -> Result<ChainStep, MirageError> {
         let span = self.expect(&TokKind::KwLet)?;
         self.count_node()?;
         let (name, _) = self.expect_ident()?;
@@ -215,11 +265,47 @@ impl Parser {
         self.expect(&TokKind::Eq)?;
         let value = self.parse_expr(depth + 1)?;
         self.expect(&TokKind::Semi)?;
-        let body = self.parse_expr(depth + 1)?;
-        Ok(ExprAst {
-            kind: ExprKind::Let { name, ann, value: Box::new(value), body: Box::new(body) },
-            span,
-        })
+        Ok(ChainStep::Let { name, ann, value, span })
+    }
+
+    fn parse_guard_step(&mut self, depth: usize) -> Result<ChainStep, MirageError> {
+        let span = self.expect(&TokKind::KwGuard)?;
+        self.count_node()?;
+        let cond = self.parse_or(depth + 1)?;
+        self.expect(&TokKind::KwElse)?;
+        let fallback = self.parse_block(depth + 1)?;
+        self.expect(&TokKind::Semi)?;
+        Ok(ChainStep::Guard { cond, fallback, span })
+    }
+
+    fn parse_stmt_chain(&mut self, depth: usize) -> Result<ExprAst, MirageError> {
+        let mut steps = Vec::new();
+        while matches!(self.peek().kind, TokKind::KwLet | TokKind::KwGuard) {
+            if steps.len() >= STMT_CHAIN_MAX {
+                return Err(self.err_here("P004_BOUND_EXCEEDED", "Sequential statement chain exceeds STMT_CHAIN_MAX"));
+            }
+            let step = match self.peek().kind {
+                TokKind::KwLet => self.parse_let_step(depth)?,
+                TokKind::KwGuard => self.parse_guard_step(depth)?,
+                _ => unreachable!(),
+            };
+            steps.push(step);
+        }
+        assert!(!steps.is_empty());
+        let mut tail = self.parse_expr(depth + 1)?;
+        for step in steps.into_iter().rev() {
+            tail = match step {
+                ChainStep::Let { name, ann, value, span } => ExprAst {
+                    kind: ExprKind::Let { name, ann, value: Box::new(value), body: Box::new(tail) },
+                    span,
+                },
+                ChainStep::Guard { cond, fallback, span } => ExprAst {
+                    kind: ExprKind::If { cond: Box::new(cond), then_br: Box::new(tail), else_br: Box::new(fallback) },
+                    span,
+                },
+            };
+        }
+        Ok(tail)
     }
 
     fn parse_if(&mut self, depth: usize) -> Result<ExprAst, MirageError> {
@@ -490,27 +576,41 @@ impl Parser {
                 Ok(ExprAst { kind: ExprKind::Call { callee: name, args }, span: sp })
             }
             TokKind::LBrace if name.chars().next().is_some_and(|c| c.is_ascii_uppercase()) => {
-                self.bump();
-                let mut fields = Vec::new();
-                while self.peek().kind != TokKind::RBrace {
-                    if fields.len() >= FIELDS_MAX {
-                        return Err(self.err_here("P004_BOUND_EXCEEDED", "Record literal field limit exceeded"));
-                    }
-                    let (fname, _) = self.expect_ident()?;
-                    self.expect(&TokKind::Colon)?;
-                    let fval = self.parse_expr(depth + 1)?;
-                    fields.push((fname, fval));
-                    if self.peek().kind == TokKind::Comma {
-                        self.bump();
-                    } else {
-                        break;
-                    }
-                }
-                self.expect(&TokKind::RBrace)?;
-                Ok(ExprAst { kind: ExprKind::RecordLit { name, fields }, span: sp })
+                self.parse_record_lit(name, sp, depth)
             }
             _ => Ok(ExprAst { kind: ExprKind::Var(name), span: sp }),
         }
+    }
+
+    fn parse_record_lit(&mut self, name: String, sp: Span, depth: usize) -> Result<ExprAst, MirageError> {
+        self.bump();
+        let mut fields = Vec::new();
+        let mut spread: Option<Box<ExprAst>> = None;
+        while self.peek().kind != TokKind::RBrace {
+            if self.peek().kind == TokKind::DotDot {
+                if spread.is_some() {
+                    return Err(self.err_here("P003_PARSE", "Duplicate '..' spread in record literal"));
+                }
+                self.bump();
+                let base = self.parse_expr(depth + 1)?;
+                spread = Some(Box::new(base));
+            } else {
+                if fields.len() >= FIELDS_MAX {
+                    return Err(self.err_here("P004_BOUND_EXCEEDED", "Record literal field limit exceeded"));
+                }
+                let (fname, _) = self.expect_ident()?;
+                self.expect(&TokKind::Colon)?;
+                let fval = self.parse_expr(depth + 1)?;
+                fields.push((fname, fval));
+            }
+            if self.peek().kind == TokKind::Comma {
+                self.bump();
+            } else {
+                break;
+            }
+        }
+        self.expect(&TokKind::RBrace)?;
+        Ok(ExprAst { kind: ExprKind::RecordLit { name, fields, spread }, span: sp })
     }
 
     fn parse_primary(&mut self, depth: usize) -> Result<ExprAst, MirageError> {

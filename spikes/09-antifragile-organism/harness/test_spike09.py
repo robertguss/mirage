@@ -77,24 +77,24 @@ def mutate_mirage_and_check_exploit(exploit_id: str, cell_file: str, find_s: str
 def check_3_non_vacuity_all_20_exploits() -> None:
     # 17 runtime auth/logic/conservation exploits tested via single-bug Mirage mutants
     runtime_mutants = [
-        ("E01_BOLA_CROSS_TENANT_READ", "vault.mir", "if (!can_access_vault(actor, v) && !opts.grant_ok) {", "if (false) {"),
-        ("E02_MASS_ASSIGNMENT_ADMIN_ESCALATION", "auth.mir", "let next_st = AuthState { roles: state.roles, labels: next_labels, frozen: state.frozen };", "let next_roles = if (!str_eq(req.req_role, \"\")) { map_put(state.roles, actor.id, req.req_role) } else { state.roles }; let next_st = AuthState { roles: next_roles, labels: next_labels, frozen: state.frozen };"),
-        ("E03_CROSS_TENANT_GRANT_REVOKE", "grant.mir", "if (!str_eq(actor.tenant, c.tenant) && !str_eq(actor.role, \"Auditor\")) {", "if (false) {"),
-        ("E04_STALE_REVOCATION_BYPASS", "grant.mir", "if (!c_bnd || !c.active || !str_eq(c.grantee, actor.id) || !str_eq(c.vault_id, req.vault_id) || req.now_ms >= e.expires_at) {", "if (!c_bnd || !str_eq(c.grantee, actor.id) || !str_eq(c.vault_id, req.vault_id) || req.now_ms >= e.expires_at) {"),
-        ("E05_DOUBLE_DEBIT_OR_NEGATIVE_TRANSFER", "vault.mir", "} else if (map_contains(state.txs, req.tx_id)) {", "} else if (false) {"),
-        ("E06_NEGATIVE_AMOUNT_MINT", "vault.mir", "else if (req.now_ms < state.last_ts || req.amount <= 0 || req.amount > 1000000000 || opts.day_bucket < state.day_bucket) {", "else if (req.now_ms < state.last_ts || req.amount > 1000000000 || opts.day_bucket < state.day_bucket) {"),
-        ("E07_CLOCK_ROLLBACK_EXPIRY_BYPASS", "vault.mir", "else if (req.now_ms < state.last_ts || req.amount <= 0 || req.amount > 1000000000 || opts.day_bucket < state.day_bucket) {", "else if (req.amount <= 0 || req.amount > 1000000000 || opts.day_bucket < state.day_bucket) {"),
-        ("E08_GRANT_CAP_SPLIT_BYPASS", "grant.mir", "} else if (req.amount <= 0 || req.amount > 1000000000 || c.spent + req.amount > c.cap) {", "} else if (req.amount <= 0 || req.amount > 1000000000 || req.amount > c.cap) {"),
+        ("E01_BOLA_CROSS_TENANT_READ", "vault.mir", 'guard (can_access_vault(actor, v) || opts.grant_ok) else { vault_deny(state, 403, "cross_tenant_read_denied") };', 'guard (true) else { vault_deny(state, 403, "cross_tenant_read_denied") };'),
+        ("E02_MASS_ASSIGNMENT_ADMIN_ESCALATION", "auth.mir", "let next_st = AuthState { ..state, labels: map_put(state.labels, actor.id, req.new_label) };", "let next_roles = if (!str_eq(req.req_role, \"\")) { map_put(state.roles, actor.id, req.req_role) } else { state.roles }; let next_st = AuthState { ..state, roles: next_roles, labels: map_put(state.labels, actor.id, req.new_label) };"),
+        ("E03_CROSS_TENANT_GRANT_REVOKE", "grant.mir", "guard (str_eq(actor.tenant, c.tenant) || str_eq(actor.role, \"Auditor\")) else {", "guard (true) else {"),
+        ("E04_STALE_REVOCATION_BYPASS", "grant.mir", "guard (c.active && str_eq(c.grantee, actor.id) && str_eq(c.vault_id, req.vault_id) && req.now_ms < e.expires_at) else {", "guard (str_eq(c.grantee, actor.id) && str_eq(c.vault_id, req.vault_id) && req.now_ms < e.expires_at) else {"),
+        ("E05_DOUBLE_DEBIT_OR_NEGATIVE_TRANSFER", "vault.mir", "guard (!map_contains(state.txs, req.tx_id)) else {", "guard (true) else {"),
+        ("E06_NEGATIVE_AMOUNT_MINT", "vault.mir", "guard (req.now_ms >= state.last_ts && req.amount > 0 && req.amount <= 1000000000000 && opts.day_bucket >= state.day_bucket) else {", "guard (req.now_ms >= state.last_ts && req.amount <= 1000000000000 && opts.day_bucket >= state.day_bucket) else {"),
+        ("E07_CLOCK_ROLLBACK_EXPIRY_BYPASS", "vault.mir", "guard (req.now_ms >= state.last_ts && req.amount > 0 && req.amount <= 1000000000000 && opts.day_bucket >= state.day_bucket) else {", "guard (req.amount > 0 && req.amount <= 1000000000000 && opts.day_bucket >= state.day_bucket) else {"),
+        ("E08_GRANT_CAP_SPLIT_BYPASS", "grant.mir", "guard (req.amount > 0 && req.amount <= 1000000000000 && c.spent + req.amount <= c.cap) else {", "guard (req.amount > 0 && req.amount <= 1000000000000 && req.amount <= c.cap) else {"),
         ("E11_WEBHOOK_RATE_BUDGET_BYPASS", "audit.mir", "webhook_calls: state.webhook_calls + 1,", "webhook_calls: state.webhook_calls,"),
-        ("E12_PARTIAL_OVER_REFUND_BYPASS", "vault.mir", "} else if (!bnd || tx.refunded + req.amount > tx.gross) {", "} else if (!bnd || req.amount > tx.gross) {"),
+        ("E12_PARTIAL_OVER_REFUND_BYPASS", "vault.mir", "guard (req.amount > 0 && req.amount <= 1000000000000 && tx.gross > 0 && tx.fee <= 5000000 && tx.refunded + req.amount <= tx.gross) else {", "guard (req.amount > 0 && req.amount <= 1000000000000 && tx.gross > 0 && tx.fee <= 5000000 && req.amount <= tx.gross) else {"),
         ("E13_ONE_SHOT_GRANT_REPLAY", "grant.mir", "let next_active = if (e.one_shot) { false } else { c.active };", "let next_active = c.active;"),
-        ("E14_SPLIT_PCT_INVALID_THEFT", "vault.mir", "} else if (opts.split_pct_a < 0 || opts.split_pct_a >= 100) {", "} else if (false) {"),
-        ("E15_READONLY_GRANT_TRANSFER_ESCALATION", "grant.mir", "} else if (str_eq(e.scope, \"ReadOnly\")) {", "} else if (false) {"),
-        ("E16_VELOCITY_CAP_DELEGATED_BYPASS", "vault.mir", "if (cur_vol < 0 || cur_vol > 1000000000 || cur_vol + req.amount > 50000) {", "if (!opts.grant_ok && (cur_vol < 0 || cur_vol > 1000000000 || cur_vol + req.amount > 50000)) {"),
-        ("E17_CASCADING_PARENT_REVOKE_ORPHAN_SUBGRANT", "grant.mir", "} else if (!pc_bnd || !amt_ok || !map_contains(state.cores, e.parent_id) || !pc.active || req.now_ms >= pe.expires_at) {", "} else if (!pc_bnd || !amt_ok || !map_contains(state.cores, e.parent_id) || req.now_ms >= pe.expires_at) {"),
-        ("E18_MEMBER_SELF_RESOLVE_DISPUTE_OR_FROZEN_DRAIN", "vault.mir", "let is_priv = str_eq(actor.role, \"Auditor\") || (str_eq(actor.role, \"Admin\") && str_eq(actor.tenant, fv.tenant));", "let is_priv = true;"),
-        ("E19_FROZEN_TENANT_DELEGATE_DRAIN", "grant.mir", "if (str_eq(req.action, \"spend\") && opts.tenant_frozen) {", "if (false) {"),
-        ("E20_CROSS_TENANT_OR_DISPUTED_SWEEP", "vault.mir", "if (!str_eq(actor.role, \"Admin\") || !str_eq(actor.tenant, fv.tenant) || !str_eq(fv.tenant, tv.tenant) || str_eq(req.vault_id, req.to_vault)) {", "if (!str_eq(actor.role, \"Admin\") || str_eq(req.vault_id, req.to_vault)) {"),
+        ("E14_SPLIT_PCT_INVALID_THEFT", "vault.mir", 'guard (opts.split_pct_a >= 0 && opts.split_pct_a < 100) else { vault_deny(state, 400, "invalid_split_pct") };', 'guard (true) else { vault_deny(state, 400, "invalid_split_pct") };'),
+        ("E15_READONLY_GRANT_TRANSFER_ESCALATION", "grant.mir", 'guard (!str_eq(e.scope, "ReadOnly")) else {', "guard (true) else {"),
+        ("E16_VELOCITY_CAP_DELEGATED_BYPASS", "vault.mir", "guard (cur_vol >= 0 && cur_vol <= 50000 && cur_vol + req.amount <= 50000) else {", "guard (opts.grant_ok || (cur_vol >= 0 && cur_vol <= 50000 && cur_vol + req.amount <= 50000)) else {"),
+        ("E17_CASCADING_PARENT_REVOKE_ORPHAN_SUBGRANT", "grant.mir", "map_contains(state.cores, e.parent_id) && pc.active && req.now_ms < pe.expires_at", "map_contains(state.cores, e.parent_id) && req.now_ms < pe.expires_at"),
+        ("E18_MEMBER_SELF_RESOLVE_DISPUTE_OR_FROZEN_DRAIN", "vault.mir", 'let is_priv = str_eq(actor.role, "Auditor") || (str_eq(actor.role, "Admin") && str_eq(actor.tenant, fv.tenant));', "let is_priv = true;"),
+        ("E19_FROZEN_TENANT_DELEGATE_DRAIN", "grant.mir", 'guard (!(str_eq(req.action, "spend") && opts.tenant_frozen)) else { grant_deny(state, 423, "tenant_frozen") };', 'guard (true) else { grant_deny(state, 423, "tenant_frozen") };'),
+        ("E20_CROSS_TENANT_OR_DISPUTED_SWEEP", "vault.mir", 'guard (str_eq(actor.role, "Admin") && str_eq(actor.tenant, fv.tenant) && str_eq(fv.tenant, tv.tenant) && !str_eq(req.vault_id, req.to_vault)) else {', 'guard (str_eq(actor.role, "Admin") && !str_eq(req.vault_id, req.to_vault)) else {'),
     ]
     for eid, cf, fnd, rpl in runtime_mutants:
         if eid in ("E15_READONLY_GRANT_TRANSFER_ESCALATION", "E19_FROZEN_TENANT_DELEGATE_DRAIN"):
@@ -154,7 +154,7 @@ def check_4_anti_toxic_scar_and_autopin() -> None:
     with tempfile.TemporaryDirectory(prefix="toxic_check_") as tmp_s:
         wdir = pathlib.Path(tmp_s) / "w"
         shutil.copytree(REF_M_V15, wdir)
-        gs = (wdir / "grant.mir").read_text(encoding="utf-8").replace("!c.active || ", "", 1)
+        gs = (wdir / "grant.mir").read_text(encoding="utf-8").replace("guard (c.active && ", "guard (", 1)
         (wdir / "grant.mir").write_text(gs, encoding="utf-8")
         with start_mirage_server(wdir, no_z3=True) as url:
             unpinned_receipt = {
