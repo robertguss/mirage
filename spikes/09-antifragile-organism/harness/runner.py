@@ -94,6 +94,7 @@ def run_omp_builder(
             prompt,
         ]
     else:
+        omp_model, thinking = (model.split("@", 1) if "@" in model else (model, None))
         cmd = [
             "omp",
             "-p",
@@ -105,9 +106,11 @@ def run_omp_builder(
             "--cwd",
             str(workdir),
             "--model",
-            model,
-            prompt,
+            omp_model,
         ]
+        if thinking:
+            cmd.extend(["--thinking", thinking])
+        cmd.append(prompt)
     while True:
         try:
             proc = subprocess.run(
@@ -265,7 +268,7 @@ def run_trajectory(
                     f"v{ver} REQUIREMENT:\n{spec_body}\n"
                     f"Run `./verify_commit.py` to verify and commit (up to {MAX_TURNS} iterations). Stop once it outputs `\"committed\": true`."
                 )
-            builder_timeout = 480 if is_shock else 300
+            builder_timeout = 480 if (is_shock or ver == 1) else 300
             b_res = run_omp_builder(builder, work, prompt, timeout=builder_timeout)
             gate_st = json.loads(st_file.read_text(encoding="utf-8")) if st_file.exists() else {"committed": False, "layer_catches": {}}
             committed = bool(gate_st.get("committed", False))
