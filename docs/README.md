@@ -21,6 +21,9 @@ Start here to navigate Mirage's vocabulary, thesis, empirical evidence, formal s
 - [`audits/spike-09-design-audit.md`](audits/spike-09-design-audit.md) — Independent critical audit of Spike 09 (`DESIGN.md`: Toxic-Scar shrinking, `Budget` linearity, positive functional smoke gate, permutation power).
 
 ## Primary-Source Research
+- [`research/foundational-lineage-classics.md`](research/foundational-lineage-classics.md) — Foundational PL, systems, AIS/Danger Theory, recovery/undo, IFC/non-interference, deoptimization, and equivalence-checking classics (`1957–2021`).
+- [`research/unseen-2025-2026-frontiers.md`](research/unseen-2025-2026-frontiers.md) — Unseen 2025–2026 peer systems & papers (`MORPH`, `Progressive Crystallization`, `DarwinNet`, `P2Patch`, `Blood`, `Truss`, `Aeneas+Rust+Lean`, and the 69-language [`agentlanguages.dev`](https://agentlanguages.dev/) landscape).
+- [`research/architectural-gaps-and-deep-dive-agenda.md`](research/architectural-gaps-and-deep-dive-agenda.md) — Repo-grounded synthesis of architectural blind spots, Spikes `09–12` upgrades, `Path A` vs. `Path B`, and prioritized follow-up deep-dive agenda.
 - [`research/2026-organism-and-redteam-landscape.md`](research/2026-organism-and-redteam-landscape.md) — 2026 organism/evolution papers (`arXiv:2606.04025`, `2611.04383`, `2604.19827`) & 39+ open-source autonomous AI red-teaming tools.
 - [`research/2026-landscape.md`](research/2026-landscape.md) — Pre-spike 2025–2026 PL/AI primary literature survey and publishability bar.
 
