@@ -1,6 +1,6 @@
 # Mirage Hypothesis Register & Future Spike Lab
 
-> **Current Phase: Phase 0 (`8/8`) ✅ · Gate 0/1 ✅ · Spike 09 Pilot v3 (`H31`, `k = 1`) ✅ · Step 2 Ergonomics ✅.** See [`docs/ROADMAP.md`](ROADMAP.md) for active Waves 1–5. All Ring-0 hypotheses carry archived empirical verdicts below; `H9` (Human Lenses) is deferred to Ring 1 (revisited via Direct Reality lenses in [`docs/goat-architecture.md`](goat-architecture.md)).  
+> **Current Phase: Phase 0 (`8/8`) ✅ · Gate 0/1 ✅ · Spike 09 Pilot v3 (`H31`, `k = 1`) ✅ · Step 2 Ergonomics ✅ · GOAT Pillars 1–5 Aligned (`H35`–`H44`) ✅.** See [`docs/ROADMAP.md`](ROADMAP.md) for active Waves 1B–6. All Ring-0 hypotheses carry archived empirical verdicts below; `H9` (Human Lenses) is superseded by AX-first Direct Reality tools (`H37`–`H38`) in [`docs/goat-architecture.md`](goat-architecture.md).  
 > **Vocabulary:** Active and Phase-0.5+ hypotheses use Mirage's canonical Organism terminology (**`Organism`**, **`Cell`**, **`Pure Fn`**, **`Channel`**, **`Membrane`**, **`Scar`**) defined in [`docs/glossary.md`](glossary.md); archived Phase-0 verdicts retain verbatim historical filenames and CLI tokens (`.brick`, `./world`, `Box`, `Cable`) matching `spikes/01..08`.
 
 ---
@@ -140,11 +140,45 @@ To prevent self-deception and ensure publishable rigor across Phase 0 and Phase 
 - **Question:** Across `15` longitudinal **Organism** mutations with `3` cold-builder **Treude Regeneration Shocks (`v5, v10, v15`)** (regenerating 2 core stateful **Cells** from scratch), independent external red-teamers (`MIRAGE_ATTACKER_MODEL` every mutation + API-scoped `Strix`/`Shannon` at `v1, v5, v10, v15`) emitting `ExploitReceipt` **Scars**, and explicit live zero-day rewind triggers (canary honeytokens / async audit / WAL retro-scan), does Mirage keep post-commit escaped exploits (Curve B) near `0` while outperforming **`A0` (`Idiomatic Rust + proptest`, `k = 5`)**?
 - **Pilot v3 Evidence ([`PILOT_V3_CALIBRATED_NOTES.md`](../spikes/09-antifragile-organism/results/pilot_v3_calibrated/PILOT_V3_CALIBRATED_NOTES.md), [`spike-09-pilot-v3-audit.md`](audits/spike-09-pilot-v3-audit.md), `90` mutations, `22` live `Strix 1.8.0` scans):** Even after ruthless de-confounding, Mirage suffered **`0/25`** Treude Shock regressions vs. **`13`** genuine post-fix Shock regressions (`24` raw) on `A0-RT`, and **`0/30`** CaMeL SSRF/PII/Budget escapes vs. live Rust subdomain SSRF (`scar_51fffc7e0f9f`) + `v15` Shock regression. Raw frontier `AUC_heldout` (`M | neon` `12` vs `A0-RT | neon` `2`) exposed `R4-E2` surface friction (`guard`, `..base`, `Int[LO..=HI]`, Z3 spans) subsequently resolved in Step 2 (`2ceb4ad464`); full `k = 5` statistical-power campaign is scheduled in [`docs/ROADMAP.md`](ROADMAP.md) Wave 5.
 
-### H32 — Liquid-to-Solid Crystallizing Holes (`CrystalOut<T>` + Drift Canary) (Spike 10 — Planned)
-- **Question:** Separating NL extraction (`Untrusted<IntentRecord>` boundary **Channel**) from crystallized **Pure Fns** returning `CrystalOut { Solid | Reliquefy, value }` + a `5%` async shadow drift canary, can a Mirage **Liquid Cell / Hole** cut latency/cost by `>= 100×` on stabilized traffic, resist independent `Promptfoo`/`PyRIT` prompt injections across CaMeL/`Budget` membranes, and cleanly return `Reliquefy` on novel out-of-domain inputs?
+### H32 — Liquid-to-Solid Crystallizing Holes (`CrystalOut<T>` + `CompCRC` Conformal Surprise Bounds) (Spike 10 — Planned)
+- **Question:** Separating NL extraction (`Untrusted<IntentRecord>` boundary **Channel**) from crystallized **Pure Fns** returning `CrystalOut { Solid | Reliquefy, value }` governed by **Compositional Conformal Risk Control (`CompCRC`)** and Hölzle-Ungar anti-deoptimization hysteresis ($10^4\text{ J} \to 10^{-9}\text{ J}$ metabolic phase transition), can a Mirage **Liquid Cell / Hole** cut latency/cost by `>= 100×` on stabilized traffic, resist independent `Promptfoo`/`PyRIT` prompt injections across CaMeL/`Budget` membranes, and cleanly return `Reliquefy` on novel out-of-domain inputs?
 
 ### H33 — Non-Financial Organisms & Differential Two-Organism Non-Interference (Spike 11 — Planned)
 - **Question:** On a Multi-Tenant RBAC / Capability Graph + Autonomous Tool-Routing Gateway (stateful **Cells** + outbound tool **Channels**, zero financial conservation laws), do `< 1 ms` **Differential Two-Organism Non-Interference (`INV_TENANT_NON_INTERFERENCE`)**, **Revocation Monotonicity (`INV_REVOCATION_IMMEDIATE`)**, Loose-Spec probing (`o1 != o2`), and external `Strix`/`Shannon`/`Promptfoo` `ExploitReceipt` Scars outperform **`A0` (`Idiomatic Rust + proptest`, `k = 5`)** on IDOR, BOLA, stale-revocation, and tool-hijack exploits?
 
-### H34 — E-Class Superposition & Multi-Model Proof Auctions (Spike 12 — Planned)
-- **Question:** Using Two-Tier Equivalence (exact Z3 unrolling `<= 16` + bounded Z3 & `1,000`-seed replay for dynamic loops) and deterministic IR `fuel_used` + `10k`-batch benchmarking, can `3+` distinct vendor models asynchronously evolve provably equivalent faster **Pure Fns** inside a semantic Merkle E-Class and hot-swap live into a running **Organism** with zero behavioral drift?
+### H34 — E-Class Superposition, `DDEC` Unbounded Loop Equivalence & Multi-Model Proof Auctions (Spike 12 — Planned)
+- **Question:** Using **Data-Driven Equivalence Checking (`DDEC`)** (inferring inductive loop simulation relations from `wal.jsonl`/VOPR traces and discharging unbounded equivalence in Z3) plus deterministic IR `fuel_used` + `10k`-batch benchmarking, can `3+` distinct vendor models asynchronously evolve provably equivalent faster **Pure Fns** inside a semantic Merkle E-Class and hot-swap live into a running **Organism** with zero behavioral drift?
+
+---
+
+## GOAT Discovery Hypotheses (`H35`–`H44`: AX-First, Direct Reality, Physics & Molting Scale)
+
+### H35 — Pretraining-Prior Wire Shootout Over Pure Operation Trees (`TypeScript` vs. `Typed Python` vs. `Flat Rust v2`) (Wave 1B — Planned)
+- **Question:** When source files are deleted in favor of pure canonical `IrExpr` operation-tree storage and syntax acts strictly as a disposable MCP transport packet, which pretraining-aligned wire projection—**`Strict Functional TypeScript`**, **`Strict Typed Python`**, or **`Flat Algebraic Rust v2`** (`guard`, `..base`, `hole!` + postfix `expr?`), or **polyglot per-model wire selection**—minimizes BPE decode tokens, wall-clock repair latency, and escaped logic bugs (`AUC_heldout`) across frontier and compact models on multi-mutation stateful edits?
+
+### H36 — Edit Action-Space Granularity Shootout (`Whole-Cell` vs. `Atomic Per-Action Fn` vs. `Structured Clause Patch`) (Wave 1B — Planned)
+- **Question:** Holding the canonical operation-tree store and wire syntax constant, does addressing and swapping **atomic per-action Pure Fn slots** (`Vault.transfer`, `~20` lines) or **structured clause patches** outperform **whole-Cell replacement** (`~180` lines) on decode latency, token cost, and zero sibling-action collateral regressions across longitudinal mutations?
+
+### H37 — AX Counterfactual Repair Feedback (`mirage_why` & `mirage_why_not` Weighted MaxSMT) (Wave 2 — Planned)
+- **Question:** Does automatically returning causal branch slices (`mirage_why`) plus **Z3 Weighted MaxSMT minimal counterfactual input/state flips (`mirage_why_not`)** on failed checks and Scars significantly reduce agent repair turns, token burn, and compact-model failure rates compared to standard failure logs?
+
+### H38 — Unsupervised Collateral-Damage Detection & Z3 Frame-Proof Governance (`mirage_diff_reality`) (Wave 2 — Planned)
+- **Question:** On feature tickets containing planted collateral-damage traps (e.g., `||` vs. `&&` altering non-target user cohorts without violating safety invariants), how do three governance arms compare on False-Green escape rate, Autoimmunity (false rejection) rate, and cost: **(1)** Builder Self-Diff over `50k` replayed events, **(2)** Independent Cross-Vendor Change-Scope Judge + Z3 Frame Proof ($\forall x \notin \text{ChangeScope}: f_{\text{new}}(x) == f_{\text{old}}(x)$), and **(3)** Autonomous Z3 Frame Proof + Dual-Judge Ambiguity Escalation?
+
+### H39 — Noether Conservation Types (`conserved Quantity<Tag>`) & Nominal Tenant Symmetry (Wave 4 — Planned)
+- **Question:** Generalizing linear `Budget` (`L001`–`L003`) to user-declared conserved assets (`conserved Usd`, `split`/`merge`, capability-gated `Mint`/`Burn`) plus nominal `TenantId` permutation symmetry, does Layer-1 type checking eliminate `100%` of money/dust/quota creation bugs and cross-tenant BOLA leaks in `0 ms` without degrading Attempt-1 cold authoring accuracy on compact models?
+
+### H40 — Two-Sector Thermodynamic State & Surgical "Causal Tweezers" (`mirage excise` vs. `mirage rewind`) (Wave 3 — Planned)
+- **Question:** Under simulated live attacks mixed with `10,000` concurrent benign user transactions and mid-incident credential revocations, does partitioning state into **Reversible $\mathbb{Z}$-Set HAMT Deltas (`±ΔS`)** + an **Inflationary Forward-Only Entropy/Revocation Ledger** enable `mirage excise <bad_event>` to surgically undo *only* the exploit's future causal light cone (`0` lost unrelated user transactions, `0` un-revoked credentials) compared to global snapshot `mirage rewind`?
+
+### H41 — Danger-Gated Symbolic & Metamorphic Antibodies (Closing `P2Patch`'s `41%` Bypass Gap) (Wave 3 — Planned)
+- **Question:** Requiring Matzinger algebraic tissue-damage witnesses on Scar admission (`0%` Autoimmunity Rate), checking domain **Metamorphic Relations** (e.g., split-transfer fee subadditivity), lifting concrete `1–6` step `ExploitReceipt` Scars into parameterized symbolic properties (`ICE`/`LimICE`), and probing post-patch sibling variants before commit—by how much does Mirage reduce sibling-variant exploit bypasses relative to concrete-trace Scars alone?
+
+### H42 — Rename-Proof Structural Schema Slots & Bidirectional Edit Lenses (Wave 6 — Planned)
+- **Question:** Does decoupling permanent structural record/enum slot IDs (`slot #0`, `slot #1`) from display labels (`hash.rs` `Defect L-3`) and expressing schema evolution (`v1` $\leftrightarrow$ `v2`) via bidirectional **Edit Lenses** preserve Merkle hash stability across renames and enable zero-downtime multi-version Cell coexistence?
+
+### H43 — Perceus (`FBIP`) Native/Wasm Compilation & Exact `Decimal` Throughput (Wave 6 — Planned)
+- **Question:** Compiling canonical Mirage operation trees to native machine code / deterministic Wasm with **Perceus reference-counted in-place reuse** over persistent HAMTs (and native fixed-point `Decimal`), what throughput, tail-latency, and shadow-fork cost (`O(1)` root copy) does Mirage achieve relative to the `eval.rs` tree-walker and idiomatic Rust (`Axum`)?
+
+### H44 — Single-Graph Full-Stack Choreographies, DBSP Views & Legacy Strangler Cells (Wave 6 — Planned)
+- **Question:** Can AI agents build and evolve a complete end-to-end application (`@client` + `@server` + `@worker` **Choreography** with Lean-verified endpoint projection, `[pii]`-redacting incremental **DBSP** read views, and a `Landlock`/`seccomp` **Quarantined Legacy Cell**) inside one Mirage Organism with fewer cross-layer schema/auth bugs and lower token cost than multi-file TypeScript/Rust full-stack repositories?

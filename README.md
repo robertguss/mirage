@@ -33,10 +33,10 @@ All Phase-0 spikes (`01–08`) and Spike 09 Pilot v3 ran blind across frontier a
 ## Active Roadmap
 
 See [`docs/ROADMAP.md`](docs/ROADMAP.md) for full details and checklists:
-1. **Wave 1 — Language & Compiler Ergonomics (Core Done ✅):** Flat `guard` clauses, `Record { ..base, f: v }` spread, `Int[LO..=HI]` schema bounds, math/string builtins, span-pinpointed batched Z3 (`< 400 ms`), actionable Scar diffs, and 6 Spike 09 harness fixes (`selftest_v3` `14/14`, `30/30` workspace tests). Remaining optional polish: `hole!(name)` + postfix `?`.
-2. **Wave 2 — Direct Reality Programming & Unified Organism Runtime:** Unified `mirage` daemon (CAS + WAL + `< 1 ms` rewind), `mirage why` / `why-not` (Weighted MaxSMT counterfactuals), `mirage diff-reality`, and `mirage clone prod --scrub-pii`.
-3. **Waves 3–4 — Thermodynamic State, Symbolic Scars, `conserved` Types & `DDEC`:** Reversible HAMTs vs. forward-only Entropy Ledger (`mirage excise`), danger-gated symbolic Scars, linear `conserved Quantity<Tag>`, and `DDEC` inductive loop equivalence.
-4. **Wave 5 — Milestone Red-Team Gate (`k = 5` across Spikes `09–12`):** Full statistical-power external red-teaming (`Strix`, `Shannon`, `Promptfoo`) against `A0` (`Rust + proptest`) and `A0-RT`.
+1. **Wave 1A (Done ✅) & Wave 1B — Post-File Tree DB & AX Transport Shootout (`H35` + `H36`):** Step 2 core ergonomics landed (`guard`, `..base` spread, `Int[LO..=HI]` bounds, `< 400 ms` batched Z3 spans, Scar diffs). Next: replace `active_sources` text persistence with pure `IrExpr` tree storage and benchmark `TypeScript` vs. `Typed Python` vs. `Flat Rust v2` wire projections × `Atomic Per-Action Slots` vs. `Whole-Cell` edits.
+2. **Wave 2 — AX Direct Reality Superpowers & Unified Organism Daemon (`H37` + `H38`):** Unified `mirage` daemon, `mirage_why` / `mirage_why_not` (Weighted MaxSMT counterfactual repair feedback), `mirage_diff_reality` + Z3 Frame-Proof governance shootout, and `mirage clone prod --scrub-pii`.
+3. **Waves 3–4 — Thermodynamic State, Symbolic Scars, `conserved` Types & `DDEC` (`H39`–`H41`):** Reversible `±ΔS` HAMTs vs. forward-only Entropy Ledger (`mirage excise` Causal Tweezers), danger-gated symbolic/metamorphic Scars, linear `conserved Quantity<Tag>`, and `DDEC` unbounded loop equivalence.
+4. **Waves 5–6 — Milestone Red-Team Gate (`k = 5` across Spikes `09–12`) & Scale/Full-Stack Discovery (`H42`–`H44`):** Full statistical-power external red-teaming (`Strix`, `Shannon`, `Promptfoo`, Crow-AMSAA $\hat{\beta} < 1$), followed by rename-proof schema Edit Lenses, Perceus (`FBIP`) native/Wasm compilation + `Decimal`, and single-graph `@client`/`@server`/legacy-strangler applications.
 
 ---
 
@@ -45,14 +45,14 @@ See [`docs/ROADMAP.md`](docs/ROADMAP.md) for full details and checklists:
 
 | Path | Purpose |
 | --- | --- |
-| [`docs/ROADMAP.md`](docs/ROADMAP.md) | **Single Canonical Roadmap:** Completed milestones ledger, Waves 1–5 plan, and open architectural decisions |
+| [`docs/ROADMAP.md`](docs/ROADMAP.md) | **Single Canonical Roadmap:** Completed milestones ledger, aligned Pillars 1–5 decisions, and Waves 1B–6 plan |
 | [`docs/README.md`](docs/README.md) | Complete categorized documentation index |
-| [`docs/goat-architecture.md`](docs/goat-architecture.md) | **Architectural Manifesto:** Direct Reality Programming, physics-grounded primitives, `Path C` portfolio unification |
+| [`docs/goat-architecture.md`](docs/goat-architecture.md) | **AX-First & Molting-Organism Manifesto:** Disposable syntax over pure tree DB, AX counterfactuals, physics primitives, `Path C` DNA absorption |
 | [`docs/glossary.md`](docs/glossary.md) | **Domain Glossary:** Canonical definitions (`Organism`, `Cell`, `Pure Fn`, `Channel`, `Scar`) & Phase-0 alias map |
 | [`docs/organism-thesis.md`](docs/organism-thesis.md) | **Flagship Thesis:** Software as an Antifragile Living Organism & Mo comparison |
 | [`docs/phase-0.5-lab-plan.md`](docs/phase-0.5-lab-plan.md) | **Experimental Protocol:** Gate 0/1 (done) & Spikes `09–12` (`H31`–`H34`) benchmark protocol |
 | [`docs/nucleus.md`](docs/nucleus.md) | Ring 0 / 1 / 2 distillation & Phase-0 Spikes `01–08` scoreboard |
-| [`docs/hypotheses.md`](docs/hypotheses.md) | Falsifiable Hypothesis Register (`H1`–`H34`) |
+| [`docs/hypotheses.md`](docs/hypotheses.md) | Falsifiable Hypothesis Register (`H1`–`H44`) |
 | [`docs/style.md`](docs/style.md) | Mirage TigerStyle engineering laws |
 | [`docs/spec/ring0-spec.md`](docs/spec/ring0-spec.md) | Ring-0 grammar (`guard`, spread, `Int[LO..=HI]`), Merkle IR, Z3, runtime, and MCP spec |
 | [`docs/audits/`](docs/audits/) | Independent forensic audits, Gate-1 report, and completed remediation blueprints |

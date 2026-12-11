@@ -3,13 +3,13 @@
 Start here to navigate Mirage's vocabulary, thesis, empirical evidence, formal specifications, audits, and research dossiers.
 
 ## Roadmap, Vision & Core Vocabulary
-- [`ROADMAP.md`](ROADMAP.md) — **Single Source of Truth Roadmap:** Completed milestones ledger, Waves 1–5 active plan, and open architectural decisions.
-- [`goat-architecture.md`](goat-architecture.md) — **Architectural Manifesto (Pre-Decision Baseline):** Direct Reality Programming (`mirage why`/`why-not`, Reality Blast-Radius Receipts), physics-grounded primitives (`conserved`, Two-Sector State / Causal Tweezers, `CompCRC`, `DDEC`, Symbolic Scars), and `Path C` unification with `Mo`/`Dana`/`Rain`/`trusted-ts`.
+- [`ROADMAP.md`](ROADMAP.md) — **Single Source of Truth Roadmap:** Completed milestones ledger, aligned Pillars 1–5 decisions, and Waves 1B–6 discovery & red-team plan.
+- [`goat-architecture.md`](goat-architecture.md) — **AX-First & Molting-Organism Manifesto (Pillars 1–5 Aligned):** Disposable MCP syntax over pure operation-tree storage (`H35`–`H36`), AX counterfactuals & Z3 Frame Proofs (`H37`–`H38`), five testable physics primitives (`conserved`, Two-Sector State / Causal Tweezers, `CompCRC`, `DDEC`, Symbolic Scars), and `Path C` DNA absorption across `Mo`/`Dana`/`Rain`/`trusted-ts`.
 - [`glossary.md`](glossary.md) — **Domain Glossary:** Canonical definitions (`Organism`, `Cell`, `Pure Fn`, `Channel`, `Membrane`, `Scar`) and legacy Phase-0 alias map (`World`, `Box`, `Brick`, `Cable`).
 - [`organism-thesis.md`](organism-thesis.md) — **Flagship Thesis:** Software as an Antifragile Living Organism, inverting Lehman's Laws, and Mo comparison.
 - [`phase-0.5-lab-plan.md`](phase-0.5-lab-plan.md) — **Experimental Protocol (Spikes `09–12`):** Independent external red-team protocol (`Strix`, `Shannon`, `Promptfoo`, OpenRouter `deepseek-v4.1-flash-1017`) and `A0`/`A0-RT` `k = 5` controls *(Gate 0 ✅, Gate 1 ✅, Spike 09 Pilot v3 ✅; full `k = 5` scheduled for Wave 5 in [`ROADMAP.md`](ROADMAP.md))*.
 - [`nucleus.md`](nucleus.md) — **Ring 0 / 1 / 2 Distillation** and complete Phase-0 Empirical Spike Lab summary (`Spikes 01–08`, `225` blind runs).
-- [`hypotheses.md`](hypotheses.md) — **Falsifiable Hypothesis Register (`H1`–`H34`)** with empirical verdicts and links to raw telemetry.
+- [`hypotheses.md`](hypotheses.md) — **Falsifiable Hypothesis Register (`H1`–`H44`)** with empirical verdicts and discovery spike designs.
 - [`style.md`](style.md) — **Mirage TigerStyle Engineering Laws** (Safety → Performance → Experience, 70-line function cap, paired assertions, explicit bounds, zero inline comments).
 
 ## Technical Specifications
