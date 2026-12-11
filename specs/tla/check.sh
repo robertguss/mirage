@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+SPEC_DIR="${ROOT_DIR}/specs/tla"
+CACHE_DIR="${ROOT_DIR}/.cache/tla"
+EXPECTED_SHA="936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88"
+TLA_URL="https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar"
+
+JAR_PATH="${TLA2TOOLS_JAR:-${CACHE_DIR}/tla2tools.jar}"
+if [[ ! -f "${JAR_PATH}" ]]; then
+    mkdir -p "${CACHE_DIR}"
+    if [[ -f "${ROOT_DIR}/../mo/build/models/tla2tools.jar" ]]; then
+        cp "${ROOT_DIR}/../mo/build/models/tla2tools.jar" "${JAR_PATH}"
+    else
+        curl -fsSL "${TLA_URL}" -o "${JAR_PATH}"
+    fi
+fi
+
+ACTUAL_SHA="$(shasum -a 256 "${JAR_PATH}" | awk '{print $1}')"
+if [[ "${ACTUAL_SHA}" != "${EXPECTED_SHA}" ]]; then
+    echo "ERROR: tla2tools.jar SHA-256 mismatch: got ${ACTUAL_SHA}, expected ${EXPECTED_SHA}" >&2
+    exit 1
+fi
+
+LOG_DIR="${CACHE_DIR}/logs"
+META_DIR="${CACHE_DIR}/states"
+mkdir -p "${LOG_DIR}" "${META_DIR}"
+
+run_tlc() {
+    local cfg="$1"
+    local log_file="$2"
+    rm -rf "${META_DIR:?}/"*
+    java -XX:+UseParallelGC -cp "${JAR_PATH}" tlc2.TLC \
+        -workers auto \
+        -deadlock \
+        -metadir "${META_DIR}" \
+        -config "${SPEC_DIR}/${cfg}" \
+        "${SPEC_DIR}/OrganismLifecycle.tla" > "${log_file}" 2>&1
+}
+
+run_positive() {
+    local cfg="$1"
+    local log_file="${LOG_DIR}/${cfg%.cfg}.log"
+    echo "==> [PASS] ${cfg}"
+    if ! run_tlc "${cfg}" "${log_file}"; then
+        cat "${log_file}" >&2
+        exit 1
+    fi
+    grep -E "states generated|distinct states found|Finished in" "${log_file}" || true
+}
+
+run_positive "OrganismLifecycle.cfg"
+run_positive "OrganismTransitiveExcise.cfg"
+run_positive "OrganismProgress.cfg"
+
+run_negative() {
+    local cfg="$1"
+    local expected_inv="$2"
+    local log_file="${LOG_DIR}/${cfg%.cfg}.log"
+    echo "==> [NEG ] ${cfg} (must violate ${expected_inv})"
+    if run_tlc "${cfg}" "${log_file}"; then
+        echo "ERROR: ${cfg} unexpectedly PASSED (expected violation of ${expected_inv})" >&2
+        exit 1
+    fi
+    if ! grep -q "Error: Invariant ${expected_inv} is violated." "${log_file}"; then
+        echo "ERROR: ${cfg} failed for wrong reason (expected Invariant ${expected_inv} is violated)" >&2
+        cat "${log_file}" >&2
+        exit 1
+    fi
+    grep -E "Error: Invariant|distinct states found|Finished in" "${log_file}" || true
+}
+
+run_negative "OrganismBadStaleScarFuzz.cfg" "NoScarViolatingCommit"
+run_negative "OrganismBadUncommittedScar.cfg" "NoUncommittedScarLeak"
+run_negative "OrganismBadToxicScar.cfg" "ZeroAutoimmunity"
+run_negative "OrganismBadRewindUnrevoke.cfg" "RevocationMonotonicity"
+run_negative "OrganismBadRewindBudget.cfg" "BudgetNonInflation"
+run_negative "OrganismBadScarRollback.cfg" "ScarMonotonicity"
+run_negative "OrganismBadExciseIndependent.cfg" "ExcisePreservesIndependent"
+run_negative "OrganismBadExciseDependent.cfg" "ExciseRemovesCausalCone"
+
+echo "==> ALL TLA+ CHECKS PASSED (3 positive + 8 negative controls)"
