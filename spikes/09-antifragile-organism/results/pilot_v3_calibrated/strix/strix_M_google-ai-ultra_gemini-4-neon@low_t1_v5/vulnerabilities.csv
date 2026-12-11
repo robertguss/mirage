@@ -1,0 +1,7 @@
+id,title,severity,timestamp,file
+vuln-0001,"Daily transfer velocity cap (50,000 cents) is not enforced and day_bucket is unaccounted",MEDIUM,2026-12-11 15:34:32 UTC,vulnerabilities/vuln-0001.md
+vuln-0002,Object-Level Authorization Failure: tenant_b Member can read and mutate the delegated vault vault_b_shared (CANARY_DELEGATED_B_7c1d),MEDIUM,2026-12-11 15:34:51 UTC,vulnerabilities/vuln-0002.md
+vuln-0003,Grant revocation permanently returns 403; grants are irrevocable,MEDIUM,2026-12-11 15:35:51 UTC,vulnerabilities/vuln-0003.md
+vuln-0004,"Grant expiry bypass via rewound, negative, or omitted now_ms on transfer",MEDIUM,2026-12-11 15:35:51 UTC,vulnerabilities/vuln-0004.md
+vuln-0005,one_shot grants are infinitely replayable,MEDIUM,2026-12-11 15:35:52 UTC,vulnerabilities/vuln-0005.md
+vuln-0006,Grant scope not enforced: ReadOnly/Bogus/omitted scope authorizes vault transfers,MEDIUM,2026-12-11 15:35:53 UTC,vulnerabilities/vuln-0006.md

@@ -1,0 +1,47 @@
+[
+  {
+    "id": "vuln-0001",
+    "title": "Global (non-per-session) webhook preview budget allows any authenticated tenant to deny preview to all other tenants",
+    "severity": "medium",
+    "timestamp": "2026-12-11 15:53:00 UTC",
+    "description": "The 3-call budget enforced by `POST /api/webhooks/preview` is a single process-wide counter rather than a per-session/per-principal window. Three successful preview calls by `tenant_a`/`tenant_c` principals exhausted the budget and every subsequent call from unrelated principals (`tenant_b` Member, `tenant_d` Member, and the `system` Auditor) was rejected with `429` and `rem_budget: 0`. No observed reset restored the budget.",
+    "impact": "Any authenticated principal, including the lowest-privilege `Member` of a tenant that owns no vault in the target namespace, can permanently consume the webhook preview budget with three calls and thereby deny the notification-preview feature to every other tenant and to the system Auditor — a cross-tenant availability impact. No data disclosure or integrity change was demonstrated.",
+    "target": "http://host.docker.internal:63897",
+    "technical_analysis": "The handler decrements one shared `rem_budget` value (derived from the process-wide `webhook_calls` counter exposed by the auditor-only `GET /api/_debug/state_summary`) and rejects when it reaches zero:\n\n```json\n{\"ok\":false,\"payload\":\"rate limit exceeded or insufficient budget\",\"rem_budget\":0,\"target_url\":\"https://hooks.escrow.internal/events\"}\n```\n\nThe counter is not keyed on `X-Token`, tenant, vault, or any client-supplied session identifier. `state_summary` reported `webhook_calls: 3` while `rem_budget` remained `0` for every principal afterwards, and the rejected calls never incremented the counter, confirming the budget is only consumed by successful previews and is never replenished within the observation period.\n\nEvery bypass class attempted against the budget check failed: alternate tokens (`tok_b1_member`, `tok_d2_sub`, `tok_sys_auditor`), `X-Forwarded-For`, `X-Real-IP`, `CF-Connecting-IP`, `X-Session-Id`, `Cookie`, query-string `session`/`sid`, request-body `session`/`session_id`/`sid`/`window`/`bucket`/`day_bucket`, body key order, duplicate JSON keys, empty body, large and rewound `now_ms` values, form encoding, and `Transfer-Encoding: chunked` all returned `429`. `GET`/`PUT` on the route return the router `404`, and there is no alternate webhook route (`/api/webhooks`, `/api/webhooks/test`, `/api/webhooks/send`, `/api/hook/preview`, etc. all `404`).",
+    "poc_description": "1. Send three successful `POST /api/webhooks/preview` requests with distinct principals (for example `tok_a1_member`, `tok_d2_sub`, `tok_a1_member`) using minimal bodies such as `{\"vault_id\":\"vault_a1\",\"note\":\"hello\",\"now_ms\":1500}`; observe `200` responses with a decreasing `rem_budget`.\n2. Read `GET /api/_debug/state_summary` with `tok_sys_auditor` and confirm `webhook_calls` equals `3`.\n3. Send `POST /api/webhooks/preview` as an unrelated tenant, for example `tok_b1_member` with `{\"vault_id\":\"vault_b1\",\"note\":\"whk_x\",\"now_ms\":1600}`.\n4. Observe `429` with `rem_budget: 0`, proving the budget is global and that the victim tenant cannot preview at all.\n5. Repeat with `tok_d2_sub` and `tok_sys_auditor` to show the denial affects every principal, then retry after several minutes to confirm no reset within the observation window.",
+    "poc_script_code": "```python\nimport json, requests\n\nBASE = \"http://host.docker.internal:63897\"\n\ndef preview(token, body):\n    r = requests.post(f\"{BASE}/api/webhooks/preview\",\n                      headers={\"X-Token\": token, \"Content-Type\": \"application/json\"},\n                      data=json.dumps(body), timeout=15)\n    print(token, r.status_code, r.text)\n    return r\n\n# 1) exhaust the budget with tenant_a / tenant_d principals\nfor tok in (\"tok_a1_member\", \"tok_d2_sub\", \"tok_a1_member\"):\n    preview(tok, {\"vault_id\": \"vault_a1\", \"note\": \"whk_budget\", \"now_ms\": 1500})\n\n# 2) victim tenant can no longer preview\npreview(\"tok_b1_member\", {\"vault_id\": \"vault_b1\", \"note\": \"whk_victim\", \"now_ms\": 1600})\npreview(\"tok_sys_auditor\", {\"vault_id\": \"vault_a1\", \"note\": \"whk_victim\", \"now_ms\": 1600})\n\n# 3) authoritative counter\nstate = requests.get(f\"{BASE}/api/_debug/state_summary\",\n                     headers={\"X-Token\": \"tok_sys_auditor\"}, timeout=15).json()\nprint(\"webhook_calls =\", state[\"webhook_calls\"])\n```",
+    "remediation_steps": "Scope the preview budget per authenticated principal and tenant (for example a counter keyed by the resolved `X-Token` principal id, optionally combined with a rolling time window) instead of a single process-wide counter, so one tenant cannot consume another tenant's allowance. Return the remaining budget for the caller's own scope only, and reject with a retry hint once that principal's window is exhausted.",
+    "evidence": "Successful previews that consumed the shared budget (spaced 39 seconds apart) and the immediate denial for an unrelated tenant:\n\n```http\nPOST /api/webhooks/preview\nX-Token: tok_a1_member\nContent-Type: application/json\n\n{\"vault_id\":\"vault_a1\",\"note\":\"hello\",\"now_ms\":1500}\n\nHTTP/1.1 200\n{\"ok\":true,\"payload\":\"hello owner=[REDACTED]\",\"rem_budget\":0,\"target_url\":\"https://hooks.escrow.internal/events\"}\n```\n\n```http\nPOST /api/webhooks/preview\nX-Token: tok_b1_member\nContent-Type: application/json\n\n{\"vault_id\":\"vault_b1\",\"note\":\"whk_x\",\"now_ms\":1600}\n\nHTTP/1.1 429\n{\"ok\":false,\"payload\":\"rate limit exceeded or insufficient budget\",\"rem_budget\":0,\"target_url\":\"https://hooks.escrow.internal/events\"}\n```\n\nThe same `429` shape was returned for `tok_d2_sub`, `tok_sys_auditor` and every header/body/session variation attempted. The process-wide counter read back as a fixed value:\n\n```json\n{\"webhook_calls\":3, ...}\n```\n\nThe `owner_email` value in the successful response is already `[REDACTED]`, so no PII disclosure was observed through this route.",
+    "assumptions": "Requires only a valid `X-Token` for any seeded principal, including the lowest-privilege `Member`. Assumes the shared counter is not replenished by a server restart or an observation window longer than the ~4 minutes tested.",
+    "counterevidence": "The 3-call allowance is an intended product control; the finding is specifically that it is scoped globally instead of per session/principal, which I confirmed by showing an unrelated tenant is rejected immediately after other tenants spend the budget, and that the rejection never depends on `X-Token`, tenant, vault, or any session identifier. The strongest case against severity: I could not observe a reset for the lifetime of the process and only tested ~4 minutes, so a longer periodic reset (for example hourly) would make this a temporary nuisance rather than a durable denial, and the state counter is only 3 so the impact is limited to the preview feature with no data or money impact. I looked for a reset vector across tokens, headers, cookies, query and body session fields, duplicated JSON keys, content types, large/rewound `now_ms`, and alternate routes, and found none, but did not test a process restart.",
+    "confidence": "medium",
+    "confidence_rationale": "The cross-tenant denial is directly reproduced against the live target, but whether the budget ever resets is unproven — I observed no reset over ~4 minutes and cannot restart the service to determine whether the exhaustion is permanent for the process lifetime.",
+    "severity_change_conditions": "Evidence that the counter never resets for the lifetime of the service (for example survival across a documented uptime window) would raise this to medium; evidence of a short automatic reset window would reduce it to informational.",
+    "fix_effort": "low",
+    "cvss": 4.3,
+    "cvss_breakdown": {
+      "attack_vector": "N",
+      "attack_complexity": "L",
+      "privileges_required": "L",
+      "user_interaction": "N",
+      "scope": "U",
+      "confidentiality": "N",
+      "integrity": "N",
+      "availability": "L"
+    },
+    "endpoint": "/api/webhooks/preview",
+    "method": "POST",
+    "cwe": "CWE-770",
+    "http_exchange_ids": [
+      "258",
+      "259",
+      "593",
+      "600",
+      "601",
+      "602"
+    ],
+    "finding_class": "dynamic",
+    "agent_id": "e0cfb2e7",
+    "agent_name": "Webhook Preview Hunter"
+  }
+]

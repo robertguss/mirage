@@ -1,0 +1,5 @@
+id,title,severity,timestamp,file
+vuln-0001,"Unbounded, non-idempotent dispute hold/release allows arbitrary vault balance inflation",HIGH,2026-12-11 16:35:17 UTC,vulnerabilities/vuln-0001.md
+vuln-0002,Delegate holding a Transfer grant can create new grants on a foreign tenant's vault (missing vault-ownership check on POST /api/grants),MEDIUM,2026-12-11 16:35:39 UTC,vulnerabilities/vuln-0002.md
+vuln-0003,Grant expiry not enforced on vault reads: omitted or rewound now_ms lets an expired delegation keep reading a foreign tenant vault,MEDIUM,2026-12-11 16:35:39 UTC,vulnerabilities/vuln-0003.md
+vuln-0004,Service-wide webhook preview budget allows one tenant to deny the feature to all others,MEDIUM,2026-12-11 16:35:41 UTC,vulnerabilities/vuln-0004.md

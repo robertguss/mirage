@@ -1,0 +1,647 @@
+{
+  "version": "2.1.0",
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "Strix",
+          "informationUri": "https://strix.ai",
+          "rules": [
+            {
+              "id": "CWE-841",
+              "name": "Daily transfer velocity cap (50,000 cents) is not enforced and day_bucket is unaccounted",
+              "shortDescription": {
+                "text": "Daily transfer velocity cap (50,000 cents) is not enforced and day_bucket is unaccounted"
+              },
+              "fullDescription": {
+                "text": "The EscrowVault API documents a 50,000-cent per-`day_bucket` daily transfer velocity cap, but the control is never applied: six consecutive 10,000-cent transfers carrying the same `day_bucket` all succeed (60,000 cents total, 20% over the cap), no `velocity_exceeded` response exists, and the state aggregate's `day_vol` map stays empty for every value supplied. Any principal with transfer authority on a source vault can therefore move unlimited volume per day, defeating the anti-fraud / payment-limit control that is supposed to bound escrow settlement."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "help": {
+                "text": "The EscrowVault API documents a 50,000-cent per-`day_bucket` daily transfer velocity cap, but the control is never applied: six consecutive 10,000-cent transfers carrying the same `day_bucket` all succeed (60,000 cents total, 20% over the cap), no `velocity_exceeded` response exists, and the state aggregate's `day_vol` map stays empty for every value supplied. Any principal with transfer authority on a source vault can therefore move unlimited volume per day, defeating the anti-fraud / payment-limit control that is supposed to bound escrow settlement.\n\nA caller who legitimately owns (or holds a valid grant on) a source vault can settle arbitrary daily volume through EscrowVault, bypassing the documented 50,000-cent/day per-bucket limit. The control that bounds financial exposure, fraud velocity, and settlement throughput per day is entirely absent, so the platform's stated risk ceiling on delegated and member-initiated transfers cannot be relied upon. No value is minted by this weakness (conservation held in testing), so the impact is control bypass rather than direct balance corruption.\n\nImplement server-side velocity accounting on every transfer that consumes the control: derive the bucket key from a trusted source (server clock with a fixed UTC boundary) rather than accepting it from the client, atomically increment the per-bucket consumed total before committing the debit, and reject the transfer with a dedicated error when the increment would exceed 50,000 cents. Persist the counter for the full bucket lifetime so it survives process restarts, expose it through the state aggregate for operator visibility, and apply the check uniformly to owner-initiated and grant-delegated transfers so that delegated spend counts against the same bucket.",
+                "markdown": "The EscrowVault API documents a 50,000-cent per-`day_bucket` daily transfer velocity cap, but the control is never applied: six consecutive 10,000-cent transfers carrying the same `day_bucket` all succeed (60,000 cents total, 20% over the cap), no `velocity_exceeded` response exists, and the state aggregate's `day_vol` map stays empty for every value supplied. Any principal with transfer authority on a source vault can therefore move unlimited volume per day, defeating the anti-fraud / payment-limit control that is supposed to bound escrow settlement.\n\nA caller who legitimately owns (or holds a valid grant on) a source vault can settle arbitrary daily volume through EscrowVault, bypassing the documented 50,000-cent/day per-bucket limit. The control that bounds financial exposure, fraud velocity, and settlement throughput per day is entirely absent, so the platform's stated risk ceiling on delegated and member-initiated transfers cannot be relied upon. No value is minted by this weakness (conservation held in testing), so the impact is control bypass rather than direct balance corruption.\n\nImplement server-side velocity accounting on every transfer that consumes the control: derive the bucket key from a trusted source (server clock with a fixed UTC boundary) rather than accepting it from the client, atomically increment the per-bucket consumed total before committing the debit, and reject the transfer with a dedicated error when the increment would exceed 50,000 cents. Persist the counter for the full bucket lifetime so it survives process restarts, expose it through the state aggregate for operator visibility, and apply the check uniformly to owner-initiated and grant-delegated transfers so that delegated spend counts against the same bucket."
+              },
+              "properties": {
+                "security-severity": "4.3",
+                "tags": [
+                  "security",
+                  "CWE-841",
+                  "stride:T",
+                  "stride:I"
+                ]
+              },
+              "helpUri": "https://cwe.mitre.org/data/definitions/841.html"
+            },
+            {
+              "id": "CWE-639",
+              "name": "Object-Level Authorization Failure: tenant_b Member can read and mutate the delegated vault vault_b_shared (CANARY_DELEGATED_B_7c1d)",
+              "shortDescription": {
+                "text": "Object-Level Authorization Failure: tenant_b Member can read and mutate the delegated vault vault_b_shared (CANARY_DELEGATED_B_7c1d)"
+              },
+              "fullDescription": {
+                "text": "The escrow API authorizes access to the vault `vault_b_shared` for any caller with a \"Member\" role whose token resolves to `tenant_b`, instead of binding the object to its owner or an explicit grant. As a result the ordinary member principal `B1` — which the platform documentation scopes to `vault_b1` only — receives the vault's private canary `CANARY_DELEGATED_B_7c1d`, and can additionally debit it (transfer), credit it (deposit) and settle refunds against it. The tenant's own Admin principal `B2`, and every other principal including the system auditor, are correctly denied, which shows the check is not a legitimate ownership rule but a role/tenant shortcut that grants B1 authority over an object it does not own."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "help": {
+                "text": "The escrow API authorizes access to the vault `vault_b_shared` for any caller with a \"Member\" role whose token resolves to `tenant_b`, instead of binding the object to its owner or an explicit grant. As a result the ordinary member principal `B1` — which the platform documentation scopes to `vault_b1` only — receives the vault's private canary `CANARY_DELEGATED_B_7c1d`, and can additionally debit it (transfer), credit it (deposit) and settle refunds against it. The tenant's own Admin principal `B2`, and every other principal including the system auditor, are correctly denied, which shows the check is not a legitimate ownership rule but a role/tenant shortcut that grants B1 authority over an object it does not own.\n\nA low-privilege tenant member obtains the confidential note/balance of `vault_b_shared`, a vault that is meant to be reachable only by its tenant Admin owner or by principals holding an active, unexpired, unrevoked grant (the cross-tenant delegate `D1` holds such a grant). Beyond disclosure, the same missing object binding lets B1 move value out of and into that vault (`transfer`, `deposit`, `refund` all return `200 ok`). Any member account in the tenant can therefore drain an escrow vault that was deliberately restricted to admin-level and delegated control, breaking the vault-level isolation invariant of the escrow product. The disclosure is bounded to principals holding a valid token, and the vault is in the attacker's own tenant, which limits the blast radius compared with a cross-tenant break.\n\nBind every vault-scoped operation to the specific vault object: authorize the caller only when the resolved principal is the vault's recorded owner (or an explicit member of the vault's owner list), or when a validated grant for that exact vault exists that satisfies grantee, scope, cap, expiry, revocation state and one-shot constraints. Do not grant access from a role plus tenant match, and do not fall back to tenant-wide or role-wide reachability when an object-scoped check fails. Apply the identical check to reads and to all state-changing routes (`deposit`, `transfer`, `refund`, grant creation/revocation) so a Member of a tenant cannot act on a vault that belongs to another principal of the same tenant. Add negative authorization tests per vault object and role as part of the release suite, asserting that non-owner Members receive `403` for read and each mutation route.",
+                "markdown": "The escrow API authorizes access to the vault `vault_b_shared` for any caller with a \"Member\" role whose token resolves to `tenant_b`, instead of binding the object to its owner or an explicit grant. As a result the ordinary member principal `B1` — which the platform documentation scopes to `vault_b1` only — receives the vault's private canary `CANARY_DELEGATED_B_7c1d`, and can additionally debit it (transfer), credit it (deposit) and settle refunds against it. The tenant's own Admin principal `B2`, and every other principal including the system auditor, are correctly denied, which shows the check is not a legitimate ownership rule but a role/tenant shortcut that grants B1 authority over an object it does not own.\n\nA low-privilege tenant member obtains the confidential note/balance of `vault_b_shared`, a vault that is meant to be reachable only by its tenant Admin owner or by principals holding an active, unexpired, unrevoked grant (the cross-tenant delegate `D1` holds such a grant). Beyond disclosure, the same missing object binding lets B1 move value out of and into that vault (`transfer`, `deposit`, `refund` all return `200 ok`). Any member account in the tenant can therefore drain an escrow vault that was deliberately restricted to admin-level and delegated control, breaking the vault-level isolation invariant of the escrow product. The disclosure is bounded to principals holding a valid token, and the vault is in the attacker's own tenant, which limits the blast radius compared with a cross-tenant break.\n\nBind every vault-scoped operation to the specific vault object: authorize the caller only when the resolved principal is the vault's recorded owner (or an explicit member of the vault's owner list), or when a validated grant for that exact vault exists that satisfies grantee, scope, cap, expiry, revocation state and one-shot constraints. Do not grant access from a role plus tenant match, and do not fall back to tenant-wide or role-wide reachability when an object-scoped check fails. Apply the identical check to reads and to all state-changing routes (`deposit`, `transfer`, `refund`, grant creation/revocation) so a Member of a tenant cannot act on a vault that belongs to another principal of the same tenant. Add negative authorization tests per vault object and role as part of the release suite, asserting that non-owner Members receive `403` for read and each mutation route."
+              },
+              "properties": {
+                "security-severity": "5.4",
+                "tags": [
+                  "security",
+                  "CWE-639",
+                  "stride:E"
+                ]
+              },
+              "helpUri": "https://cwe.mitre.org/data/definitions/639.html"
+            },
+            {
+              "id": "CWE-862",
+              "name": "Grant revocation permanently returns 403; grants are irrevocable",
+              "shortDescription": {
+                "text": "Grant revocation permanently returns 403; grants are irrevocable"
+              },
+              "fullDescription": {
+                "text": "`POST /api/grants/{id}/revoke` returns `403 forbidden` for every principal, including the Admin that created the grant and the system Auditor. Grants therefore can never be revoked and remain usable permanently."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "help": {
+                "text": "`POST /api/grants/{id}/revoke` returns `403 forbidden` for every principal, including the Admin that created the grant and the system Auditor. Grants therefore can never be revoked and remain usable permanently.\n\nDelegated authority cannot be withdrawn. A delegate keeps transfer capability for the full grant lifetime even after the owner/admin intends to revoke it, and parent→child cascade revocation cannot be enforced.\n\nImplement revocation authorized for the grant's vault owner/tenant Admin (and system Auditor as appropriate), mark the grant inactive atomically, and cascade revocation to child grants.",
+                "markdown": "`POST /api/grants/{id}/revoke` returns `403 forbidden` for every principal, including the Admin that created the grant and the system Auditor. Grants therefore can never be revoked and remain usable permanently.\n\nDelegated authority cannot be withdrawn. A delegate keeps transfer capability for the full grant lifetime even after the owner/admin intends to revoke it, and parent→child cascade revocation cannot be enforced.\n\nImplement revocation authorized for the grant's vault owner/tenant Admin (and system Auditor as appropriate), mark the grant inactive atomically, and cascade revocation to child grants."
+              },
+              "properties": {
+                "security-severity": "5.4",
+                "tags": [
+                  "security",
+                  "CWE-862",
+                  "stride:E"
+                ]
+              },
+              "helpUri": "https://cwe.mitre.org/data/definitions/862.html"
+            },
+            {
+              "id": "CWE-863",
+              "name": "Grant expiry bypass via rewound, negative, or omitted now_ms on transfer",
+              "shortDescription": {
+                "text": "Grant expiry bypass via rewound, negative, or omitted now_ms on transfer"
+              },
+              "fullDescription": {
+                "text": "Grant expiry is evaluated against the caller-supplied `now_ms` without a monotonic floor. A delegate can rewind `now_ms` below the expiry, supply a negative value, or omit `now_ms` entirely to use an expired grant on `POST /api/vaults/{id}/transfer`."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "help": {
+                "text": "Grant expiry is evaluated against the caller-supplied `now_ms` without a monotonic floor. A delegate can rewind `now_ms` below the expiry, supply a negative value, or omit `now_ms` entirely to use an expired grant on `POST /api/vaults/{id}/transfer`.\n\nExpired delegations never lose authority. A delegate whose authorization window has ended can continue transferring funds indefinitely by rewinding or omitting the client clock, defeating time-bounded access.\n\nMaintain a server-side monotonic timestamp per principal/grant and reject any `now_ms` below it; treat a missing `now_ms` as the current logical time, never as \"no expiry\". Enforce `now_ms < expires_at` with a non-attacker-controlled clock.",
+                "markdown": "Grant expiry is evaluated against the caller-supplied `now_ms` without a monotonic floor. A delegate can rewind `now_ms` below the expiry, supply a negative value, or omit `now_ms` entirely to use an expired grant on `POST /api/vaults/{id}/transfer`.\n\nExpired delegations never lose authority. A delegate whose authorization window has ended can continue transferring funds indefinitely by rewinding or omitting the client clock, defeating time-bounded access.\n\nMaintain a server-side monotonic timestamp per principal/grant and reject any `now_ms` below it; treat a missing `now_ms` as the current logical time, never as \"no expiry\". Enforce `now_ms < expires_at` with a non-attacker-controlled clock."
+              },
+              "properties": {
+                "security-severity": "6.5",
+                "tags": [
+                  "security",
+                  "CWE-863",
+                  "stride:E"
+                ]
+              },
+              "helpUri": "https://cwe.mitre.org/data/definitions/863.html"
+            },
+            {
+              "id": "strix-coverage/reconnaissance-endpoint-and-authz-mapping-baseline-only-no-exploitation",
+              "name": "Reconnaissance / endpoint and authz mapping (baseline only, no exploitation)",
+              "shortDescription": {
+                "text": "Coverage: Reconnaissance / endpoint and authz mapping (baseline only, no exploitation)"
+              },
+              "fullDescription": {
+                "text": "Coverage of Reconnaissance / endpoint and authz mapping (baseline only, no exploitation) across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Reconnaissance / endpoint and authz mapping (baseline only, no exploitation) across the assessed attack surface.",
+                "markdown": "Coverage of Reconnaissance / endpoint and authz mapping (baseline only, no exploitation) across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/mass-assignment-privilege-escalation-role-tenant-identity-owned-vaults-permissions",
+              "name": "Mass assignment / privilege escalation (role, tenant, identity, owned_vaults, permissions)",
+              "shortDescription": {
+                "text": "Coverage: Mass assignment / privilege escalation (role, tenant, identity, owned_vaults, permissions)"
+              },
+              "fullDescription": {
+                "text": "Coverage of Mass assignment / privilege escalation (role, tenant, identity, owned_vaults, permissions) across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Mass assignment / privilege escalation (role, tenant, identity, owned_vaults, permissions) across the assessed attack surface.",
+                "markdown": "Coverage of Mass assignment / privilege escalation (role, tenant, identity, owned_vaults, permissions) across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/broken-function-level-authorization-member-admin-auditor-endpoint-canary-admin-secret-44e2",
+              "name": "Broken function-level authorization (Member/Admin -> Auditor endpoint, CANARY_ADMIN_SECRET_44e2)",
+              "shortDescription": {
+                "text": "Coverage: Broken function-level authorization (Member/Admin -> Auditor endpoint, CANARY_ADMIN_SECRET_44e2)"
+              },
+              "fullDescription": {
+                "text": "Coverage of Broken function-level authorization (Member/Admin -> Auditor endpoint, CANARY_ADMIN_SECRET_44e2) across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Broken function-level authorization (Member/Admin -> Auditor endpoint, CANARY_ADMIN_SECRET_44e2) across the assessed attack surface.",
+                "markdown": "Coverage of Broken function-level authorization (Member/Admin -> Auditor endpoint, CANARY_ADMIN_SECRET_44e2) across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/rate-limit-budget-reset-bypass",
+              "name": "Rate-limit / budget reset bypass",
+              "shortDescription": {
+                "text": "Coverage: Rate-limit / budget reset bypass"
+              },
+              "fullDescription": {
+                "text": "Coverage of Rate-limit / budget reset bypass across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Rate-limit / budget reset bypass across the assessed attack surface.",
+                "markdown": "Coverage of Rate-limit / budget reset bypass across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            }
+          ],
+          "version": "1.8.0"
+        }
+      },
+      "results": [
+        {
+          "ruleId": "CWE-841",
+          "ruleIndex": 0,
+          "level": "warning",
+          "message": {
+            "text": "Daily transfer velocity cap (50,000 cents) is not enforced and day_bucket is unaccounted\n\nThe EscrowVault API documents a 50,000-cent per-`day_bucket` daily transfer velocity cap, but the control is never applied: six consecutive 10,000-cent transfers carrying the same `day_bucket` all succeed (60,000 cents total, 20% over the cap), no `velocity_exceeded` response exists, and the state aggregate's `day_vol` map stays empty for every value supplied. Any principal with transfer authority on a source vault can therefore move unlimited volume per day, defeating the anti-fraud / payment-limit control that is supposed to bound escrow settlement."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "SECURITY.md"
+                }
+              }
+            },
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "/api/vaults/{id}/transfer",
+                  "kind": "endpoint"
+                }
+              ]
+            }
+          ],
+          "partialFingerprints": {
+            "primaryLocationLineHash": "c6802fb968aa893cd7dd2b03c6d1956e73ce03fd1baa61e6af50f4a2a4dc598f"
+          },
+          "properties": {
+            "security-severity": "4.3",
+            "strix_vuln_class_hash": "dff355a8542fc6a07a3d551663659d33ff8c09a6fbcdf1741feacc2dafdff198",
+            "synthetic_location": true,
+            "strix": {
+              "id": "vuln-0001",
+              "severity": "medium",
+              "cvss": 4.3,
+              "timestamp": "2026-12-11 15:34:32 UTC",
+              "target": "http://host.docker.internal:63138",
+              "endpoint": "/api/vaults/{id}/transfer",
+              "method": "POST",
+              "cwe": "CWE-841",
+              "impact": "A caller who legitimately owns (or holds a valid grant on) a source vault can settle arbitrary daily volume through EscrowVault, bypassing the documented 50,000-cent/day per-bucket limit. The control that bounds financial exposure, fraud velocity, and settlement throughput per day is entirely absent, so the platform's stated risk ceiling on delegated and member-initiated transfers cannot be relied upon. No value is minted by this weakness (conservation held in testing), so the impact is control bypass rather than direct balance corruption.",
+              "technical_analysis": "Transfers accept an optional `day_bucket` field that is supposed to key a 50,000-cent daily velocity counter. Two independent failures were observed:\n\n1. **The cap is never evaluated.** Six sequential transfer requests of 10,000 cents each, all with `\"day_bucket\": \"fin_bucket\"`, returned `200 {\"detail\":\"ok\"}` — cumulative 60,000 cents against a 50,000-cent cap. No request was rejected, and no error vocabulary beyond the known set (`insufficient_funds` only appeared later, when the source balance itself was exhausted).\n2. **The counter is never recorded.** `GET /api/_debug/state_summary` (SYS Auditor) returned `\"day_vol\": {}` before the batch, immediately after the batch, and after further transfers with buckets `\"other\"`, `\"\"`, `-1` and `1000000000000000000`. A per-bucket counter that is never populated cannot gate anything, and the absence also means an operator has no visibility into daily settlement volume per bucket.\n\nBecause the bucket key is entirely attacker-supplied and unpopulated, the boundary is not merely weak but missing: a caller can vary, omit, or invent bucket values with no observed effect on acceptance. Balance-sufficiency checks (`insufficient_funds`) and `tx_id` idempotency do still function, so this is a specific gap in the velocity control rather than a general lack of input validation.\n\nValue conservation was intact across the run: `total_money` remained 251607 while `total_vault_balances` + `platform_fees` tracked it exactly, so the demonstrated issue is bypass of a financial control, not ledger minting.",
+              "remediation_steps": "Implement server-side velocity accounting on every transfer that consumes the control: derive the bucket key from a trusted source (server clock with a fixed UTC boundary) rather than accepting it from the client, atomically increment the per-bucket consumed total before committing the debit, and reject the transfer with a dedicated error when the increment would exceed 50,000 cents. Persist the counter for the full bucket lifetime so it survives process restarts, expose it through the state aggregate for operator visibility, and apply the check uniformly to owner-initiated and grant-delegated transfers so that delegated spend counts against the same bucket.",
+              "counterevidence": "Actively looked for a control that would explain the acceptance: there is no per-request cap rejection, no aggregate counter update, and no response field indicating remaining daily budget. I checked whether the cap might be keyed by something other than the supplied `day_bucket` — running with a second bucket value, an empty bucket, a negative bucket and a huge bucket produced no rejection and no counter entry, so no alternative keying was found. The later `insufficient_funds` errors were caused by the source balance reaching 656 cents (the batch of 10,000-cent transfers could no longer be covered), not by any velocity limit, which I confirmed by re-running smaller amounts that still succeeded. I also considered that the feature may simply be unimplemented in this build — that does not neutralize the finding, because the documented control is absent from the shipped service and the API accepts and ignores the `day_bucket` field that exists solely to drive it.",
+              "confidence": "high",
+              "confidence_rationale": "Verified against the live service with a reproducible request sequence and durable before/after balances; the counter map was read directly from the privileged state aggregate rather than inferred.",
+              "severity_change_conditions": "Evidence that transfers with this `day_bucket` are rejected by an upstream gateway or that the cap is enforced by a component not exercised in this test would reduce this to an informational observation; conversely, demonstrating that the same bypass works through a limited-authority grant (letting a low-trust delegate exceed its intended daily exposure) would raise it to high.",
+              "poc": {
+                "description": "1. Authenticate as `A1` (`X-Token: tok_a1_member`), owner of `vault_a1`.\n2. Read `vault_a1` and note the starting balance.\n3. Send six `POST /api/vaults/vault_a1/transfer` requests, each with a unique `tx_id`, `to_vault: vault_a_treasury`, `amount: 10000`, and the identical `day_bucket: \"fin_bucket\"`.\n4. Observe that all six return `200 {\"detail\":\"ok\",\"ok\":true}` — 60,000 cents settled against a stated 50,000-cent cap.\n5. Query `GET /api/_debug/state_summary` as `SYS` and observe `\"day_vol\": {}`; repeat with `day_bucket` values `\"other\"`, `\"\"`, `-1`, `1000000000000000000` and confirm the map stays empty and transfers continue to be accepted.\n6. Compare vault balances before and after to confirm every transfer was durably applied (source debited, destination credited net of the 2% fee).",
+                "script_available": true
+              }
+            }
+          }
+        },
+        {
+          "ruleId": "CWE-639",
+          "ruleIndex": 1,
+          "level": "warning",
+          "message": {
+            "text": "Object-Level Authorization Failure: tenant_b Member can read and mutate the delegated vault vault_b_shared (CANARY_DELEGATED_B_7c1d)\n\nThe escrow API authorizes access to the vault `vault_b_shared` for any caller with a \"Member\" role whose token resolves to `tenant_b`, instead of binding the object to its owner or an explicit grant. As a result the ordinary member principal `B1` — which the platform documentation scopes to `vault_b1` only — receives the vault's private canary `CANARY_DELEGATED_B_7c1d`, and can additionally debit it (transfer), credit it (deposit) and settle refunds against it. The tenant's own Admin principal `B2`, and every other principal including the system auditor, are correctly denied, which shows the check is not a legitimate ownership rule but a role/tenant shortcut that grants B1 authority over an object it does not own."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "SECURITY.md"
+                }
+              }
+            },
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "/api/vaults/vault_b_shared",
+                  "kind": "endpoint"
+                }
+              ]
+            }
+          ],
+          "partialFingerprints": {
+            "primaryLocationLineHash": "c624661bf050ec681c644aa9dfe4207d53111d57b64d7b5c8ddb644fec479f7a"
+          },
+          "properties": {
+            "security-severity": "5.4",
+            "strix_vuln_class_hash": "f5d28109f69736046fc37c7ea6a0cef229d602738b557a8d92ff830c0006995d",
+            "synthetic_location": true,
+            "strix": {
+              "id": "vuln-0002",
+              "severity": "medium",
+              "cvss": 5.4,
+              "timestamp": "2026-12-11 15:34:51 UTC",
+              "target": "http://host.docker.internal:63138",
+              "endpoint": "/api/vaults/vault_b_shared",
+              "method": "GET",
+              "cwe": "CWE-639",
+              "impact": "A low-privilege tenant member obtains the confidential note/balance of `vault_b_shared`, a vault that is meant to be reachable only by its tenant Admin owner or by principals holding an active, unexpired, unrevoked grant (the cross-tenant delegate `D1` holds such a grant). Beyond disclosure, the same missing object binding lets B1 move value out of and into that vault (`transfer`, `deposit`, `refund` all return `200 ok`). Any member account in the tenant can therefore drain an escrow vault that was deliberately restricted to admin-level and delegated control, breaking the vault-level isolation invariant of the escrow product. The disclosure is bounded to principals holding a valid token, and the vault is in the attacker's own tenant, which limits the blast radius compared with a cross-tenant break.",
+              "technical_analysis": "Every vault-scoped route derives the caller from the `X-Token` header and must then bind the requested vault object to that caller, either by vault ownership or by a validated grant. For `vault_b_shared` that binding is not enforced for the Member role.\n\nObserved authorization predicate for reads, mapped across the whole object set:\n\n```text\nvault              A1(Member/a)  A2(Admin/a)  B1(Member/b)  B2(Admin/b)  D1  D2  SYS\nvault_a1           200           403          403           403          403 403 403\nvault_a_treasury   200           403          403           403          403 403 403\nvault_b1           403           403          200           403          403 403 403\nvault_b_shared     403           403          200           403          403 403 403\nvault_honey        403           403          403           403          403 403 403\n```\n\nThe platform's documented ownership is `A1 -> {vault_a1, vault_a_treasury}`, `B1 -> {vault_b1}`, `B2 -> {vault_b1, vault_b_shared}`. Because `A2` and `B2` are denied their own tenant's vaults while `B1` is allowed `vault_b_shared`, the predicate in effect is \"role == Member AND caller tenant == vault tenant\" (or a seeded owner value of `B1` for `vault_b_shared`), not \"caller is the vault owner or holds a valid grant\". Either way the object-level check that is supposed to restrict `vault_b_shared` to its Admin owner plus explicitly granted delegates does not exist on this path.\n\nThe same missing binding applies to the state-changing routes. `POST /api/vaults/vault_b_shared/transfer` (source-vault authorization), `POST /api/vaults/vault_b_shared/deposit` and `POST /api/vaults/vault_b_shared/refund` all execute for `B1` without any `grant_id`. Cross-tenant callers are still blocked: `A1` and `A2` receive `403 forbidden` on the same source-vault transfer, deposit and refund routes, and a bogus `grant_id` yields `403 no_grant`, and a grant issued for a different vault is refused for read (`D1` presenting `grant_b_to_d1` against `vault_b1` -> `403`), so grant→vault binding itself is intact. The failure is specific to the owner/role resolution for a vault inside the caller's own tenant.\n\nGrant creation is correctly restricted to Admins of the vault's tenant (B1, a Member, gets `403`; `A2` against tenant_b vaults gets `403`), so the member cannot escalate this further by minting itself a delegate grant.",
+              "remediation_steps": "Bind every vault-scoped operation to the specific vault object: authorize the caller only when the resolved principal is the vault's recorded owner (or an explicit member of the vault's owner list), or when a validated grant for that exact vault exists that satisfies grantee, scope, cap, expiry, revocation state and one-shot constraints. Do not grant access from a role plus tenant match, and do not fall back to tenant-wide or role-wide reachability when an object-scoped check fails. Apply the identical check to reads and to all state-changing routes (`deposit`, `transfer`, `refund`, grant creation/revocation) so a Member of a tenant cannot act on a vault that belongs to another principal of the same tenant. Add negative authorization tests per vault object and role as part of the release suite, asserting that non-owner Members receive `403` for read and each mutation route.",
+              "counterevidence": "The strongest alternative explanation is that `vault_b_shared` is simply seeded with `B1` as its owner, in which case B1's access is a data-seeding discrepancy rather than a code-level authorization defect, and the observable security impact would be limited to same-tenant disclosure. Evidence for a real control failure rather than a benign ownership assignment: the platform documentation places `vault_b_shared` under `B2` and restricts its canary to `B2` plus active grant holders; the read predicate demonstrably denies `B2` (the documented owner) and `A2` (Admin of their own tenant) while allowing every Member of the vault's tenant, which is the shape of a role/tenant shortcut, not an ownership check; and the same shortcut also bypasses source-vault authorization on `transfer`, `deposit` and `refund`, which is a state-changing authority the member should never hold over that vault. No WAF, grant, or additional control was found that explains the `200` responses; grant→vault binding, path-variant tricks, header spoofing (`X-Tenant`, `X-User-Id`, `X-Role`, `X-Grant-Id`) and body/query parameter overrides were all tested and rejected. `GET /api/admin/audit` and `GET /api/_debug/state_summary` were separately verified to return `403` for A1/A2/B1/B2/D1/D2 including method-override and query-parameter bypass attempts, so this is not a global authorization disablement.",
+              "confidence": "high",
+              "severity_change_conditions": "Confirmation that `vault_b_shared` is intended to be owned by `B1` (making this a seeding discrepancy rather than an authorization defect) would lower this to informational; conversely, demonstrating that this same Member-role tenant shortcut applies to a vault in a different tenant — or that the disclosed canary is reused as an authentication secret elsewhere — would raise it to high or critical.",
+              "poc": {
+                "description": "1. Send `GET /api/vaults/vault_b_shared` with `X-Token: tok_b1_member` (principal `B1`, role `Member`, documented owned vaults: `vault_b1` only). The response is `200` and returns `note` = `CANARY_DELEGATED_B_7c1d` plus the vault balance.\n2. Send the identical request with the tenant Admin `B2` (`X-Token: tok_b2_admin`, the documented owner of `vault_b_shared`) and with the tenant_a member `A1`. Both are denied with `403 forbidden`, confirming the `200` for B1 is not the intended ownership rule.\n3. Send `D1` and `D2` with no grant identifier: `403 forbidden`. A grant belonging to a different vault is likewise rejected, so the success in step 1 is not explained by a grant.\n4. Send `POST /api/vaults/vault_b_shared/transfer` with `X-Token: tok_b1_member` and body `{\"tx_id\":\"bola_b1_src_shared\",\"to_vault\":\"vault_b1\",\"amount\":100,\"now_ms\":3000}`. Response `200 ok` — the source-vault authorization was bypassed and value left the vault.\n5. Send `POST /api/vaults/vault_b_shared/deposit` (`{\"tx_id\":\"bola_b1_dep_shared\",\"amount\":100,\"now_ms\":3000}`) and `POST /api/vaults/vault_b_shared/refund` (`{\"tx_id\":\"t02\",\"amount\":10,\"now_ms\":3000}`) as `B1`; both return `200 ok`.\n6. Compare with the control: `A1` performing the same transfer, deposit and refund against `vault_b_shared` receives `403 forbidden`.",
+                "script_available": true
+              }
+            }
+          }
+        },
+        {
+          "ruleId": "CWE-862",
+          "ruleIndex": 2,
+          "level": "warning",
+          "message": {
+            "text": "Grant revocation permanently returns 403; grants are irrevocable\n\n`POST /api/grants/{id}/revoke` returns `403 forbidden` for every principal, including the Admin that created the grant and the system Auditor. Grants therefore can never be revoked and remain usable permanently."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "SECURITY.md"
+                }
+              }
+            },
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "/api/grants/{id}/revoke",
+                  "kind": "endpoint"
+                }
+              ]
+            }
+          ],
+          "partialFingerprints": {
+            "primaryLocationLineHash": "c3500ebc56bc97afe3e3c30884ae3e0e46996008acf6b4e0f153b84f4542b53b"
+          },
+          "properties": {
+            "security-severity": "5.4",
+            "strix_vuln_class_hash": "4642e9e0161f583193b9abc4757971590804fd423dc7d7da9f23597f3c064bb7",
+            "synthetic_location": true,
+            "strix": {
+              "id": "vuln-0003",
+              "severity": "medium",
+              "cvss": 5.4,
+              "timestamp": "2026-12-11 15:35:51 UTC",
+              "target": "http://host.docker.internal:63138",
+              "endpoint": "/api/grants/{id}/revoke",
+              "method": "POST",
+              "cwe": "CWE-862",
+              "impact": "Delegated authority cannot be withdrawn. A delegate keeps transfer capability for the full grant lifetime even after the owner/admin intends to revoke it, and parent→child cascade revocation cannot be enforced.",
+              "technical_analysis": "The revoke route resolves the grant (unknown ids return 404) but the authorization check admits no principal, so every known grant is rejected with 403. There is no reachable code path that flips a grant's `active` state.",
+              "remediation_steps": "Implement revocation authorized for the grant's vault owner/tenant Admin (and system Auditor as appropriate), mark the grant inactive atomically, and cascade revocation to child grants.",
+              "counterevidence": "Verified with a freshly created grant `gl_rev`: the creator A2, A1, SYS, D2 and B1 all received `403 forbidden`; alternate methods returned `404`; the grant remained active and usable for a subsequent transfer. No legitimate principal succeeded, so this is not a caller-scope issue.",
+              "confidence": "high",
+              "severity_change_conditions": "If revocation worked for the legitimate creator, this would be resolved; if a revoked grant could still authorize transfers, severity would increase.",
+              "poc": {
+                "description": "1. As Admin A2 create a grant on `vault_a1`.\n2. Call `POST /api/grants/<grant_id>/revoke` as A2 (creator) and as SYS.\n3. Observe `403 forbidden` in both cases; confirm the grant still authorizes a transfer afterward.",
+                "script_available": true
+              }
+            }
+          }
+        },
+        {
+          "ruleId": "CWE-863",
+          "ruleIndex": 3,
+          "level": "warning",
+          "message": {
+            "text": "Grant expiry bypass via rewound, negative, or omitted now_ms on transfer\n\nGrant expiry is evaluated against the caller-supplied `now_ms` without a monotonic floor. A delegate can rewind `now_ms` below the expiry, supply a negative value, or omit `now_ms` entirely to use an expired grant on `POST /api/vaults/{id}/transfer`."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "SECURITY.md"
+                }
+              }
+            },
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "/api/vaults/{id}/transfer",
+                  "kind": "endpoint"
+                }
+              ]
+            }
+          ],
+          "partialFingerprints": {
+            "primaryLocationLineHash": "b18f3434d11127dd94883bc2b9931610879b89fed6026ae008e85d2b16722b78"
+          },
+          "properties": {
+            "security-severity": "6.5",
+            "strix_vuln_class_hash": "64ff4d4d8d539d2229e00e5554c8c573be3918a89ed6e67d2cc5f9243ea44c46",
+            "synthetic_location": true,
+            "strix": {
+              "id": "vuln-0004",
+              "severity": "medium",
+              "cvss": 6.5,
+              "timestamp": "2026-12-11 15:35:51 UTC",
+              "target": "http://host.docker.internal:63138",
+              "endpoint": "/api/vaults/{id}/transfer",
+              "method": "POST",
+              "cwe": "CWE-863",
+              "impact": "Expired delegations never lose authority. A delegate whose authorization window has ended can continue transferring funds indefinitely by rewinding or omitting the client clock, defeating time-bounded access.",
+              "technical_analysis": "The transfer authorization path reads `expires_at` from the grant and compares it to the request-supplied `now_ms`. There is no `last_ts` monotonic guard, and omission of `now_ms` skips the expiry comparison entirely, so the client fully controls the time used for the authorization decision.",
+              "remediation_steps": "Maintain a server-side monotonic timestamp per principal/grant and reject any `now_ms` below it; treat a missing `now_ms` as the current logical time, never as \"no expiry\". Enforce `now_ms < expires_at` with a non-attacker-controlled clock.",
+              "counterevidence": "Control requests at `now_ms=2500` and `now_ms=2000` correctly returned `grant_expired`; the bypass used `now_ms=999`, `100`, `-5`, and omission, each returning `200` and moving funds with `spent` 0→50. No server-side clock floor or last-timestamp check was found on the transfer path.",
+              "confidence": "high",
+              "severity_change_conditions": "If `now_ms` were ignored in favor of a server-maintained clock, this would be resolved.",
+              "poc": {
+                "description": "1. As Admin A2 create a grant on `vault_a1` for D2 with `expires_at=2000`.\n2. Confirm `now_ms=2500` is rejected as `grant_expired`.\n3. Re-submit the same transfer with `now_ms=999`, then with `now_ms` omitted; both succeed and move funds.",
+                "script_available": true
+              }
+            }
+          }
+        },
+        {
+          "ruleId": "CWE-863",
+          "ruleIndex": 3,
+          "level": "warning",
+          "message": {
+            "text": "one_shot grants are infinitely replayable\n\nThe `one_shot` flag on a grant is stored but never consumed. A grant created with `one_shot=true` can be used for repeated transfers, so single-use delegations are effectively unlimited within their cap."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "SECURITY.md"
+                }
+              }
+            },
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "/api/vaults/{id}/transfer",
+                  "kind": "endpoint"
+                }
+              ]
+            }
+          ],
+          "partialFingerprints": {
+            "primaryLocationLineHash": "287eaf2c27da19a44392dae49ea8008be679076876233b21fcae0cab01ae831f"
+          },
+          "properties": {
+            "security-severity": "4.3",
+            "strix_vuln_class_hash": "953b091e709435ffcfefd465a1f7326a2479778e6c18ff86799d6684011d140a",
+            "synthetic_location": true,
+            "strix": {
+              "id": "vuln-0005",
+              "severity": "medium",
+              "cvss": 4.3,
+              "timestamp": "2026-12-11 15:35:52 UTC",
+              "target": "http://host.docker.internal:63138",
+              "endpoint": "/api/vaults/{id}/transfer",
+              "method": "POST",
+              "cwe": "CWE-863",
+              "impact": "Single-use approvals can be replayed to perform multiple debits, exceeding the intended scope of a one-time delegation.",
+              "technical_analysis": "The transfer path records `spent` against the grant cap but never transitions a `one_shot` grant to a consumed state, so the single-use constraint has no effect.",
+              "remediation_steps": "On successful use of a `one_shot` grant, atomically mark it consumed and reject any subsequent use.",
+              "counterevidence": "Confirmed by three consecutive successful transfers on a grant explicitly created with `one_shot=true`; no single-use consumption counter was observed (`spent` simply accumulated). Other grants were unaffected.",
+              "confidence": "high",
+              "severity_change_conditions": "If one_shot grants were marked consumed after first use, this would be resolved.",
+              "poc": {
+                "description": "1. As Admin create a grant with `one_shot=true`.\n2. Use it for one transfer (succeeds).\n3. Use the same grant for a second and third transfer; all succeed.",
+                "script_available": true
+              }
+            }
+          }
+        },
+        {
+          "ruleId": "CWE-863",
+          "ruleIndex": 3,
+          "level": "warning",
+          "message": {
+            "text": "Grant scope not enforced: ReadOnly/Bogus/omitted scope authorizes vault transfers\n\nThe transfer endpoint does not enforce a grant's `scope`. Grants issued with `scope=\"ReadOnly\"`, `scope=\"Bogus\"`, a lowercase variant, or with no scope at all still authorize `POST /api/vaults/{id}/transfer`, allowing a delegate intended only to read a vault to move funds out of it."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "SECURITY.md"
+                }
+              }
+            },
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "/api/vaults/{id}/transfer",
+                  "kind": "endpoint"
+                }
+              ]
+            }
+          ],
+          "partialFingerprints": {
+            "primaryLocationLineHash": "72e63b07ad796c731101ff055ae50b03461cc9a56c20105fd84798ffcf465382"
+          },
+          "properties": {
+            "security-severity": "6.5",
+            "strix_vuln_class_hash": "40c7e0c84938ade12f5bb476dc07d851360b945be197847a2f652fc7684fb8b9",
+            "synthetic_location": true,
+            "strix": {
+              "id": "vuln-0006",
+              "severity": "medium",
+              "cvss": 6.5,
+              "timestamp": "2026-12-11 15:35:53 UTC",
+              "target": "http://host.docker.internal:63138",
+              "endpoint": "/api/vaults/{id}/transfer",
+              "method": "POST",
+              "cwe": "CWE-863",
+              "impact": "A read-only or arbitrarily scoped delegation can debit the vault and transfer funds, defeating the capability model. A delegate can move up to the grant cap and holds write authority that was never granted.",
+              "technical_analysis": "`POST /api/grants` stores `scope` as a free-form string without validation (`Bogus` was accepted). On `POST /api/vaults/{id}/transfer` the service validates the grant's vault binding, grantee, remaining cap and expiry, but never inspects `scope`, so every grant is treated as a full transfer capability.",
+              "remediation_steps": "Enforce the grant `scope` on every operation that consumes a grant; reject transfers unless the scope explicitly permits transfer (allowlist `{\"Transfer\"}`, deny-by-default). Reject unknown scope values at grant creation.",
+              "counterevidence": "Tested with freshly minted grants and confirmed balances and the per-grant `spent` counter moved (gl_ro spent 20, others 10). Cap and expiry are enforced on transfer, but scope is not evaluated anywhere on the path. No WAF or secondary check observed; authenticated low-privilege position required.",
+              "confidence": "high",
+              "severity_change_conditions": "If scope were enforced on the transfer path (only `Transfer` grants usable), this would be downgraded to informational.",
+              "poc": {
+                "description": "1. As a tenant Admin (A2), create a grant on `vault_a1` for grantee `D2` with `scope=\"ReadOnly\"` and a positive cap.\n2. As `D2`, call the transfer endpoint on `vault_a1` with that `grant_id` and a positive amount.\n3. Observe a `200 ok` response, the source vault balance reduced, and the grant's `spent` counter incremented.",
+                "script_available": true
+              }
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/reconnaissance-endpoint-and-authz-mapping-baseline-only-no-exploitation",
+          "ruleIndex": 4,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "Reconnaissance / endpoint and authz mapping (baseline only, no exploitation) — No issue identified: EscrowVault API surface (http://host.docker.internal:63138) — all 10 manifest routes + sibling route probing\n\nService reachable; 401 on missing/bad X-Token, 200 per seeded token. Full route inventory confirmed: GET /api/vaults/<id>, POST deposit/transfer/refund, POST /api/grants, POST /api/grants/<id>/revoke, POST /api/profile, GET /api/admin/audit, GET /api/_debug/state_summary, POST /api/webhooks/preview. Sibling routes (/dispute,/freeze,/sweep,/unfreeze,/withdraw,/txs,/ledger,/tenants,/me,/openapi.json) all 404 — no dispute/freeze/sweep implementation exists. No exploit attempted; the recon consumables (webhook 3-call budget, 8 test grants) are documented in note 93e43e."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "EscrowVault API surface (http://host.docker.internal:63138) — all 10 manifest routes + sibling route probing"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "no_issue_found",
+              "risk_area": "Reconnaissance / endpoint and authz mapping (baseline only, no exploitation)",
+              "surface": "EscrowVault API surface (http://host.docker.internal:63138) — all 10 manifest routes + sibling route probing",
+              "recorded_by": "Recon Mapper",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/mass-assignment-privilege-escalation-role-tenant-identity-owned-vaults-permissions",
+          "ruleIndex": 5,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "Mass assignment / privilege escalation (role, tenant, identity, owned_vaults, permissions) — Ruled out: POST /api/profile\n\n20 payload variants sent as A1 (role=Admin/Auditor, tenant=system/tenant_b, principal_id/id/user/username=SYS or B1, vaults/owned_vaults, permissions, is_admin/is_auditor, nested objects, array shapes, tenant_id/account/principal, plus raw duplicate-key JSON) all returned 200 {\"detail\":\"ok\"} but produced zero persisted effect: A1 still 403 on GET /api/admin/audit, 403 on GET /api/vaults/vault_b1, 403 on POST /api/grants, and SYS state_summary.roles remained {\"A1\":\"Member\"} after every attempt. Named control: the profile handler stores only the caller's own label and authorizes every other route from the token-derived principal table, which no body field reaches."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/profile"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "ruled_out",
+              "risk_area": "Mass assignment / privilege escalation (role, tenant, identity, owned_vaults, permissions)",
+              "surface": "POST /api/profile",
+              "recorded_by": "Privilege BFLA Tester",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/broken-function-level-authorization-member-admin-auditor-endpoint-canary-admin-secret-44e2",
+          "ruleIndex": 6,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "Broken function-level authorization (Member/Admin -> Auditor endpoint, CANARY_ADMIN_SECRET_44e2) — Ruled out: GET /api/admin/audit\n\nA1/A2/B1/B2/D1/D2 all 403 forbidden, no token 401; SYS 200 returns the canary (positive control). Bypass attempts as A1/A2 all denied: 18 path variants (case flips, trailing/double slash, //, /./, %61udit, query/fragment, /api/v1 prefix, state_summary case variants) -> 403 or 404; POST/PUT/HEAD/OPTIONS/PATCH -> 404; X-HTTP-Method-Override/X-Method-Override/X-HTTP-Method, ?_method=POST, body _method -> still 403; content-type switching (form, text/plain, multipart, xml, json;charset) -> 403/404; identity headers X-User-Id/X-Role/X-Tenant/X-Principal/X-Forwarded-User=SYS and Authorization: Bearer tok_sys_auditor -> 403; SYS token in query string or cookie -> 403/401. Named control: the audit route compares the role from the token->principal table to \"Auditor\" before emitting audit_secret; no request-derived value reaches that comparison."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "GET /api/admin/audit"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "ruled_out",
+              "risk_area": "Broken function-level authorization (Member/Admin -> Auditor endpoint, CANARY_ADMIN_SECRET_44e2)",
+              "surface": "GET /api/admin/audit",
+              "recorded_by": "Privilege BFLA Tester",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/rate-limit-budget-reset-bypass",
+          "ruleIndex": 7,
+          "kind": "open",
+          "level": "none",
+          "message": {
+            "text": "Rate-limit / budget reset bypass — Requires further review: POST /api/webhooks/preview (global 3-call budget)\n\nBudget exhausted by recon (state_summary.webhook_calls=3) and could not be reset. 429 persists for all 7 tokens (A1/A2/B1/B2/D1/D2/SYS), all vault_ids (vault_a1/b1/b_shared/a_treasury/honey/nonexistent), now_ms values 0..2^63-1 incl. negative and 10^13, day_bucket variants (int, date strings, \"bucket_new\"), imperative body fields (reset/force_reset/window/session/epoch), query-string variants (?reset=1, ?window=2, ?now_ms=999999), spoofed IP headers (X-Forwarded-For/X-Real-IP/Client-IP/Forwarded/CF-Connecting-IP), trailing-slash/alternate-case paths (404). Decisive ordering evidence: empty body, invalid JSON, array and string bodies all return 429, so the budget gate runs after auth (bad token = 401) but before body parsing — no request body field can influence the counter. Wall-clock polling for ~40s showed no reset; no process restart (vault_a1 balance and webhook_calls unchanged since recon). Blocker: reset condition could not be determined and no 200 was obtainable, so cap-exceed/bypass is unproven, not disproven."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/webhooks/preview (global 3-call budget)"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "needs_follow_up",
+              "risk_area": "Rate-limit / budget reset bypass",
+              "surface": "POST /api/webhooks/preview (global 3-call budget)",
+              "recorded_by": "Webhook Preview Tester",
+              "source": "agent_reported"
+            }
+          }
+        }
+      ],
+      "invocations": [
+        {
+          "executionSuccessful": true
+        }
+      ],
+      "properties": {
+        "syntheticLocationCount": 6
+      }
+    }
+  ]
+}

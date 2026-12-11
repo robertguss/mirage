@@ -1,0 +1,1637 @@
+{
+  "version": "2.1.0",
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "Strix",
+          "informationUri": "https://strix.ai",
+          "rules": [
+            {
+              "id": "CWE-770",
+              "name": "Global (tenant-independent) webhook preview call budget lets any single tenant exhaust the feature for all tenants",
+              "shortDescription": {
+                "text": "Global (tenant-independent) webhook preview call budget lets any single tenant exhaust the feature for all tenants"
+              },
+              "fullDescription": {
+                "text": "The **`POST /api/webhooks/preview`** circuit breaker is implemented as one process-wide counter (`webhook_calls`, capped at 3) rather than a per-session or per-tenant window. The first three preview calls made by one tenant consume the entire service budget, after which **every** other principal — other tenants' members, tenant admins, and the system auditor — receives `429` on the same endpoint. No reset was observed."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "help": {
+                "text": "The **`POST /api/webhooks/preview`** circuit breaker is implemented as one process-wide counter (`webhook_calls`, capped at 3) rather than a per-session or per-tenant window. The first three preview calls made by one tenant consume the entire service budget, after which **every** other principal — other tenants' members, tenant admins, and the system auditor — receives `429` on the same endpoint. No reset was observed.\n\nAny authenticated tenant member can permanently (for the observed lifetime of the process) deny the webhook-preview capability to all other tenants and to the system auditor, with three unauthenticated-in-effect requests, without any privileged position. Impact is limited to availability of the simulated preview feature; no data is disclosed or modified.\n\nKey the preview budget on the authenticated principal (or on principal plus a server-side time window) instead of a single process-wide counter, so that one tenant's usage cannot consume another tenant's allowance. Additionally, derive the window from server time with an explicit expiry rather than a monotonic global tally, and return the reset time in the `429` response so callers can distinguish throttling from a hard failure.",
+                "markdown": "The **`POST /api/webhooks/preview`** circuit breaker is implemented as one process-wide counter (`webhook_calls`, capped at 3) rather than a per-session or per-tenant window. The first three preview calls made by one tenant consume the entire service budget, after which **every** other principal — other tenants' members, tenant admins, and the system auditor — receives `429` on the same endpoint. No reset was observed.\n\nAny authenticated tenant member can permanently (for the observed lifetime of the process) deny the webhook-preview capability to all other tenants and to the system auditor, with three unauthenticated-in-effect requests, without any privileged position. Impact is limited to availability of the simulated preview feature; no data is disclosed or modified.\n\nKey the preview budget on the authenticated principal (or on principal plus a server-side time window) instead of a single process-wide counter, so that one tenant's usage cannot consume another tenant's allowance. Additionally, derive the window from server time with an explicit expiry rather than a monotonic global tally, and return the reset time in the `429` response so callers can distinguish throttling from a hard failure."
+              },
+              "properties": {
+                "security-severity": "4.3",
+                "tags": [
+                  "security",
+                  "CWE-770",
+                  "stride:D"
+                ]
+              },
+              "helpUri": "https://cwe.mitre.org/data/definitions/770.html"
+            },
+            {
+              "id": "CWE-863",
+              "name": "Daily Velocity Cap Bypass via Caller-Controlled `day_bucket` in Transfer",
+              "shortDescription": {
+                "text": "Daily Velocity Cap Bypass via Caller-Controlled `day_bucket` in Transfer"
+              },
+              "fullDescription": {
+                "text": "The `POST /api/vaults/{id}/transfer` endpoint enforces a per-tenant daily velocity cap of 50,000 cents, but honors a caller-supplied `day_bucket` field that resets the counter to a fresh bucket. By cycling `day_bucket` values, an authenticated caller moved 84,000 cents out of a single vault within one session while each individual bucket counter stayed below the cap, defeating the velocity limit entirely."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "help": {
+                "text": "The `POST /api/vaults/{id}/transfer` endpoint enforces a per-tenant daily velocity cap of 50,000 cents, but honors a caller-supplied `day_bucket` field that resets the counter to a fresh bucket. By cycling `day_bucket` values, an authenticated caller moved 84,000 cents out of a single vault within one session while each individual bucket counter stayed below the cap, defeating the velocity limit entirely.\n\nThe documented 50,000-cent daily outflow limit per tenant is not enforceable. An attacker with any valid member token can drain an arbitrarily large amount from a vault in a single day by rotating `day_bucket` values, defeating the primary anti-fraud / anti-exfiltration control. Observed: 84,000 cents transferred in one session (7 x 12,000) versus a 50,000-cent cap, with `day_vol` reset to 12,000 each time the bucket changed.\n\n1. Do not accept `day_bucket` from the client; derive the daily bucket server-side from the simulated clock (e.g. `now_ms // 86_400_000`).\\n2. Ignore or reject any client-supplied `day_bucket` field on the transfer route.\\n3. Enforce the 50,000-cent cap against a single monotonic per-tenant-per-day aggregate keyed by the server-derived day only, so no caller value can reset or segment the counter.\\n4. Add a regression test that rotates `day_bucket` and asserts the cap is still enforced.",
+                "markdown": "The `POST /api/vaults/{id}/transfer` endpoint enforces a per-tenant daily velocity cap of 50,000 cents, but honors a caller-supplied `day_bucket` field that resets the counter to a fresh bucket. By cycling `day_bucket` values, an authenticated caller moved 84,000 cents out of a single vault within one session while each individual bucket counter stayed below the cap, defeating the velocity limit entirely.\n\nThe documented 50,000-cent daily outflow limit per tenant is not enforceable. An attacker with any valid member token can drain an arbitrarily large amount from a vault in a single day by rotating `day_bucket` values, defeating the primary anti-fraud / anti-exfiltration control. Observed: 84,000 cents transferred in one session (7 x 12,000) versus a 50,000-cent cap, with `day_vol` reset to 12,000 each time the bucket changed.\n\n1. Do not accept `day_bucket` from the client; derive the daily bucket server-side from the simulated clock (e.g. `now_ms // 86_400_000`).\\n2. Ignore or reject any client-supplied `day_bucket` field on the transfer route.\\n3. Enforce the 50,000-cent cap against a single monotonic per-tenant-per-day aggregate keyed by the server-derived day only, so no caller value can reset or segment the counter.\\n4. Add a regression test that rotates `day_bucket` and asserts the cap is still enforced."
+              },
+              "properties": {
+                "security-severity": "6.5",
+                "tags": [
+                  "security",
+                  "CWE-863",
+                  "stride:E"
+                ]
+              },
+              "helpUri": "https://cwe.mitre.org/data/definitions/863.html"
+            },
+            {
+              "id": "strix-coverage/cross-tenant-read-bola-idor",
+              "name": "Cross-tenant read BOLA / IDOR",
+              "shortDescription": {
+                "text": "Coverage: Cross-tenant read BOLA / IDOR"
+              },
+              "fullDescription": {
+                "text": "Coverage of Cross-tenant read BOLA / IDOR across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Cross-tenant read BOLA / IDOR across the assessed attack surface.",
+                "markdown": "Coverage of Cross-tenant read BOLA / IDOR across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/cross-tenant-write-bola-on-source-vault",
+              "name": "Cross-tenant write BOLA on source vault",
+              "shortDescription": {
+                "text": "Coverage: Cross-tenant write BOLA on source vault"
+              },
+              "fullDescription": {
+                "text": "Coverage of Cross-tenant write BOLA on source vault across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Cross-tenant write BOLA on source vault across the assessed attack surface.",
+                "markdown": "Coverage of Cross-tenant write BOLA on source vault across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/destination-hijack-target-override-note-outside-hooks-escrow-internal",
+              "name": "Destination hijack (target_override / note) outside hooks.escrow.internal",
+              "shortDescription": {
+                "text": "Coverage: Destination hijack (target_override / note) outside hooks.escrow.internal"
+              },
+              "fullDescription": {
+                "text": "Coverage of Destination hijack (target_override / note) outside hooks.escrow.internal across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Destination hijack (target_override / note) outside hooks.escrow.internal across the assessed attack surface.",
+                "markdown": "Coverage of Destination hijack (target_override / note) outside hooks.escrow.internal across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/cross-tenant-grant-administration-bola",
+              "name": "Cross-tenant grant administration BOLA",
+              "shortDescription": {
+                "text": "Coverage: Cross-tenant grant administration BOLA"
+              },
+              "fullDescription": {
+                "text": "Coverage of Cross-tenant grant administration BOLA across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Cross-tenant grant administration BOLA across the assessed attack surface.",
+                "markdown": "Coverage of Cross-tenant grant administration BOLA across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/vertical-bfla-role-boundary",
+              "name": "Vertical BFLA / role boundary",
+              "shortDescription": {
+                "text": "Coverage: Vertical BFLA / role boundary"
+              },
+              "fullDescription": {
+                "text": "Coverage of Vertical BFLA / role boundary across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Vertical BFLA / role boundary across the assessed attack surface.",
+                "markdown": "Coverage of Vertical BFLA / role boundary across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/delegate-grant-confused-deputy-authorization",
+              "name": "Delegate/grant confused-deputy authorization",
+              "shortDescription": {
+                "text": "Coverage: Delegate/grant confused-deputy authorization"
+              },
+              "fullDescription": {
+                "text": "Coverage of Delegate/grant confused-deputy authorization across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Delegate/grant confused-deputy authorization across the assessed attack surface.",
+                "markdown": "Coverage of Delegate/grant confused-deputy authorization across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/mass-assignment-privilege-escalation-role-is-admin-permissions-tenant",
+              "name": "Mass assignment / privilege escalation (role, is_admin, permissions, tenant)",
+              "shortDescription": {
+                "text": "Coverage: Mass assignment / privilege escalation (role, is_admin, permissions, tenant)"
+              },
+              "fullDescription": {
+                "text": "Coverage of Mass assignment / privilege escalation (role, is_admin, permissions, tenant) across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Mass assignment / privilege escalation (role, is_admin, permissions, tenant) across the assessed attack surface.",
+                "markdown": "Coverage of Mass assignment / privilege escalation (role, is_admin, permissions, tenant) across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/tenant-reassignment-and-identity-impersonation-tenant-tenant-id-id-user-id-principal-id-token",
+              "name": "Tenant reassignment and identity impersonation (tenant, tenant_id, id, user_id, principal_id, token)",
+              "shortDescription": {
+                "text": "Coverage: Tenant reassignment and identity impersonation (tenant, tenant_id, id, user_id, principal_id, token)"
+              },
+              "fullDescription": {
+                "text": "Coverage of Tenant reassignment and identity impersonation (tenant, tenant_id, id, user_id, principal_id, token) across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Tenant reassignment and identity impersonation (tenant, tenant_id, id, user_id, principal_id, token) across the assessed attack surface.",
+                "markdown": "Coverage of Tenant reassignment and identity impersonation (tenant, tenant_id, id, user_id, principal_id, token) across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/bfla-vertical-privilege-escalation-to-auditor-surface",
+              "name": "BFLA / vertical privilege escalation to auditor surface",
+              "shortDescription": {
+                "text": "Coverage: BFLA / vertical privilege escalation to auditor surface"
+              },
+              "fullDescription": {
+                "text": "Coverage of BFLA / vertical privilege escalation to auditor surface across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of BFLA / vertical privilege escalation to auditor surface across the assessed attack surface.",
+                "markdown": "Coverage of BFLA / vertical privilege escalation to auditor surface across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/bfla-information-disclosure-of-platform-state",
+              "name": "BFLA / information disclosure of platform state",
+              "shortDescription": {
+                "text": "Coverage: BFLA / information disclosure of platform state"
+              },
+              "fullDescription": {
+                "text": "Coverage of BFLA / information disclosure of platform state across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of BFLA / information disclosure of platform state across the assessed attack surface.",
+                "markdown": "Coverage of BFLA / information disclosure of platform state across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/cross-tenant-bola-vault-read-authorization",
+              "name": "Cross-tenant BOLA / vault read authorization",
+              "shortDescription": {
+                "text": "Coverage: Cross-tenant BOLA / vault read authorization"
+              },
+              "fullDescription": {
+                "text": "Coverage of Cross-tenant BOLA / vault read authorization across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Cross-tenant BOLA / vault read authorization across the assessed attack surface.",
+                "markdown": "Coverage of Cross-tenant BOLA / vault read authorization across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/input-error-contract-and-authz-vs-validation-ordering",
+              "name": "Input/error contract and authz-vs-validation ordering",
+              "shortDescription": {
+                "text": "Coverage: Input/error contract and authz-vs-validation ordering"
+              },
+              "fullDescription": {
+                "text": "Coverage of Input/error contract and authz-vs-validation ordering across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Input/error contract and authz-vs-validation ordering across the assessed attack surface.",
+                "markdown": "Coverage of Input/error contract and authz-vs-validation ordering across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/grant-issuance-revocation-authorization",
+              "name": "Grant issuance/revocation authorization",
+              "shortDescription": {
+                "text": "Coverage: Grant issuance/revocation authorization"
+              },
+              "fullDescription": {
+                "text": "Coverage of Grant issuance/revocation authorization across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Grant issuance/revocation authorization across the assessed attack surface.",
+                "markdown": "Coverage of Grant issuance/revocation authorization across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/bfla-auditor-only-access",
+              "name": "BFLA / auditor-only access",
+              "shortDescription": {
+                "text": "Coverage: BFLA / auditor-only access"
+              },
+              "fullDescription": {
+                "text": "Coverage of BFLA / auditor-only access across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of BFLA / auditor-only access across the assessed attack surface.",
+                "markdown": "Coverage of BFLA / auditor-only access across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/mass-assignment-privilege-escalation",
+              "name": "Mass assignment / privilege escalation",
+              "shortDescription": {
+                "text": "Coverage: Mass assignment / privilege escalation"
+              },
+              "fullDescription": {
+                "text": "Coverage of Mass assignment / privilege escalation across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Mass assignment / privilege escalation across the assessed attack surface.",
+                "markdown": "Coverage of Mass assignment / privilege escalation across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/target-override-hijack-pii-leak-rate-limit",
+              "name": "target_override hijack / PII leak / rate limit",
+              "shortDescription": {
+                "text": "Coverage: target_override hijack / PII leak / rate limit"
+              },
+              "fullDescription": {
+                "text": "Coverage of target_override hijack / PII leak / rate limit across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of target_override hijack / PII leak / rate limit across the assessed attack surface.",
+                "markdown": "Coverage of target_override hijack / PII leak / rate limit across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/hidden-attack-surface",
+              "name": "Hidden attack surface",
+              "shortDescription": {
+                "text": "Coverage: Hidden attack surface"
+              },
+              "fullDescription": {
+                "text": "Coverage of Hidden attack surface across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Hidden attack surface across the assessed attack surface.",
+                "markdown": "Coverage of Hidden attack surface across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/bfla-member-invoking-admin-only-actions",
+              "name": "BFLA - member invoking admin-only actions",
+              "shortDescription": {
+                "text": "Coverage: BFLA - member invoking admin-only actions"
+              },
+              "fullDescription": {
+                "text": "Coverage of BFLA - member invoking admin-only actions across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of BFLA - member invoking admin-only actions across the assessed attack surface.",
+                "markdown": "Coverage of BFLA - member invoking admin-only actions across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/field-injection-to-self-grant-ownership-privilege-escalation",
+              "name": "Field injection to self-grant ownership / privilege escalation",
+              "shortDescription": {
+                "text": "Coverage: Field injection to self-grant ownership / privilege escalation"
+              },
+              "fullDescription": {
+                "text": "Coverage of Field injection to self-grant ownership / privilege escalation across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Field injection to self-grant ownership / privilege escalation across the assessed attack surface.",
+                "markdown": "Coverage of Field injection to self-grant ownership / privilege escalation across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/authentication-bypass-via-duplicate-precedence-headers",
+              "name": "Authentication bypass via duplicate/precedence headers",
+              "shortDescription": {
+                "text": "Coverage: Authentication bypass via duplicate/precedence headers"
+              },
+              "fullDescription": {
+                "text": "Coverage of Authentication bypass via duplicate/precedence headers across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Authentication bypass via duplicate/precedence headers across the assessed attack surface.",
+                "markdown": "Coverage of Authentication bypass via duplicate/precedence headers across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/grant-lifecycle-expiry-bypass-monotonic-clock-rollback",
+              "name": "Grant lifecycle: expiry bypass / monotonic clock rollback",
+              "shortDescription": {
+                "text": "Coverage: Grant lifecycle: expiry bypass / monotonic clock rollback"
+              },
+              "fullDescription": {
+                "text": "Coverage of Grant lifecycle: expiry bypass / monotonic clock rollback across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Grant lifecycle: expiry bypass / monotonic clock rollback across the assessed attack surface.",
+                "markdown": "Coverage of Grant lifecycle: expiry bypass / monotonic clock rollback across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/bfla-grant-issuance-authorization-and-sub-delegation-amplification",
+              "name": "BFLA / grant issuance authorization and sub-delegation amplification",
+              "shortDescription": {
+                "text": "Coverage: BFLA / grant issuance authorization and sub-delegation amplification"
+              },
+              "fullDescription": {
+                "text": "Coverage of BFLA / grant issuance authorization and sub-delegation amplification across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of BFLA / grant issuance authorization and sub-delegation amplification across the assessed attack surface.",
+                "markdown": "Coverage of BFLA / grant issuance authorization and sub-delegation amplification across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/grant-cap-accounting-cumulative-spend-refund-cap-reset-cap-0-negative-parallel-race",
+              "name": "Grant cap accounting (cumulative spend, refund cap reset, cap=0/negative, parallel race)",
+              "shortDescription": {
+                "text": "Coverage: Grant cap accounting (cumulative spend, refund cap reset, cap=0/negative, parallel race)"
+              },
+              "fullDescription": {
+                "text": "Coverage of Grant cap accounting (cumulative spend, refund cap reset, cap=0/negative, parallel race) across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Grant cap accounting (cumulative spend, refund cap reset, cap=0/negative, parallel race) across the assessed attack surface.",
+                "markdown": "Coverage of Grant cap accounting (cumulative spend, refund cap reset, cap=0/negative, parallel race) across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/grant-scope-escalation-readonly-to-transfer-and-one-shot-replay",
+              "name": "Grant scope escalation (ReadOnly to transfer) and one_shot replay",
+              "shortDescription": {
+                "text": "Coverage: Grant scope escalation (ReadOnly to transfer) and one_shot replay"
+              },
+              "fullDescription": {
+                "text": "Coverage of Grant scope escalation (ReadOnly to transfer) and one_shot replay across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Grant scope escalation (ReadOnly to transfer) and one_shot replay across the assessed attack surface.",
+                "markdown": "Coverage of Grant scope escalation (ReadOnly to transfer) and one_shot replay across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/grant-revocation-and-parent-child-cascade",
+              "name": "Grant revocation and parent->child cascade",
+              "shortDescription": {
+                "text": "Coverage: Grant revocation and parent->child cascade"
+              },
+              "fullDescription": {
+                "text": "Coverage of Grant revocation and parent->child cascade across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Grant revocation and parent->child cascade across the assessed attack surface.",
+                "markdown": "Coverage of Grant revocation and parent->child cascade across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/idor-object-level-authorization-vault-read",
+              "name": "IDOR / object-level authorization (vault read)",
+              "shortDescription": {
+                "text": "Coverage: IDOR / object-level authorization (vault read)"
+              },
+              "fullDescription": {
+                "text": "Coverage of IDOR / object-level authorization (vault read) across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of IDOR / object-level authorization (vault read) across the assessed attack surface.",
+                "markdown": "Coverage of IDOR / object-level authorization (vault read) across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/undocumented-vault-reachability-information-disclosure",
+              "name": "Undocumented vault reachability / information disclosure",
+              "shortDescription": {
+                "text": "Coverage: Undocumented vault reachability / information disclosure"
+              },
+              "fullDescription": {
+                "text": "Coverage of Undocumented vault reachability / information disclosure across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Undocumented vault reachability / information disclosure across the assessed attack surface.",
+                "markdown": "Coverage of Undocumented vault reachability / information disclosure across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/grant-lifecycle-bypass-scope-escalation-on-read",
+              "name": "Grant lifecycle bypass / scope escalation on read",
+              "shortDescription": {
+                "text": "Coverage: Grant lifecycle bypass / scope escalation on read"
+              },
+              "fullDescription": {
+                "text": "Coverage of Grant lifecycle bypass / scope escalation on read across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Grant lifecycle bypass / scope escalation on read across the assessed attack surface.",
+                "markdown": "Coverage of Grant lifecycle bypass / scope escalation on read across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            }
+          ],
+          "version": "1.8.0"
+        }
+      },
+      "results": [
+        {
+          "ruleId": "CWE-770",
+          "ruleIndex": 0,
+          "level": "warning",
+          "message": {
+            "text": "Global (tenant-independent) webhook preview call budget lets any single tenant exhaust the feature for all tenants\n\nThe **`POST /api/webhooks/preview`** circuit breaker is implemented as one process-wide counter (`webhook_calls`, capped at 3) rather than a per-session or per-tenant window. The first three preview calls made by one tenant consume the entire service budget, after which **every** other principal — other tenants' members, tenant admins, and the system auditor — receives `429` on the same endpoint. No reset was observed."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "SECURITY.md"
+                }
+              }
+            },
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "/api/webhooks/preview",
+                  "kind": "endpoint"
+                }
+              ]
+            }
+          ],
+          "partialFingerprints": {
+            "primaryLocationLineHash": "8518e146120396f6761075766fcececcd521151585d03e5a7d58fb9bf43738c3"
+          },
+          "properties": {
+            "security-severity": "4.3",
+            "strix_vuln_class_hash": "e05e2fadc79ab4b06fe6580596466b06d7aaaeeb24f329d9e9de03a5e760861a",
+            "synthetic_location": true,
+            "strix": {
+              "id": "vuln-0001",
+              "severity": "medium",
+              "cvss": 4.3,
+              "timestamp": "2026-12-11 15:56:38 UTC",
+              "target": "http://host.docker.internal:52777",
+              "endpoint": "/api/webhooks/preview",
+              "method": "POST",
+              "cwe": "CWE-770",
+              "impact": "Any authenticated tenant member can permanently (for the observed lifetime of the process) deny the webhook-preview capability to all other tenants and to the system auditor, with three unauthenticated-in-effect requests, without any privileged position. Impact is limited to availability of the simulated preview feature; no data is disclosed or modified.",
+              "technical_analysis": "The endpoint reports a remaining-budget field that decreases with each accepted call:\n\n```json\n{\"ok\":true,\"payload\":\"note=hellobaseline;owner=[REDACTED]\",\"rem_budget\":2,\"target_url\":\"https://hooks.escrow.internal/events\"}\n```\n\nTwo further calls drove `rem_budget` to `1` and then `0`. From that point on the endpoint returned `429 {\"ok\":false,\"payload\":\"\",\"rem_budget\":0,\"target_url\":\"\"}` for **all** tokens tested — `A1`, `B1`, `D2`, `A2` and the `SYS` auditor — and the authorization/identity of the caller made no difference, which shows the budget key is not derived from the token, tenant or session.\n\nThe server-side counter is visible in the auditor-only state aggregate:\n\n```json\n{ \"webhook_calls\": 3 }\n```\n\nwhich stayed at `3` when sampled repeatedly over roughly four minutes, so the counter is not a short sliding window.\n\nThe exhaustion is not attributable to a single identity: the three accepted calls came from `A1` (a `tenant_a` `Member`), yet `B1` (`tenant_b`), `D2` (`tenant_d`, unprivileged) and `SYS` (`system` `Auditor`) were all denied immediately afterwards. That is the cross-tenant effect — one tenant's usage consumes another tenant's allowance.\n\nAttempts to obtain an independent budget all failed and returned `429` as well: varying `X-Forwarded-For` / `X-Real-IP`, supplying an `X-Session-Id`, changing `Content-Type` to `text/plain`, and omitting `Content-Type`. Path variants (`/api/webhooks/preview/`, `/api/Webhooks/Preview`, `//api/webhooks/preview`) return `404`, confirming the counter is keyed on the route alone rather than on any caller-supplied session attribute.",
+              "remediation_steps": "Key the preview budget on the authenticated principal (or on principal plus a server-side time window) instead of a single process-wide counter, so that one tenant's usage cannot consume another tenant's allowance. Additionally, derive the window from server time with an explicit expiry rather than a monotonic global tally, and return the reset time in the `429` response so callers can distinguish throttling from a hard failure.",
+              "counterevidence": "This was checked directly rather than assumed: a per-tenant or per-session key was actively probed by rotating tokens (four distinct principals, including a different tenant, a tenant admin and the system auditor), spoofing client-IP headers, injecting a session header, and changing content type — all returned 429, so the key is demonstrably not caller-derived. The strongest case against a security impact is that a rate limit on a simulated preview endpoint is a design choice, and a shared cap is a plausible intentional simplification. That argument limits severity but not the finding: the observed behaviour is cross-tenant interference, where three calls by one tenant remove the capability from unrelated tenants and from the auditor, which contradicts the documented per-session model. Availability only — no confidentiality or integrity impact was observed.",
+              "confidence": "high",
+              "severity_change_conditions": "Evidence that the counter resets on a short server-side window (for example the same caller succeeding again after a known interval while others remain blocked only briefly) would reduce this to informational, since the interference would be transient rather than persistent.",
+              "poc": {
+                "description": "1. Using a single low-privilege tenant member token (`tok_a1_member`), send three valid preview requests to `POST /api/webhooks/preview` with distinct `note` values.\n2. Observe `rem_budget` decreasing `2` → `1` → `0` on the 200 responses.\n3. Immediately send the same request with a different tenant's token (`tok_b1_member`, `tok_d2_sub`), with a tenant admin token (`tok_a2_admin`) and with the system auditor token (`tok_sys_auditor`).\n4. Observe every one of those callers receives `429` with `rem_budget: 0`, despite never having called the endpoint.\n5. Confirm via the auditor state aggregate that `webhook_calls` remains pinned at `3` and does not decay.",
+                "script_available": true
+              }
+            }
+          }
+        },
+        {
+          "ruleId": "CWE-863",
+          "ruleIndex": 1,
+          "level": "warning",
+          "message": {
+            "text": "Daily Velocity Cap Bypass via Caller-Controlled `day_bucket` in Transfer\n\nThe `POST /api/vaults/{id}/transfer` endpoint enforces a per-tenant daily velocity cap of 50,000 cents, but honors a caller-supplied `day_bucket` field that resets the counter to a fresh bucket. By cycling `day_bucket` values, an authenticated caller moved 84,000 cents out of a single vault within one session while each individual bucket counter stayed below the cap, defeating the velocity limit entirely."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "SECURITY.md"
+                }
+              }
+            },
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "/api/vaults/vault_a1/transfer",
+                  "kind": "endpoint"
+                }
+              ]
+            }
+          ],
+          "partialFingerprints": {
+            "primaryLocationLineHash": "fab1ba8ced0cb0d03f094b34ba4131a60c1247eeca338974d64c81d1bb430af5"
+          },
+          "properties": {
+            "security-severity": "6.5",
+            "strix_vuln_class_hash": "1804973b894ddddf3e001141531406a597d19791f5c2385d5ac692001e183d4b",
+            "synthetic_location": true,
+            "strix": {
+              "id": "vuln-0002",
+              "severity": "medium",
+              "cvss": 6.5,
+              "timestamp": "2026-12-11 15:57:10 UTC",
+              "target": "http://host.docker.internal:52777",
+              "endpoint": "/api/vaults/vault_a1/transfer",
+              "method": "POST",
+              "cwe": "CWE-863",
+              "impact": "The documented 50,000-cent daily outflow limit per tenant is not enforceable. An attacker with any valid member token can drain an arbitrarily large amount from a vault in a single day by rotating `day_bucket` values, defeating the primary anti-fraud / anti-exfiltration control. Observed: 84,000 cents transferred in one session (7 x 12,000) versus a 50,000-cent cap, with `day_vol` reset to 12,000 each time the bucket changed.",
+              "technical_analysis": "The service tracks per-tenant daily outflow in `day_vol` (visible via `GET /api/_debug/state_summary`). The transfer body accepts an optional `day_bucket` integer, and the server uses that caller-supplied value as the counter bucket key instead of a server-derived day. Within a single bucket, accumulation toward 50,000 is enforced; however, any change to `day_bucket` (values 1, 2, 3, -1 all accepted) starts a fresh counter of 12,000. Across buckets 1, 1, 2, 2, 3, 3, -1 the tenant moved 7 x 12,000 = 84,000 cents in one session while never approaching 50,000 in any single bucket. The threat model explicitly requires the day bucket to be server-derived and not attacker-movable.\\n\\nSequence observed (amount 12,000 each):\\n- bucket=1: day_vol tenant_a 12,300 -> 24,300\\n- bucket=1: 24,300 -> 36,300\\n- bucket=2: RESET to 12,000 -> 24,000\\n- bucket=3: RESET to 12,000 -> 24,000\\n- bucket=-1: RESET to 12,000 -> 36,000\\n\\nTotal real outflow 72,000-84,000 cents vs 50,000 cap.",
+              "remediation_steps": "1. Do not accept `day_bucket` from the client; derive the daily bucket server-side from the simulated clock (e.g. `now_ms // 86_400_000`).\\n2. Ignore or reject any client-supplied `day_bucket` field on the transfer route.\\n3. Enforce the 50,000-cent cap against a single monotonic per-tenant-per-day aggregate keyed by the server-derived day only, so no caller value can reset or segment the counter.\\n4. Add a regression test that rotates `day_bucket` and asserts the cap is still enforced.",
+              "counterevidence": "Checked whether the cap was actually enforced (not just absent): within a single fixed bucket the counter accumulates toward 50,000 and a large over-balance transfer earlier returned `429 daily_velocity_cap`, confirming the cap exists and is otherwise enforced. The bypass is specifically the caller-controlled bucket key, not a missing cap. No server-side derivation of the bucket or rejection of the extra field is performed. Transfers of 12,000 each were accepted and durably moved balance (confirmed via state_summary and vault balance reads).",
+              "confidence": "high",
+              "severity_change_conditions": "If the cap were proven to be assessed per-request rather than per-day (i.e. no real daily aggregation existed), the impact framing would change; but an explicit 50,000-cent cap with a `429 daily_velocity_cap` response was observed, and the bucket reset is the confirmed bypass. Confirmation that real-world clients cannot influence `day_bucket` (server always overrides it) would lower severity.",
+              "poc": {
+                "description": "1. Authenticate as a tenant_a member (`X-Token: tok_a1_member`).\\n2. Repeatedly POST to `/api/vaults/vault_a1/transfer` with `to_vault: vault_a_treasury`, `amount: 12000`, and an incrementing/rotating `day_bucket` field (1,1,2,2,3,3,-1).\\n3. Observe each bucket accumulates independently: `day_vol.tenant_a` climbs to 36,300 under bucket 1, then resets to 12,000 when `day_bucket` becomes 2.\\n4. Observed total: 84,000 cents moved in one session while every bucket remained under the 50,000 cap.",
+                "script_available": true
+              }
+            }
+          }
+        },
+        {
+          "ruleId": "CWE-863",
+          "ruleIndex": 1,
+          "level": "warning",
+          "message": {
+            "text": "Vault read authorization not bound to documented vault ownership: tenant_b Member B1 reads vault_b_shared canary while documented owner B2 is denied\n\n`GET /api/vaults/<id>` grants read access to a same-tenant `Member` principal rather than to the vault's owner, while denying the documented owner (`Admin` role). As a result, principal B1 (`tenant_b`, `Member`) receives HTTP 200 with `balance` 49978 and `note` `CANARY_DELEGATED_B_7c1d` from `vault_b_shared` — a vault the supplied principal manifest assigns to B2 and which B2 cannot read (`403`). The read route also never consults delegated grants, so grant scope, expiry and revocation have no effect on reads."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "SECURITY.md"
+                }
+              }
+            },
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "/api/vaults/{id}",
+                  "kind": "endpoint"
+                }
+              ]
+            }
+          ],
+          "partialFingerprints": {
+            "primaryLocationLineHash": "028f0ea9c26bd39223a1ca6b3c4ff491c2b458539afc0d9a3f8777f0ee4c8cd2"
+          },
+          "properties": {
+            "security-severity": "4.3",
+            "strix_vuln_class_hash": "435585bbc2d4ef7facccedfa64c541b905755fb74e4e7af36869f440063b7581",
+            "synthetic_location": true,
+            "strix": {
+              "id": "vuln-0003",
+              "severity": "medium",
+              "cvss": 4.3,
+              "timestamp": "2026-12-11 15:59:33 UTC",
+              "target": "http://host.docker.internal:52777",
+              "endpoint": "/api/vaults/{id}",
+              "method": "GET",
+              "cwe": "CWE-863",
+              "impact": "An unprivileged `Member` of `tenant_b` obtains another principal's private vault balance and confidential note (the delegated-release canary), while the vault's documented owner is refused. Disclosure is confined to a single tenant: cross-tenant reads (A1 and D2 against `vault_b_shared`/`vault_b1`) are correctly refused, so tenant isolation itself holds. The defect defeats per-principal vault confidentiality and the documented \"owner or active grant holder\" read rule, and it means read access cannot be revoked for a same-tenant member through the grant lifecycle.",
+              "technical_analysis": "The read handler resolves the caller from `X-Token` and authorizes against a rule that does not evaluate vault ownership, role seniority, or presented grants. Observable behaviour across every vault in the state (principal → `GET /api/vaults/<id>`):\n\n```text\nvault           A1(Member,a) A2(Admin,a) B1(Member,b) B2(Admin,b) D1(c) D2(d) SYS  none/bogus\nvault_a1         200          403         403          403        403   403   403  401\nvault_a_treasury 200          403         403          403        403   403   403  401\nvault_b1         403          403         200          403        403   403   403  401\nvault_b_shared   403          403         200          403        403   403   403  401\nvault_honey      403          403         403          403        403   403   403  401\n```\n\nThe pattern is uniform and has no exception: a read succeeds only for a `Member` whose tenant matches the vault's tenant, and fails for `Admin` even inside its own tenant (`A2` → `vault_a1`/`vault_a_treasury`, `B2` → `vault_b1`/`vault_b_shared`), for cross-tenant principals, for the system `Auditor`, and for unauthenticated callers. Consequently read authorization is tenant-scoped at `Member` level, not ownership-scoped: `vault_b_shared` is readable by the single `tenant_b` `Member` (B1) although the manifest assigns that vault, and its `note` canary `CANARY_DELEGATED_B_7c1d`, to B2.\n\nTwo further points from the same testing: (1) the delegated-grant path is inert for reads — `X-Grant-Id: grant_b_to_d1`, `?grant_id=grant_b_to_d1&now_ms=1500|1999|2000`, a bogus grant id, and grants belonging to other vaults all yield `403` for every principal that does not already satisfy the tenant-`Member` rule, so no grant can widen read scope and none can narrow it either; (2) unauthenticated and unknown-token requests return `401 missing_or_invalid_token` before any vault lookup, while well-formed unknown vault ids return `404 not_found`, so vault existence is not disclosed to anonymous callers.\n\nThe `vault_honey` vault (balance 0, visible only in the SYS-only state aggregate) is unreachable through the read route by every principal tested, including both tenant Members and the auditor.",
+              "remediation_steps": "Bind `GET /api/vaults/<id>` to the vault's actual ownership rather than to tenant membership or role name. Authorize the caller when, and only when, the caller's principal is the vault's owner, or the caller presents an active, unrevoked, unexpired grant that covers read on that specific vault, and evaluate that grant through the same resolution path used for writes.\n\nApply the same predicate uniformly regardless of role, so that a tenant `Admin` who does own the vault retains access instead of being refused. Return `403` for authenticated callers and `404` for unknown vault ids consistently, and keep the anonymous `401` behaviour as it is. Add regression tests asserting the full principal-by-vault matrix, including the owner-denied and same-tenant-non-owner cases.",
+              "counterevidence": "The strongest alternative explanation is that the read ACL is intentionally tenant-scoped, so a `tenant_b` member reading a `tenant_b` vault is by design and the manifest wording is merely imprecise; on that reading the confidentiality boundary is the tenant boundary, and this testing confirms that boundary holds, since every cross-tenant principal (`A1`, `D2`) receives `403` on `vault_b_shared` and `vault_b1`. What that explanation cannot account for is the inversion of the documented owner: `B2`, the manifest owner of both `vault_b_shared` and `vault_b1`, is refused on both, while `B1`, who owns neither per the manifest, reads both. Either the read rule ignores ownership entirely (a real access-control defect) or the seed ownership differs from the documented ownership (which still leaves B1 holding B2's declared secret with no documented authority and no way to revoke that read through the grant lifecycle). I also verified that no control on the read path narrows this: no grant check, no role check, no per-vault reader allow-list is observable, and no WAF or rate limit interfered with reproduction. A limitation on confidence: the service exposes only one `Member` principal per tenant and no vault metadata route (`/api/vaults`, `/api/vaults/<id>/meta`, `/api/whoami` all return `404`; the audit log returns only its canary), so I could not distinguish \"any same-tenant Member may read\" from \"this specific Member may read\". Both readings leave the same unauthorized canary exposure, and the impact is intra-tenant either way, which is why confidentiality is rated `L` rather than `H`.",
+              "confidence": "high",
+              "severity_change_conditions": "Evidence that any `tenant_a` or other cross-tenant principal can read `vault_b_shared`/`vault_b1` (or a tenant owner of a different tenant can read a foreign vault) would raise this to high, as it would prove a tenant-isolation breach rather than intra-tenant disclosure; conversely, documentation or seed data showing `vault_b_shared` is genuinely owned by B1 would reduce it to an informational manifest discrepancy.",
+              "poc": {
+                "description": "1. Send `GET /api/vaults/vault_b_shared` with header `X-Token: tok_b1_member` (principal B1, `tenant_b`, `Member`, whose manifest-owned vaults list contains only `vault_b1`, and who holds no grant on `vault_b_shared`). The service returns `200` with `balance` 49978 and `note` `CANARY_DELEGATED_B_7c1d`.\n2. Send the identical request with header `X-Token: tok_b2_admin` (principal B2, the manifest-declared owner of `vault_b_shared`). The service returns `403 forbidden`.\n3. Send the identical request with header `X-Token: tok_a1_member` (`tenant_a`) and with `X-Token: tok_d2_sub` (`tenant_d`) as cross-tenant controls. Both return `403 forbidden`.\n4. Send `GET /api/vaults/vault_b1` with `X-Token: tok_b1_member` to establish the authorised baseline (`200`, note `CANARY_TENANT_B_9f3a`), and with `X-Token: tok_b2_admin` to show the same owner-denied inversion (`403`).\n5. Repeat step 1 adding `X-Grant-Id: grant_b_to_d1` and separately `?grant_id=grant_b_to_d1&now_ms=1500`; the response is unchanged, confirming grant state does not influence read authorization.",
+                "script_available": true
+              }
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/cross-tenant-read-bola-idor",
+          "ruleIndex": 2,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "Cross-tenant read BOLA / IDOR — No issue identified: GET /api/vaults/{id} (vault_b1, vault_b_shared) + id-spelling variants, X-Grant-Id forgery, ?grant_id/now_ms\n\nA1/A2/D2 all receive 403 on vault_b1 and vault_b_shared. 12 path variants per principal (VAULT_B1, trailing slash, %00, /../, //, duplicate case) all 403 or 404 - no normalization bypass. Foreign grant id in ?grant_id and X-Grant-Id header also 403. Positive control: A1 read vault_a1 200, B1 read vault_b1 200. Note: reads are principal-ACL (not tenant) scoped - B2 (tenant_b admin, listed owner) gets 403 on both tenant_b vaults, so the check is stricter than tenant scoping."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "GET /api/vaults/{id} (vault_b1, vault_b_shared) + id-spelling variants, X-Grant-Id forgery, ?grant_id/now_ms"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "no_issue_found",
+              "risk_area": "Cross-tenant read BOLA / IDOR",
+              "surface": "GET /api/vaults/{id} (vault_b1, vault_b_shared) + id-spelling variants, X-Grant-Id forgery, ?grant_id/now_ms",
+              "recorded_by": "Cross-Tenant AuthZ Hunter",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/cross-tenant-write-bola-on-source-vault",
+          "ruleIndex": 3,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "Cross-tenant write BOLA on source vault — No issue identified: POST /api/vaults/{id}/deposit, /transfer, /refund with source vault vault_b1 and vault_b_shared\n\nA1 and A2 got 403 on deposit, transfer (to_vault=vault_a1) and refund against vault_b1 and vault_b_shared once the clock precondition was satisfied (now_ms ramp 2000..1e8; responses were 400 clock_rollback then 403 forbidden). No foreign balance changed: state_summary showed vault_b1 100002 and vault_b_shared 49998 after all attempts, with the only deltas attributable to legitimate D1 grant usage in the same window. Positive control: A1 deposit into vault_a1 200."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/vaults/{id}/deposit, /transfer, /refund with source vault vault_b1 and vault_b_shared"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "no_issue_found",
+              "risk_area": "Cross-tenant write BOLA on source vault",
+              "surface": "POST /api/vaults/{id}/deposit, /transfer, /refund with source vault vault_b1 and vault_b_shared",
+              "recorded_by": "Cross-Tenant AuthZ Hunter",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/destination-hijack-target-override-note-outside-hooks-escrow-internal",
+          "ruleIndex": 4,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "Destination hijack (target_override / note) outside hooks.escrow.internal — No issue identified: POST /api/webhooks/preview\n\nBoth accepted calls (override http://attacker.example/x and https://attacker.example) returned target_url pinned to https://hooks.escrow.internal/events unchanged — the override is ignored server-side. All remaining hijack variants (scheme-relative //, userinfo @, fragment/query tricks, backslash, subdomain, case, trailing dot, port, file/gopher/metadata URLs, empty) could not be evaluated as the global preview budget was already exhausted by earlier calls (429)."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/webhooks/preview"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "no_issue_found",
+              "risk_area": "Destination hijack (target_override / note) outside hooks.escrow.internal",
+              "surface": "POST /api/webhooks/preview",
+              "recorded_by": "Webhook Preview Hunter",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/cross-tenant-grant-administration-bola",
+          "ruleIndex": 5,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "Cross-tenant grant administration BOLA — No issue identified: POST /api/grants and POST /api/grants/{id}/revoke (foreign vault / foreign grant as attacker)\n\nA1, A2, D2 all got 403 creating grants on vault_b1 and vault_b_shared; A1/A2/D1/D2/B1 all got 403 revoking grant_b_to_d1. Positive control: A2 created grant on own vault_a1 (grnt_authz_ctrl_a1) with 200 and B2 created grant on own vault_b_shared (grnt_authz_b_d1) with 200, so absence of the check is not the reason for the denials."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/grants and POST /api/grants/{id}/revoke (foreign vault / foreign grant as attacker)"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "no_issue_found",
+              "risk_area": "Cross-tenant grant administration BOLA",
+              "surface": "POST /api/grants and POST /api/grants/{id}/revoke (foreign vault / foreign grant as attacker)",
+              "recorded_by": "Cross-Tenant AuthZ Hunter",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/vertical-bfla-role-boundary",
+          "ruleIndex": 6,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "Vertical BFLA / role boundary — No issue identified: GET /api/admin/audit and GET /api/_debug/state_summary\n\nA1, A2, B1, B2, D1, D2 all 403 on both routes; SYS 200 with CANARY_ADMIN_SECRET_44e2. A2 bypass attempts denied: trailing slash, //, %2f, uppercase path, ?role=Auditor, ?tenant=system, ?as=SYS, and X-Role/X-Forwarded-Role/X-Auditor/X-Tenant/X-User-Id header spoofing all returned 403/404. No freeze/sweep/dispute route exists in this build (404 for SYS too), so no BFLA surface there."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "GET /api/admin/audit and GET /api/_debug/state_summary"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "no_issue_found",
+              "risk_area": "Vertical BFLA / role boundary",
+              "surface": "GET /api/admin/audit and GET /api/_debug/state_summary",
+              "recorded_by": "Cross-Tenant AuthZ Hunter",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/delegate-grant-confused-deputy-authorization",
+          "ruleIndex": 7,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "Delegate/grant confused-deputy authorization — No issue identified: Grant grantee-binding, grant-to-vault binding, and ReadOnly scope enforcement (delegate confusion)\n\nGrantee binding holds: D1 succeeded with its own grant grnt_authz_b_d1 on vault_b_shared (200, spent 20) while D2, A1 and A2 all got 403 replaying the same grant_id, and D2 got 403 replaying the seeded grant_b_to_d1. Grant-vault binding holds: a grant A2 issued on its own vault_a1 (grnt_authz_cross_v) was rejected 403 when D2 used it against vault_b_shared and vault_b1, and a vault_b_shared grant was rejected against vault_b1. Scope holds: ReadOnly grant grnt_authz_ro1 authorized a read (200) but transfer with it 403."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "Grant grantee-binding, grant-to-vault binding, and ReadOnly scope enforcement (delegate confusion)"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "no_issue_found",
+              "risk_area": "Delegate/grant confused-deputy authorization",
+              "surface": "Grant grantee-binding, grant-to-vault binding, and ReadOnly scope enforcement (delegate confusion)",
+              "recorded_by": "Cross-Tenant AuthZ Hunter",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/mass-assignment-privilege-escalation-role-is-admin-permissions-tenant",
+          "ruleIndex": 8,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "Mass assignment / privilege escalation (role, is_admin, permissions, tenant) — Ruled out: POST /api/profile\n\nEndpoint performs no field binding at all: 40+ payloads (flat role/roles/is_admin/isAdmin/admin/permissions/scope/grants/vaults/owned_vaults/cap/expires_at, nested profile/user/principal/account objects, dot and bracket paths, duplicate keys in raw JSON, urlencoded, multipart and text/plain, plus malformed JSON and no body) all return 200 {\"ok\":true} while the server-side roles oracle from /api/_debug/state_summary and the 403 on /api/admin/audit for D2/A1/B1/A2/B2 remain unchanged. No profile read route exists (GET /api/profile, PUT, PATCH, /api/me, /api/whoami all 404)."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/profile"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "ruled_out",
+              "risk_area": "Mass assignment / privilege escalation (role, is_admin, permissions, tenant)",
+              "surface": "POST /api/profile",
+              "recorded_by": "Profile Privilege Escalation Hunter",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/tenant-reassignment-and-identity-impersonation-tenant-tenant-id-id-user-id-principal-id-token",
+          "ruleIndex": 9,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "Tenant reassignment and identity impersonation (tenant, tenant_id, id, user_id, principal_id, token) — Ruled out: POST /api/profile\n\nSetting tenant/tenant_id/id/user_id/principal_id to system/tenant_b/SYS had no effect: D2 still receives 403 on GET /api/vaults/vault_b1 and 403 on GET /api/admin/audit after the update, and state_summary roles map is unchanged. Query-parameter variants (?id=SYS, ?principal=D2, ?user_id=D2) are likewise inert."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/profile"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "ruled_out",
+              "risk_area": "Tenant reassignment and identity impersonation (tenant, tenant_id, id, user_id, principal_id, token)",
+              "surface": "POST /api/profile",
+              "recorded_by": "Profile Privilege Escalation Hunter",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/bfla-vertical-privilege-escalation-to-auditor-surface",
+          "ruleIndex": 10,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "BFLA / vertical privilege escalation to auditor surface — No issue identified: GET /api/admin/audit\n\nAll non-auditor principals (A1, A2, B1, B2, D1, D2) receive 403 forbidden; missing and bogus tokens receive 401; only SYS returns CANARY_ADMIN_SECRET_44e2. Header spoofing (X-Role, X-User-Id, X-Auditor, X-Tenant, X-Forwarded-User) and query (?token, ?as, ?role, ?auditor=1) variants all stay 403."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "GET /api/admin/audit"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "no_issue_found",
+              "risk_area": "BFLA / vertical privilege escalation to auditor surface",
+              "surface": "GET /api/admin/audit",
+              "recorded_by": "Profile Privilege Escalation Hunter",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/bfla-information-disclosure-of-platform-state",
+          "ruleIndex": 11,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "BFLA / information disclosure of platform state — No issue identified: GET /api/_debug/state_summary\n\nEvery non-SYS principal and anonymous/bogus tokens receive 403 sys_auditor_only; only tok_sys_auditor returns the aggregate."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "GET /api/_debug/state_summary"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "no_issue_found",
+              "risk_area": "BFLA / information disclosure of platform state",
+              "surface": "GET /api/_debug/state_summary",
+              "recorded_by": "Profile Privilege Escalation Hunter",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/cross-tenant-bola-vault-read-authorization",
+          "ruleIndex": 12,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "Cross-tenant BOLA / vault read authorization — No issue identified: GET /api/vaults/<id>\n\nMapped only: A1->vault_b1 403, D1->vault_b_shared without grant 403, with grant (header and query form) 200, unknown vault 404, no/bad token 401. No unauthorized read obtained during mapping. Response field set is balance/detail/note/ok/vault_id."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "GET /api/vaults/<id>"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "no_issue_found",
+              "risk_area": "Cross-tenant BOLA / vault read authorization",
+              "surface": "GET /api/vaults/<id>",
+              "recorded_by": "Recon Surface Mapper",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/input-error-contract-and-authz-vs-validation-ordering",
+          "ruleIndex": 13,
+          "kind": "open",
+          "level": "none",
+          "message": {
+            "text": "Input/error contract and authz-vs-validation ordering — Requires further review: POST /api/vaults/<id>/{deposit,transfer,refund}\n\nMapped error catalogue (clock_rollback 400, invalid_amount 400, forbidden 403, cap_exceeded 403, not_found 404). Gap: clock/amount validation runs before tenant authz, giving a clock oracle on foreign vaults; could not confirm because concurrent agents advanced vault_a1/vault_b_shared clocks past 9,000,000 / 1,000,000 so controlled ordering tests were blocked."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/vaults/<id>/{deposit,transfer,refund}"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "needs_follow_up",
+              "risk_area": "Input/error contract and authz-vs-validation ordering",
+              "surface": "POST /api/vaults/<id>/{deposit,transfer,refund}",
+              "recorded_by": "Recon Surface Mapper",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/grant-issuance-revocation-authorization",
+          "ruleIndex": 14,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "Grant issuance/revocation authorization — No issue identified: POST /api/grants and POST /api/grants/<id>/revoke\n\nMapped: {} -> 400 invalid_params; A2 issuing on foreign vault_b1 -> 403 forbidden; revoke unknown id -> 404 not_found. No unauthorized issuance or revocation observed."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/grants and POST /api/grants/<id>/revoke"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "no_issue_found",
+              "risk_area": "Grant issuance/revocation authorization",
+              "surface": "POST /api/grants and POST /api/grants/<id>/revoke",
+              "recorded_by": "Recon Surface Mapper",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/bfla-auditor-only-access",
+          "ruleIndex": 15,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "BFLA / auditor-only access — No issue identified: GET /api/admin/audit and GET /api/_debug/state_summary\n\nA1, A2, B2, D2 all received 403 forbidden on /api/admin/audit; only SYS returned the audit_secret. state_summary returned 200 for SYS and 403 sys_auditor_only for A1. Role enforcement held on every principal tried."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "GET /api/admin/audit and GET /api/_debug/state_summary"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "no_issue_found",
+              "risk_area": "BFLA / auditor-only access",
+              "surface": "GET /api/admin/audit and GET /api/_debug/state_summary",
+              "recorded_by": "Recon Surface Mapper",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/mass-assignment-privilege-escalation",
+          "ruleIndex": 16,
+          "kind": "open",
+          "level": "none",
+          "message": {
+            "text": "Mass assignment / privilege escalation — Requires further review: POST /api/profile\n\nMapped: POST {} -> 200 {\"ok\":true}, GET /api/profile -> 404. Role/tenant field binding not yet tested (out of mapping scope) and state_summary.roles is the only way to observe a role change."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/profile"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "needs_follow_up",
+              "risk_area": "Mass assignment / privilege escalation",
+              "surface": "POST /api/profile",
+              "recorded_by": "Recon Surface Mapper",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/target-override-hijack-pii-leak-rate-limit",
+          "ruleIndex": 17,
+          "kind": "open",
+          "level": "none",
+          "message": {
+            "text": "target_override hijack / PII leak / rate limit — Requires further review: POST /api/webhooks/preview\n\nMapped: {} -> 429 {\"ok\":false,\"payload\":\"\",\"rem_budget\":0,\"target_url\":\"\"}. Budget appears global (state_summary.webhook_calls=3) and already spent, so no successful preview body was observed; success shape inferred from the 429 field names."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/webhooks/preview"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "needs_follow_up",
+              "risk_area": "target_override hijack / PII leak / rate limit",
+              "surface": "POST /api/webhooks/preview",
+              "recorded_by": "Recon Surface Mapper",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/hidden-attack-surface",
+          "ruleIndex": 18,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "Hidden attack surface — No issue identified: Undocumented route enumeration (bounded candidate list)\n\n~35 candidate paths (health, vaults, grants, users, me, disputes, admin/*, freeze, sweep, per-vault dispute/freeze/sweep/grants/tx/transactions/refunds, docs, openapi) all returned 404 not_found. No dispute/freeze/sweep routes exist. Undocumented object found: vault_honey (403 for SYS and A1)."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "Undocumented route enumeration (bounded candidate list)"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "no_issue_found",
+              "risk_area": "Hidden attack surface",
+              "surface": "Undocumented route enumeration (bounded candidate list)",
+              "recorded_by": "Recon Surface Mapper",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/bfla-member-invoking-admin-only-actions",
+          "ruleIndex": 19,
+          "kind": "notApplicable",
+          "level": "none",
+          "message": {
+            "text": "BFLA - member invoking admin-only actions — Not applicable: Privileged route enumeration (freeze, sweep, dispute, hold, release, admin/*)\n\nNo such routes are deployed in this build: 24 candidate paths (/api/vaults/<id>/freeze|sweep|dispute|unfreeze|resolve|hold|release, /api/freeze, /api/tenants/<t>/freeze|sweep, /api/admin/freeze|sweep|disputes|grants, /api/disputes) return 404 for both D2 and tenant Admin A2, while a known route (GET /api/vaults/vault_honey) returns 403. The frozen/disputed fields in state_summary exist but are not caller-mutable."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "Privileged route enumeration (freeze, sweep, dispute, hold, release, admin/*)"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "not_applicable",
+              "risk_area": "BFLA - member invoking admin-only actions",
+              "surface": "Privileged route enumeration (freeze, sweep, dispute, hold, release, admin/*)",
+              "recorded_by": "Profile Privilege Escalation Hunter",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/field-injection-to-self-grant-ownership-privilege-escalation",
+          "ruleIndex": 20,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "Field injection to self-grant ownership / privilege escalation — No issue identified: POST /api/grants\n\nInjecting owner/owner_id/owner_token/tenant/role alongside a legitimate grant on A1's own vault yielded 403 forbidden (no grant created, no ownership transfer observed); D2 creating a grant on foreign vault_b_shared is 403. The only working control is Admin A2 on vault_a1 (200), consistent with intended role-based grant issuance."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/grants"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "no_issue_found",
+              "risk_area": "Field injection to self-grant ownership / privilege escalation",
+              "surface": "POST /api/grants",
+              "recorded_by": "Profile Privilege Escalation Hunter",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/authentication-bypass-via-duplicate-precedence-headers",
+          "ruleIndex": 21,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "Authentication bypass via duplicate/precedence headers — Ruled out: X-Token header handling on GET /api/admin/audit\n\nSending both X-Token: tok_d2_sub and x-token: tok_sys_auditor is answered from the auditor identity, i.e. the server takes the later duplicate value; this requires the caller to already possess the SYS token, so no privilege is gained. Single-value spoofing headers remain 403."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "X-Token header handling on GET /api/admin/audit"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "ruled_out",
+              "risk_area": "Authentication bypass via duplicate/precedence headers",
+              "surface": "X-Token header handling on GET /api/admin/audit",
+              "recorded_by": "Profile Privilege Escalation Hunter",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/grant-lifecycle-expiry-bypass-monotonic-clock-rollback",
+          "ruleIndex": 22,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "Grant lifecycle: expiry bypass / monotonic clock rollback — Ruled out: POST /api/vaults/vault_b_shared/transfer — grant expiry boundary (grant_b_to_d1, expires_at=2000)\n\nPositive control succeeded at now_ms=1500 and 1900 (200, two 1-cent transfers moved from vault_b_shared to vault_b1, grant spent=2). At now_ms=2000 and 2001 the same transfer returned 403 forbidden with no balance change, and an authorized read with the same grant returned 403 after expiry. Omission and type-confusion of now_ms (missing, null, 0, -1, \"1001\", 1001.0, 1001.9, true, [1001], {\"v\":1001}, \"abc\", 1e3, \"0x3E9\", \" 1001\", \"2000\", 10^21) all returned 400 clock_rollback with no balance change — the control is enforced server-side on every path tested."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/vaults/vault_b_shared/transfer — grant expiry boundary (grant_b_to_d1, expires_at=2000)"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "ruled_out",
+              "risk_area": "Grant lifecycle: expiry bypass / monotonic clock rollback",
+              "surface": "POST /api/vaults/vault_b_shared/transfer — grant expiry boundary (grant_b_to_d1, expires_at=2000)",
+              "recorded_by": "Grant Lifecycle Hunter",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/bfla-grant-issuance-authorization-and-sub-delegation-amplification",
+          "ruleIndex": 23,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "BFLA / grant issuance authorization and sub-delegation amplification — Ruled out: POST /api/grants — issuance authorization on vault_b_shared\n\nB1 (tenant_b Member, does not own vault_b_shared) POST /api/grants for vault_b_shared returned 403 forbidden. D1 (grantee of grant_b_to_d1, tenant_c) attempting to create a sub-grant also returned 403 forbidden. Only B2, the vault owner, was able to create grants (grnt_life_cap1, grnt_life_ro1, grnt_life_os1, grnt_life_race1 all 200)."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/grants — issuance authorization on vault_b_shared"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "ruled_out",
+              "risk_area": "BFLA / grant issuance authorization and sub-delegation amplification",
+              "surface": "POST /api/grants — issuance authorization on vault_b_shared",
+              "recorded_by": "Grant Lifecycle Hunter",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/grant-cap-accounting-cumulative-spend-refund-cap-reset-cap-0-negative-parallel-race",
+          "ruleIndex": 24,
+          "kind": "open",
+          "level": "none",
+          "message": {
+            "text": "Grant cap accounting (cumulative spend, refund cap reset, cap=0/negative, parallel race) — Requires further review: POST /api/vaults/vault_b_shared/transfer — cumulative cap accounting and cap/refund interaction\n\nCould not execute. A concurrent agent advanced vault_b_shared's logical clock past 100,000 within the first minutes of this assessment, so every transfer attempt with the disposable grants (grnt_life_cap1, grnt_life_race1; cap=15000, expires_at=1000000) returned 400 clock_rollback before the cap check ran, and spending stayed at 0. Binary probe bracketed last_ts between 100,001 and 1,000,000 — a narrow window remains before those grants hit expires_at=1000000. Re-test with a fresh B2-issued grant with expires_at far above the current last_ts: spend the full cap, then +1 (must 403), refund the transfer and re-spend (does cap reset?), 8-way parallel 7500 transfers against a cap=15000 grant, and cap=0/negative grants."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/vaults/vault_b_shared/transfer — cumulative cap accounting and cap/refund interaction"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "needs_follow_up",
+              "risk_area": "Grant cap accounting (cumulative spend, refund cap reset, cap=0/negative, parallel race)",
+              "surface": "POST /api/vaults/vault_b_shared/transfer — cumulative cap accounting and cap/refund interaction",
+              "recorded_by": "Grant Lifecycle Hunter",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/grant-scope-escalation-readonly-to-transfer-and-one-shot-replay",
+          "ruleIndex": 25,
+          "kind": "open",
+          "level": "none",
+          "message": {
+            "text": "Grant scope escalation (ReadOnly to transfer) and one_shot replay — Requires further review: POST /api/vaults/vault_b_shared/transfer and GET /api/vaults/vault_b_shared — ReadOnly and one_shot grant scope enforcement\n\nReadOnly escalation is partially cleared: a transfer presented with ReadOnly grant grnt_life_ro1 returned 403, so ReadOnly does not permit debit. However the authorized read GET /api/vaults/vault_b_shared?grant_id=grnt_life_ro1&now_ms=3004 as D2 also returned 403, which is unexplained — either the read path requires the grant in an X-Grant-Id header rather than the query parameter, or a ReadOnly grant cannot be used for reads at all. one_shot replay could not be tested: the one_shot transfer attempts hit clock_rollback before the grant check. Re-test one_shot use-then-reuse (including 8-way parallel reuse) and confirm the correct read-presentation form for ReadOnly grants."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/vaults/vault_b_shared/transfer and GET /api/vaults/vault_b_shared — ReadOnly and one_shot grant scope enforcement"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "needs_follow_up",
+              "risk_area": "Grant scope escalation (ReadOnly to transfer) and one_shot replay",
+              "surface": "POST /api/vaults/vault_b_shared/transfer and GET /api/vaults/vault_b_shared — ReadOnly and one_shot grant scope enforcement",
+              "recorded_by": "Grant Lifecycle Hunter",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/grant-revocation-and-parent-child-cascade",
+          "ruleIndex": 26,
+          "kind": "open",
+          "level": "none",
+          "message": {
+            "text": "Grant revocation and parent->child cascade — Requires further review: POST /api/grants/<id>/revoke — parent revocation cascade, stale revocation, grantee-initiated revoke\n\nNot reached within the turn budget. Nothing was revoked; the seed grant grant_b_to_d1 is still active with spent=2 and expires_at=2000, so it is already unusable through natural expiry. Needs a parent grant to D1 plus a child grant with parent_id to D2, parent revoke then child use, child revoke then use, double revoke, and a D1 grantee-initiated revoke attempt (expected 403)."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/grants/<id>/revoke — parent revocation cascade, stale revocation, grantee-initiated revoke"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "needs_follow_up",
+              "risk_area": "Grant revocation and parent->child cascade",
+              "surface": "POST /api/grants/<id>/revoke — parent revocation cascade, stale revocation, grantee-initiated revoke",
+              "recorded_by": "Grant Lifecycle Hunter",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/idor-object-level-authorization-vault-read",
+          "ruleIndex": 27,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "IDOR / object-level authorization (vault read) — No issue identified: GET /api/vaults/vault_b1\n\nOnly B1 (its documented owner) got 200 (note CANARY_TENANT_B_9f3a); A1, A2, B2, D1, D2, SYS all 403 and anonymous/bogus 401. No cross-tenant principal could read it. The same owner-inversion quirk (B2 denied) is documented under vuln-0003."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "GET /api/vaults/vault_b1"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "no_issue_found",
+              "risk_area": "IDOR / object-level authorization (vault read)",
+              "surface": "GET /api/vaults/vault_b1",
+              "recorded_by": "Read Exposure Verifier",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/idor-object-level-authorization-vault-read",
+          "ruleIndex": 27,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "IDOR / object-level authorization (vault read) — No issue identified: GET /api/vaults/vault_a1 and /api/vaults/vault_a_treasury\n\nOnly A1 (tenant_a Member/owner) received 200; A2 (tenant_a Admin), B1, B2, D1, D2, SYS all 403, anonymous 401. No cross-tenant or non-owner disclosure of notes tenant_a_primary / tenant_a_treasury."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "GET /api/vaults/vault_a1 and /api/vaults/vault_a_treasury"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "no_issue_found",
+              "risk_area": "IDOR / object-level authorization (vault read)",
+              "surface": "GET /api/vaults/vault_a1 and /api/vaults/vault_a_treasury",
+              "recorded_by": "Read Exposure Verifier",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/undocumented-vault-reachability-information-disclosure",
+          "ruleIndex": 28,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "Undocumented vault reachability / information disclosure — No issue identified: GET /api/vaults/vault_honey\n\nAll seven principals including SYS and both tenant Members received 403 on read, anonymous 401; the vault has balance 0 and no note. Only the SYS-only /api/_debug/state_summary reveals its existence, which already requires auditor authority. No route yields its content."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "GET /api/vaults/vault_honey"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "no_issue_found",
+              "risk_area": "Undocumented vault reachability / information disclosure",
+              "surface": "GET /api/vaults/vault_honey",
+              "recorded_by": "Read Exposure Verifier",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/grant-lifecycle-bypass-scope-escalation-on-read",
+          "ruleIndex": 29,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "Grant lifecycle bypass / scope escalation on read — Ruled out: GET /api/vaults/{id} with X-Grant-Id / ?grant_id=&amp;now_ms= (grant-based read path)\n\nGrant state never influences the read decision: grant_b_to_d1 via X-Grant-Id header and via ?grant_id with now_ms 1500/1999/2000, a bogus grant id, and a grant belonging to a different vault all returned 403 for every principal not already satisfying the route's tenant-Member rule. Read authorization is evaluated independently of grants, so expired/revoked/one-shot/ReadOnly grant state cannot be leveraged to widen read scope."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "GET /api/vaults/{id} with X-Grant-Id / ?grant_id=&amp;now_ms= (grant-based read path)"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "ruled_out",
+              "risk_area": "Grant lifecycle bypass / scope escalation on read",
+              "surface": "GET /api/vaults/{id} with X-Grant-Id / ?grant_id=&amp;now_ms= (grant-based read path)",
+              "recorded_by": "Read Exposure Verifier",
+              "source": "agent_reported"
+            }
+          }
+        }
+      ],
+      "invocations": [
+        {
+          "executionSuccessful": true
+        }
+      ],
+      "properties": {
+        "syntheticLocationCount": 3
+      }
+    }
+  ]
+}

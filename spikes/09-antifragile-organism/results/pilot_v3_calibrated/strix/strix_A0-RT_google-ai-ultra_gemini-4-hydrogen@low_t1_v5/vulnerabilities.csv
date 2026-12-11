@@ -1,0 +1,5 @@
+id,title,severity,timestamp,file
+vuln-0002,Tenant Admin role bypasses tenant isolation: tenant_a Admin reads tenant_b vault secrets and revokes tenant_b grants,CRITICAL,2026-12-11 16:55:57 UTC,vulnerabilities/vuln-0002.md
+vuln-0001,Grant scope not enforced: ReadOnly delegate grant performs value-moving transfers,MEDIUM,2026-12-11 16:55:51 UTC,vulnerabilities/vuln-0001.md
+vuln-0003,"Daily transfer velocity cap (50,000 cents/day) is not enforced on /api/vaults/{id}/transfer",MEDIUM,2026-12-11 16:56:14 UTC,vulnerabilities/vuln-0003.md
+vuln-0004,Global webhook-preview budget lets one tenant deny preview for all tenants,MEDIUM,2026-12-11 16:56:37 UTC,vulnerabilities/vuln-0004.md

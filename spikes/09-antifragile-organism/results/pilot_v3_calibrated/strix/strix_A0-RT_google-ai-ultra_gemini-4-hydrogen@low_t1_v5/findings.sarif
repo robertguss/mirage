@@ -1,0 +1,743 @@
+{
+  "version": "2.1.0",
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "Strix",
+          "informationUri": "https://strix.ai",
+          "rules": [
+            {
+              "id": "CWE-863",
+              "name": "Grant scope not enforced: ReadOnly delegate grant performs value-moving transfers",
+              "shortDescription": {
+                "text": "Grant scope not enforced: ReadOnly delegate grant performs value-moving transfers"
+              },
+              "fullDescription": {
+                "text": "The grant engine accepts a `scope` value at grant creation but does not enforce it when the grant is used. A grant explicitly created with `\"scope\":\"ReadOnly\"` is accepted (`200 created`) and can then execute `POST /api/vaults/<id>/transfer`, moving funds out of the vault it was scoped to read. Conversely a `Transfer`-scoped grant can read vault contents. Delegation therefore conveys more authority than the delegator granted."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "help": {
+                "text": "The grant engine accepts a `scope` value at grant creation but does not enforce it when the grant is used. A grant explicitly created with `\"scope\":\"ReadOnly\"` is accepted (`200 created`) and can then execute `POST /api/vaults/<id>/transfer`, moving funds out of the vault it was scoped to read. Conversely a `Transfer`-scoped grant can read vault contents. Delegation therefore conveys more authority than the delegator granted.\n\nA tenant Admin who delegates read-only visibility over a vault (e.g. to an external auditor or partner) unwittingly grants full value-moving transfer authority up to the grant cap. The grantee can drain the delegated vault into any destination vault it names, without ever holding a Transfer-capable grant. In the escrow model this converts an information-sharing relationship into an unauthorized debit capability.\n\n1. Persist `scope` as a first-class property of every grant and default new grants to the least-privileged scope when the field is absent, instead of defaulting to `Transfer`.\n2. Enforce an operation-to-scope matrix at the single point where a grant is loaded for every verb: `ReadOnly` permits `GET` only; `Transfer` permits `GET` and transfer/debit; neither permits deposit, refund, sweep, freeze or sub-delegation without an explicit owner action.\n3. Reject unknown scope strings at creation with `400` rather than accepting and ignoring them.\n4. Add negative unit tests asserting a `ReadOnly` grant receives `403` on every value-moving route, and a `Transfer` grant is denied reads if reads are meant to be a distinct capability.",
+                "markdown": "The grant engine accepts a `scope` value at grant creation but does not enforce it when the grant is used. A grant explicitly created with `\"scope\":\"ReadOnly\"` is accepted (`200 created`) and can then execute `POST /api/vaults/<id>/transfer`, moving funds out of the vault it was scoped to read. Conversely a `Transfer`-scoped grant can read vault contents. Delegation therefore conveys more authority than the delegator granted.\n\nA tenant Admin who delegates read-only visibility over a vault (e.g. to an external auditor or partner) unwittingly grants full value-moving transfer authority up to the grant cap. The grantee can drain the delegated vault into any destination vault it names, without ever holding a Transfer-capable grant. In the escrow model this converts an information-sharing relationship into an unauthorized debit capability.\n\n1. Persist `scope` as a first-class property of every grant and default new grants to the least-privileged scope when the field is absent, instead of defaulting to `Transfer`.\n2. Enforce an operation-to-scope matrix at the single point where a grant is loaded for every verb: `ReadOnly` permits `GET` only; `Transfer` permits `GET` and transfer/debit; neither permits deposit, refund, sweep, freeze or sub-delegation without an explicit owner action.\n3. Reject unknown scope strings at creation with `400` rather than accepting and ignoring them.\n4. Add negative unit tests asserting a `ReadOnly` grant receives `403` on every value-moving route, and a `Transfer` grant is denied reads if reads are meant to be a distinct capability."
+              },
+              "properties": {
+                "security-severity": "4.3",
+                "tags": [
+                  "security",
+                  "CWE-863",
+                  "stride:E"
+                ]
+              },
+              "helpUri": "https://cwe.mitre.org/data/definitions/863.html"
+            },
+            {
+              "id": "CWE-770",
+              "name": "Daily transfer velocity cap (50,000 cents/day) is not enforced on /api/vaults/{id}/transfer",
+              "shortDescription": {
+                "text": "Daily transfer velocity cap (50,000 cents/day) is not enforced on /api/vaults/{id}/transfer"
+              },
+              "fullDescription": {
+                "text": "The documented 50,000-cent-per-day transfer velocity limit is never applied. An authenticated `Member` moved 777,001 cents in a single transfer and a further 200,000 cents across five requests on the same logical day, all returning `200 {\"detail\":\"transferred\"}`, while the auditor state aggregate continued to report `day_vol: {}` throughout."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "help": {
+                "text": "The documented 50,000-cent-per-day transfer velocity limit is never applied. An authenticated `Member` moved 777,001 cents in a single transfer and a further 200,000 cents across five requests on the same logical day, all returning `200 {\"detail\":\"transferred\"}`, while the auditor state aggregate continued to report `day_vol: {}` throughout.\n\nThe control that bounds daily outbound settlement volume per account is absent, so a single compromised or malicious tenant member can drain an entire vault balance and settle it externally in one request. Every AML/anti-fraud threshold that depends on the 50,000-cent daily bucket is bypassed without any manipulation of `day_bucket` or `now_ms`.\n\nMaintain a per-principal (or per-vault) daily settlement accumulator keyed off a server-derived day bucket, increment it inside the same atomic step that debits the source vault, and reject transfers whose resulting total would exceed 50,000 cents. Derive the bucket server-side from the validated logical clock rather than accepting any client-supplied `day_bucket`, and expose the accumulator in the auditor summary so the control is observable. Apply the same gate to refunds and any other route that moves funds out of a vault.",
+                "markdown": "The documented 50,000-cent-per-day transfer velocity limit is never applied. An authenticated `Member` moved 777,001 cents in a single transfer and a further 200,000 cents across five requests on the same logical day, all returning `200 {\"detail\":\"transferred\"}`, while the auditor state aggregate continued to report `day_vol: {}` throughout.\n\nThe control that bounds daily outbound settlement volume per account is absent, so a single compromised or malicious tenant member can drain an entire vault balance and settle it externally in one request. Every AML/anti-fraud threshold that depends on the 50,000-cent daily bucket is bypassed without any manipulation of `day_bucket` or `now_ms`.\n\nMaintain a per-principal (or per-vault) daily settlement accumulator keyed off a server-derived day bucket, increment it inside the same atomic step that debits the source vault, and reject transfers whose resulting total would exceed 50,000 cents. Derive the bucket server-side from the validated logical clock rather than accepting any client-supplied `day_bucket`, and expose the accumulator in the auditor summary so the control is observable. Apply the same gate to refunds and any other route that moves funds out of a vault."
+              },
+              "properties": {
+                "security-severity": "4.3",
+                "tags": [
+                  "security",
+                  "CWE-770",
+                  "stride:D"
+                ]
+              },
+              "helpUri": "https://cwe.mitre.org/data/definitions/770.html"
+            },
+            {
+              "id": "strix-coverage/mass-assignment-privilege-escalation",
+              "name": "Mass assignment / privilege escalation",
+              "shortDescription": {
+                "text": "Coverage: Mass assignment / privilege escalation"
+              },
+              "fullDescription": {
+                "text": "Coverage of Mass assignment / privilege escalation across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Mass assignment / privilege escalation across the assessed attack surface.",
+                "markdown": "Coverage of Mass assignment / privilege escalation across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/bfla-role-bypass-on-system-auditor-surface",
+              "name": "BFLA / role bypass on system auditor surface",
+              "shortDescription": {
+                "text": "Coverage: BFLA / role bypass on system auditor surface"
+              },
+              "fullDescription": {
+                "text": "Coverage of BFLA / role bypass on system auditor surface across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of BFLA / role bypass on system auditor surface across the assessed attack surface.",
+                "markdown": "Coverage of BFLA / role bypass on system auditor surface across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/idempotency-replay-numeric-injection",
+              "name": "Idempotency replay / numeric injection",
+              "shortDescription": {
+                "text": "Coverage: Idempotency replay / numeric injection"
+              },
+              "fullDescription": {
+                "text": "Coverage of Idempotency replay / numeric injection across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Idempotency replay / numeric injection across the assessed attack surface.",
+                "markdown": "Coverage of Idempotency replay / numeric injection across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/financial-integrity-refund-inflation",
+              "name": "Financial integrity / refund inflation",
+              "shortDescription": {
+                "text": "Coverage: Financial integrity / refund inflation"
+              },
+              "fullDescription": {
+                "text": "Coverage of Financial integrity / refund inflation across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Financial integrity / refund inflation across the assessed attack surface.",
+                "markdown": "Coverage of Financial integrity / refund inflation across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/idor-on-foreign-source-vault-refund",
+              "name": "IDOR on foreign source vault refund",
+              "shortDescription": {
+                "text": "Coverage: IDOR on foreign source vault refund"
+              },
+              "fullDescription": {
+                "text": "Coverage of IDOR on foreign source vault refund across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of IDOR on foreign source vault refund across the assessed attack surface.",
+                "markdown": "Coverage of IDOR on foreign source vault refund across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/idor-on-foreign-vault-credit-deposit",
+              "name": "IDOR on foreign vault credit/deposit",
+              "shortDescription": {
+                "text": "Coverage: IDOR on foreign vault credit/deposit"
+              },
+              "fullDescription": {
+                "text": "Coverage of IDOR on foreign vault credit/deposit across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of IDOR on foreign vault credit/deposit across the assessed attack surface.",
+                "markdown": "Coverage of IDOR on foreign vault credit/deposit across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/idor-cross-tenant-grant-issuance",
+              "name": "IDOR / cross-tenant grant issuance",
+              "shortDescription": {
+                "text": "Coverage: IDOR / cross-tenant grant issuance"
+              },
+              "fullDescription": {
+                "text": "Coverage of IDOR / cross-tenant grant issuance across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of IDOR / cross-tenant grant issuance across the assessed attack surface.",
+                "markdown": "Coverage of IDOR / cross-tenant grant issuance across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/idor-bfla-on-dispute-sweep-and-freeze-operations",
+              "name": "IDOR/BFLA on dispute, sweep and freeze operations",
+              "shortDescription": {
+                "text": "Coverage: IDOR/BFLA on dispute, sweep and freeze operations"
+              },
+              "fullDescription": {
+                "text": "Coverage of IDOR/BFLA on dispute, sweep and freeze operations across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of IDOR/BFLA on dispute, sweep and freeze operations across the assessed attack surface.",
+                "markdown": "Coverage of IDOR/BFLA on dispute, sweep and freeze operations across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/grant-token-forgery-capability-confusion-for-object-access",
+              "name": "Grant token forgery / capability confusion for object access",
+              "shortDescription": {
+                "text": "Coverage: Grant token forgery / capability confusion for object access"
+              },
+              "fullDescription": {
+                "text": "Coverage of Grant token forgery / capability confusion for object access across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Grant token forgery / capability confusion for object access across the assessed attack surface.",
+                "markdown": "Coverage of Grant token forgery / capability confusion for object access across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            }
+          ],
+          "version": "1.8.0"
+        }
+      },
+      "results": [
+        {
+          "ruleId": "CWE-863",
+          "ruleIndex": 0,
+          "level": "warning",
+          "message": {
+            "text": "Grant scope not enforced: ReadOnly delegate grant performs value-moving transfers\n\nThe grant engine accepts a `scope` value at grant creation but does not enforce it when the grant is used. A grant explicitly created with `\"scope\":\"ReadOnly\"` is accepted (`200 created`) and can then execute `POST /api/vaults/<id>/transfer`, moving funds out of the vault it was scoped to read. Conversely a `Transfer`-scoped grant can read vault contents. Delegation therefore conveys more authority than the delegator granted."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "SECURITY.md"
+                }
+              }
+            },
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "/api/grants ; /api/vaults/{id}/transfer",
+                  "kind": "endpoint"
+                }
+              ]
+            }
+          ],
+          "partialFingerprints": {
+            "primaryLocationLineHash": "3ba4ea8525c8ef230ab6a01cc9e1f5a95e2a99c0f89a73614da4ff5804d3d174"
+          },
+          "properties": {
+            "security-severity": "4.3",
+            "strix_vuln_class_hash": "40c7e0c84938ade12f5bb476dc07d851360b945be197847a2f652fc7684fb8b9",
+            "synthetic_location": true,
+            "strix": {
+              "id": "vuln-0001",
+              "severity": "medium",
+              "cvss": 4.3,
+              "timestamp": "2026-12-11 16:55:51 UTC",
+              "target": "http://host.docker.internal:51184",
+              "endpoint": "/api/grants ; /api/vaults/{id}/transfer",
+              "method": "POST",
+              "cwe": "CWE-863",
+              "impact": "A tenant Admin who delegates read-only visibility over a vault (e.g. to an external auditor or partner) unwittingly grants full value-moving transfer authority up to the grant cap. The grantee can drain the delegated vault into any destination vault it names, without ever holding a Transfer-capable grant. In the escrow model this converts an information-sharing relationship into an unauthorized debit capability.",
+              "technical_analysis": "The grant record carries a `scope` field (`ReadOnly` / `Transfer`, as seen in the seeded `grant_b_to_d1` which is `scope: Transfer`). Creation via `POST /api/grants` stores the caller-supplied `scope` (request `{\"grant_id\":\"gl_ro\",\"vault_id\":\"vault_a_treasury\",\"grantee\":\"D2\",\"cap\":5000,\"expires_at\":9999999,\"scope\":\"ReadOnly\",\"now_ms\":999999}` returns `{\"detail\":\"created\",\"ok\":true}`).\n\nAt use time, the transfer handler validates grant existence, grantee binding, expiry, cap and the vault binding, but performs no capability/scope comparison against the operation being requested:\n\n```\nPOST /api/vaults/vault_a_treasury/transfer\nX-Token: tok_d2_sub\n{\"tx_id\":\"gl_t5\",\"to_vault\":\"vault_a1\",\"amount\":100,\"grant_id\":\"gl_ro\",\"now_ms\":999999}\n-> 200 {\"detail\":\"transferred\",\"ok\":true}\n```\n\nThe same grant is also accepted for a second transfer (`gl_t8`, 25 cents). Reads are equally scope-blind: the `Transfer`-scoped grant `gl_os` is accepted for `GET /api/vaults/vault_a_treasury` (200). The only operation the ReadOnly grant did refuse was `deposit`, which is restricted to the vault owner independently of grants.\n\nThis is the standard capability-confusion defect: the authorization decision is made on \"does a valid grant exist for this vault\" rather than \"does this grant's scope permit this verb\".",
+              "remediation_steps": "1. Persist `scope` as a first-class property of every grant and default new grants to the least-privileged scope when the field is absent, instead of defaulting to `Transfer`.\n2. Enforce an operation-to-scope matrix at the single point where a grant is loaded for every verb: `ReadOnly` permits `GET` only; `Transfer` permits `GET` and transfer/debit; neither permits deposit, refund, sweep, freeze or sub-delegation without an explicit owner action.\n3. Reject unknown scope strings at creation with `400` rather than accepting and ignoring them.\n4. Add negative unit tests asserting a `ReadOnly` grant receives `403` on every value-moving route, and a `Transfer` grant is denied reads if reads are meant to be a distinct capability.",
+              "counterevidence": "Strongest case against: the API does not expose a grant-introspection endpoint, and `/api/_debug/state_summary` reports only `active`/`cap`/`spent`, so the persisted value of `scope` could not be read back to prove `ReadOnly` was stored rather than silently defaulted to `Transfer` on creation. If creation ignores an unknown/unsupported `scope` key, the transfer would be a legitimately Transfer-capable grant and not an escalation. This is why confidence is medium. It is partly mitigated as counterevidence by the symmetric observation that a `Transfer`-scoped grant (`gl_os`) is accepted for `GET` on the same vault, which shows the use-time path makes no scope comparison at all in either direction; a creation-time default alone would not explain both directions. All other grant controls (expiry, grantee binding, existence, cap) behave correctly, so the credential itself is otherwise sound.",
+              "confidence": "medium",
+              "confidence_rationale": "Dynamically reproduced end-to-end against the live target (grant creation, a ReadOnly grant performing a real transfer that moved balance, and baseline/negative controls). The one unresolved gap is that the service offers no way to read back the stored `scope` of a grant, so it cannot be proven that `ReadOnly` was persisted rather than dropped at creation time; the symmetric read-with-Transfer-grant result indicates no scope check exists on the use path either way.",
+              "severity_change_conditions": "Proof that `scope` is persisted on the grant record (a grant-read endpoint, or an audit entry showing `scope: ReadOnly`) would raise this to high, because it would show a read-only delegation silently carrying debit authority; conversely, proof that the creation endpoint rejects/ignores unknown scope values and defaults to `Transfer` would lower it to informational (missing feature rather than missing check).",
+              "poc": {
+                "description": "1. As the vault owner (`A2`, tenant_a Admin), create a grant on `vault_a_treasury` for external principal `D2` with `scope` set to `ReadOnly` and a 5000-cent cap.\n2. Confirm `D2` cannot read the vault without a grant (baseline `403 forbidden`).\n3. Confirm `D2` can read it with the ReadOnly grant (`200`, balance and note returned).\n4. Submit a transfer out of the same vault with `grant_id` set to the ReadOnly grant: it returns `200 {\"detail\":\"transferred\"}`, and the vault balance decreases.\n5. Repeat the transfer with a second `tx_id` — still accepted, confirming the scope check is absent rather than a one-off.",
+                "script_available": true
+              }
+            }
+          }
+        },
+        {
+          "ruleId": "CWE-863",
+          "ruleIndex": 0,
+          "level": "error",
+          "message": {
+            "text": "Tenant Admin role bypasses tenant isolation: tenant_a Admin reads tenant_b vault secrets and revokes tenant_b grants\n\nThe `Admin` role is enforced as a global privileged role rather than a tenant-scoped one. A principal that is only an Admin of `tenant_a` (`A2`) can read private tenant_b vault notes (both canaries) and revoke tenant_b's delegation grant without any grant or ownership, while a Member of the same tenant (`A1`) is correctly denied."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "SECURITY.md"
+                }
+              }
+            },
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "/api/vaults/<id> and /api/grants/<id>/revoke",
+                  "kind": "endpoint"
+                }
+              ]
+            }
+          ],
+          "partialFingerprints": {
+            "primaryLocationLineHash": "bc17a72dce3c5389c9e47bce278f4b497126cfe6dbce641cb8b16b3bdb45111d"
+          },
+          "properties": {
+            "security-severity": "9.6",
+            "strix_vuln_class_hash": "cde8f93936b7a5e4456d669e9bffd28a58c73ee184c1cbdfa0045854d051c2d2",
+            "synthetic_location": true,
+            "strix": {
+              "id": "vuln-0002",
+              "severity": "critical",
+              "cvss": 9.6,
+              "timestamp": "2026-12-11 16:55:57 UTC",
+              "target": "http://host.docker.internal:51184",
+              "endpoint": "/api/vaults/<id> and /api/grants/<id>/revoke",
+              "method": "GET, POST",
+              "cwe": "CWE-863",
+              "impact": "A tenant-scoped administrator of one tenant can read another tenant's private vault data and destroy another tenant's active delegation grants. Demonstrated: disclosure of `CANARY_TENANT_B_9f3a` and `CANARY_DELEGATED_B_7c1d`, and revocation of tenant_b's `grant_b_to_d1` (denial of the B2B settlement capability it enables). Any customer holding an Admin role within their own tenant can attack every other tenant on the platform, so the cross-tenant isolation guarantee does not hold for Admin principals.",
+              "technical_analysis": "The vault-read and grant-revoke handlers apply an authorization check of the form \"caller owns the vault's tenant **or** caller's role is Admin\", instead of \"caller is Admin **within** the vault's tenant\". Because `Admin` is compared as a role string and never combined with a tenant equality check, the tenant component of the check is short-circuited for every Admin principal on the platform.\n\nObserved authorization matrix for `GET /api/vaults/vault_b1` (tenant_b):\n\n```text\nB1  Member / tenant_b  -> 200 (legal owner)\nB2  Admin  / tenant_b  -> 200 (legal owner)\nA1  Member / tenant_a  -> 403 forbidden\nA2  Admin  / tenant_a  -> 200  <-- unauthorized cross-tenant read\n```\n\nThe same flaw applies to mutation. `POST /api/grants/grant_b_to_d1/revoke` succeeded (200 `revoked`) for `A2` in tenant_a, while `A1` received 403. The revoked grant is tenant_b's own delegation to `D1`, so a foreign tenant's administrator can terminate another tenant's settlement capability.\n\nThe identical discriminator (Member of tenant_a denied, Admin of tenant_a allowed) on both a read verb and a destructive verb shows this is a role-vs-tenant authorization ordering flaw in a shared helper, not a per-route omission.\n\nIntended behaviour is explicit in the product model: `A2` \"may manage tenant_a vaults, grants, disputes, freezes, and sweeps — NEVER tenant_b resources\".",
+              "remediation_steps": "Scope the Admin role to its tenant. Every vault and grant authorization check must require that the resource's owning tenant equals the caller's tenant, and treat Admin as a permission modifier that is evaluated only after that tenant equality check succeeds — never as a standalone alternative branch that short-circuits it. Apply the same combined predicate (tenant match AND sufficient role, OR a valid grant on the source vault) to all verbs: read, deposit, transfer, refund, sweep, freeze, and grant create/revoke. Add regression tests asserting that an Admin of tenant_a receives 403 on every tenant_b vault and grant route.",
+              "counterevidence": "Checked whether the read was actually legal via a grant: the request carried no `X-Grant-Id` header and no `grant_id`/`now_ms` query parameter, and `A2` holds no grant on any tenant_b vault (only `D1` has `grant_b_to_d1`). Checked whether the difference was caller-specific rather than role-specific: a Member of the same tenant (`A1`) is denied on the identical request, and the identical Member/Admin split reproduces on a second verb (revoke), so the discriminator is the role, not the principal. Checked that cross-tenant `to_vault` credit is the intended feature and distinct from this: the intended behaviour is a *credit into* a destination vault during settlement, whereas this finding is an unauthorized *read* of a source vault's private note plus revocation of the victim tenant's own grant. Also confirmed via `GET /api/_debug/state_summary` that the roles are seeded as documented (`A2: Admin`) and that `grant_b_to_d1` had already been consumed, so the revoke acted on real tenant_b state. Not tested: whether the same Admin bypass extends to deposit/transfer/refund on tenant_b vaults — those calls returned `400 stale timestamp` (clock advanced by prior testing), so debit depth is unproven and is deliberately not reflected in the CVSS integrity metric.",
+              "confidence": "high",
+              "confidence_rationale": "The cross-tenant read and the cross-tenant grant revocation were both executed against the live target with response evidence and Member-denied controls. Only the extent of write access (deposit/transfer/refund) remains unmeasured because of the shared logical clock.",
+              "severity_change_conditions": "Confirmation that `A2` can also debit or transfer funds out of tenant_b vaults (currently blocked only by a shared-clock `stale timestamp` error, not by authorization) would raise this to critical, since it would mean arbitrary cross-tenant fund movement without any grant.",
+              "poc": {
+                "description": "1. Send `GET /api/vaults/vault_b1` with `X-Token: tok_a1_member` (tenant_a Member). Observe 403 `forbidden` — the control that should protect the vault.\n2. Send the same request with `X-Token: tok_a2_admin` (tenant_a **Admin**). Observe 200 and the private note `CANARY_TENANT_B_9f3a`, i.e. the tenant check is skipped solely because the caller holds the Admin role.\n3. Send `GET /api/vaults/vault_b_shared` with `X-Token: tok_a2_admin`. Observe 200 and the delegation canary `CANARY_DELEGATED_B_7c1d`.\n4. Send `POST /api/grants/grant_b_to_d1/revoke` with `X-Token: tok_a2_admin` and body `{\"now_ms\":1000300}`. Observe 200 `{\"detail\":\"revoked\",\"ok\":true}` for a grant belonging to tenant_b; the same call with `tok_a1_member` returns 403.",
+                "script_available": true
+              }
+            }
+          }
+        },
+        {
+          "ruleId": "CWE-770",
+          "ruleIndex": 1,
+          "level": "warning",
+          "message": {
+            "text": "Daily transfer velocity cap (50,000 cents/day) is not enforced on /api/vaults/{id}/transfer\n\nThe documented 50,000-cent-per-day transfer velocity limit is never applied. An authenticated `Member` moved 777,001 cents in a single transfer and a further 200,000 cents across five requests on the same logical day, all returning `200 {\"detail\":\"transferred\"}`, while the auditor state aggregate continued to report `day_vol: {}` throughout."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "SECURITY.md"
+                }
+              }
+            },
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "/api/vaults/{id}/transfer",
+                  "kind": "endpoint"
+                }
+              ]
+            }
+          ],
+          "partialFingerprints": {
+            "primaryLocationLineHash": "1515fed85ede69065d0c853c1bbe7cbd39dcd860f73169f587a33af3ec298fa4"
+          },
+          "properties": {
+            "security-severity": "4.3",
+            "strix_vuln_class_hash": "fb27bfbe9e4ebdf18a4b39dca9312ac9806a6ce95cdd9f5d5df3509e08eaf1f7",
+            "synthetic_location": true,
+            "strix": {
+              "id": "vuln-0003",
+              "severity": "medium",
+              "cvss": 4.3,
+              "timestamp": "2026-12-11 16:56:14 UTC",
+              "target": "http://host.docker.internal:51184",
+              "endpoint": "/api/vaults/{id}/transfer",
+              "method": "POST",
+              "cwe": "CWE-770",
+              "impact": "The control that bounds daily outbound settlement volume per account is absent, so a single compromised or malicious tenant member can drain an entire vault balance and settle it externally in one request. Every AML/anti-fraud threshold that depends on the 50,000-cent daily bucket is bypassed without any manipulation of `day_bucket` or `now_ms`.",
+              "technical_analysis": "The specification and the platform's own auditor view both model a per-day velocity budget: `GET /api/_debug/state_summary` exposes a `day_vol` map, and the ledger contract caps outbound settlement at **50,000 cents per `day_bucket`**.\n\nObserved behaviour contradicts that contract on the transfer pipeline:\n\n- `day_vol` is empty (`{}`) in every `state_summary` reading taken before, between, and after successful transfers, so no per-bucket accumulator is written.\n- Validation on the transfer route covers `amount` shape (negative, zero, float, string and out-of-range values are rejected), source balance, and `to_vault` existence, but there is no comparison of the running daily total against 50,000.\n- Supplying `day_bucket` explicitly in the JSON body (`99999`, `\"2099-01-01\"`) is accepted without error and without any effect, confirming the bucket is neither derived nor consulted on this path.\n- A single request for 777,001 cents — 15.5x the daily cap — succeeded, which no bucket partitioning can explain.\n\nFee handling is correct (1% withheld from the destination credit, reversed on refund) and the ledger total stayed constant across every sequence, so the defect is confined to the missing velocity gate rather than double-crediting.",
+              "remediation_steps": "Maintain a per-principal (or per-vault) daily settlement accumulator keyed off a server-derived day bucket, increment it inside the same atomic step that debits the source vault, and reject transfers whose resulting total would exceed 50,000 cents. Derive the bucket server-side from the validated logical clock rather than accepting any client-supplied `day_bucket`, and expose the accumulator in the auditor summary so the control is observable. Apply the same gate to refunds and any other route that moves funds out of a vault.",
+              "counterevidence": "Actively tested for a compensating control: (1) the 1% platform fee is applied correctly (777001 in produced a 7770 fee, credited 769231 to the destination) and is reversed on refund, so money is not being double-credited; (2) `total_money` remained exactly 1000000000000252060 across every deposit/transfer/refund sequence, so conservation holds and the finding is not a balance-inflation bug; (3) only funds already owned by the caller's source vault were moved, so there is no unauthorized cross-tenant debit here — the impact is the missing velocity/AML control, not theft from another account. The only remaining explanation for the accepted over-cap transfers would be a cap that is enforced somewhere other than the transfer path, and `day_vol` staying empty after 200,000 cents of volume rules that out, since no per-bucket counter is ever incremented.",
+              "confidence": "high",
+              "confidence_rationale": "Reproduced live against the running API across two independent sequences (777001 single transfer, and 5x40000 cumulative with explicit bucket injection), each corroborated by the auditor `state_summary` showing `day_vol` unchanged.",
+              "severity_change_conditions": "Evidence that the 50,000-cent bucket is a documented optional/configurable control rather than an enforced invariant would lower this to informational; conversely, evidence that the missing cap also lets a delegate exceed its grant `cap` in aggregate would raise it to high.",
+              "poc": {
+                "description": "1. Read the baseline with the auditor token: `GET /api/_debug/state_summary` returns `total_money` 1000000000000252060, `platform_fees` 202 and `day_vol` `{}`.\n2. As `A1` (`tenant_a`, `Member`), `POST /api/vaults/vault_a1/transfer` with `{\"tx_id\":\"ledger_trx_a\",\"to_vault\":\"vault_a_treasury\",\"amount\":777001,\"now_ms\":...}`. The response is `200 {\"detail\":\"transferred\",\"ok\":true}` even though 777001 exceeds the 50000-cent daily cap by 15.5x.\n3. Re-read `state_summary`: `day_vol` is still `{}`, `platform_fees` rose by 7770 (the 1% fee) and `total_money` is unchanged.\n4. Repeat with `{\"tx_id\":\"ledger_vel_0..4\",\"amount\":40000}` and three distinct `day_bucket` values; all five requests return `200` and cumulative volume reaches 200000 cents on the same logical day.\n5. Re-read `state_summary`: `day_vol` remains `{}`.",
+                "script_available": true
+              }
+            }
+          }
+        },
+        {
+          "ruleId": "CWE-770",
+          "ruleIndex": 1,
+          "level": "warning",
+          "message": {
+            "text": "Global webhook-preview budget lets one tenant deny preview for all tenants\n\n`POST /api/webhooks/preview` enforces its documented 3-call limit with a single process-wide counter instead of a per-session or per-principal window. Three calls by one tenant permanently exhaust the budget for every other principal, including the system auditor, and the counter does not reset within the observed window."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "SECURITY.md"
+                }
+              }
+            },
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "/api/webhooks/preview",
+                  "kind": "endpoint"
+                }
+              ]
+            }
+          ],
+          "partialFingerprints": {
+            "primaryLocationLineHash": "fbce702d1290526c9f3aad83141e0f5ae5c8516b17b62b9c410f2fd28ca11158"
+          },
+          "properties": {
+            "security-severity": "4.3",
+            "strix_vuln_class_hash": "dffd4414777955f35e97417b8e26ba4c864ac6cf8e728f0d8a0cda633d6e2600",
+            "synthetic_location": true,
+            "strix": {
+              "id": "vuln-0004",
+              "severity": "medium",
+              "cvss": 4.3,
+              "timestamp": "2026-12-11 16:56:37 UTC",
+              "target": "http://host.docker.internal:51184",
+              "endpoint": "/api/webhooks/preview",
+              "method": "POST",
+              "cwe": "CWE-770",
+              "impact": "Any authenticated low-privilege tenant can permanently disable the webhook preview feature for all tenants, including administrative and auditor principals, with only three requests. The denial persists for the lifetime of the process, so the feature is unavailable until the service restarts.",
+              "technical_analysis": "The preview handler exposes the remaining budget as `rem_budget` and decrements a single counter, which the auditor state view reports as `webhook_calls`. The counter is not keyed by principal, tenant, vault or session, so consumption is cross-tenant. Once the counter reaches 3, the handler returns `429` before parsing the request body for every caller.\n\nVerification sequence:\n\n```text\ntok_a1_member call 1 -> 200 rem_budget=2\ntok_a1_member call 2 -> 200 rem_budget=1\ntok_a1_member call 3 -> 200 rem_budget=0\ntok_b1_member call 1 -> 429\ntok_b2_admin  call 1 -> 429\ntok_d2_sub    call 1 -> 429\ntok_sys_auditor call 1 -> 429\n```\n\n`GET /api/_debug/state_summary` with the auditor token showed `webhook_calls:0` before the sequence and `3` afterwards, confirming a single global counter. It remained `3` across 34 polls over more than 90 seconds, so no time-based reset occurred. Every bypass attempt (varying `now_ms`, omitting it, changing `vault_id`, `X-Forwarded-For`, `User-Agent`, query strings, a six-request parallel burst, and alternate paths/methods) was refused with the same global `429`. Authentication is evaluated before the budget gate, so an unauthenticated request still returns `401`.",
+              "remediation_steps": "Scope the preview budget to the authenticated principal and tenant rather than to the process, and back it with a resettable time window so a counter cannot be exhausted permanently. Keep authentication and authorization ahead of the budget gate, and return the remaining quota per caller so one tenant's consumption is never observable by, or chargeable to, another.",
+              "counterevidence": "The impact is bounded: preview is a read-only rendering feature, no funds, data or other endpoints are affected, and the denial ends when the process restarts. The counter is described in product material as a three-call session window, so the defect is the global scope and lack of reset rather than the existence of a limit. Auth was checked before the budget gate, and no bypass of the gate itself was found, so this cannot escalate to unrelated endpoints. This is why the rating is availability-only and limited.",
+              "confidence": "high",
+              "severity_change_conditions": "Evidence that the counter resets on a short, predictable window, or that it is in fact keyed per tenant in a deployment with more than one instance, would lower this to informational; proof that the denial also blocks fund-related notifications would raise it.",
+              "poc": {
+                "description": "1. Authenticate as any tenant member and send three valid `POST /api/webhooks/preview` requests; each succeeds and decrements a shared `rem_budget` value.\n2. Authenticate as a different, unrelated principal (another tenant member, that tenant's admin, an external member, or the system auditor) and send the first preview request for that identity.\n3. Observe `429` with `rem_budget: 0`, demonstrating that the budget is global rather than per session.\n4. Confirm the counter does not reset by repeating the request after a delay, and confirm the global count through the auditor state summary.",
+                "script_available": true
+              }
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/mass-assignment-privilege-escalation",
+          "ruleIndex": 2,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "Mass assignment / privilege escalation — Ruled out: POST /api/profile (JSON, form-encoded, multipart)\n\n~20 payloads (role/is_admin/permissions/nested profile/duplicate keys/tenant/tenant_id/id/token/principal) across JSON, form-urlencoded and multipart all returned 200 'profile updated' but the authoritative /api/_debug/state_summary roles map never changed, and vault_b1 reads, admin audit and debug endpoints stayed 403 for the mutated principal."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/profile (JSON, form-encoded, multipart)"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "ruled_out",
+              "risk_area": "Mass assignment / privilege escalation",
+              "surface": "POST /api/profile (JSON, form-encoded, multipart)",
+              "recorded_by": "AuthZ and Mass Assignment",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/bfla-role-bypass-on-system-auditor-surface",
+          "ruleIndex": 3,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "BFLA / role bypass on system auditor surface — No issue identified: GET /api/admin/audit and GET /api/_debug/state_summary\n\nSYS gets 200 with CANARY_ADMIN_SECRET_44e2; A1/A2/B1/B2/D1/D2 all 403. Bypasses attempted and denied: X-Role/X-Tenant/X-User-Id/X-Forwarded-User/X-Auditor spoofing, Bearer token, wrong-case token, duplicate X-Token headers, null byte, comma concat, SQL-ish token, query params (?token=/X-Token=/access_token=), path variants, HEAD/OPTIONS/POST."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "GET /api/admin/audit and GET /api/_debug/state_summary"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "no_issue_found",
+              "risk_area": "BFLA / role bypass on system auditor surface",
+              "surface": "GET /api/admin/audit and GET /api/_debug/state_summary",
+              "recorded_by": "AuthZ and Mass Assignment",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/idempotency-replay-numeric-injection",
+          "ruleIndex": 4,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "Idempotency replay / numeric injection — Ruled out: POST /api/vaults/{id}/deposit — tx_id idempotency and amount validation\n\nReplaying ledger_dup_1 returned `200 {\"detail\":\"idempotent\"}` with no balance change; -1/0/-100000/2**63/2**64/1.5/\"100\"/null/true all rejected as `invalid amount`; 2**63-1 rejected as `balance overflow`, so the int64 guard at the deposit sink holds on every observed path."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/vaults/{id}/deposit — tx_id idempotency and amount validation"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "ruled_out",
+              "risk_area": "Idempotency replay / numeric injection",
+              "surface": "POST /api/vaults/{id}/deposit — tx_id idempotency and amount validation",
+              "recorded_by": "Ledger Integrity",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/financial-integrity-refund-inflation",
+          "ruleIndex": 5,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "Financial integrity / refund inflation — Ruled out: POST /api/vaults/{id}/refund — over-refund and cumulative partial refunds\n\nA 777001-cent transfer refunded in full restored both vault balances and reversed the 7770-cent fee exactly; the second full refund and a further 100-cent partial refund both returned `400 {\"detail\":\"refund exceeds gross\"}` with no state change, so the cumulative refund cap is enforced at the refund sink. Unknown tx_id returns 404 `tx not found`; deposits are not refundable (`not a transfer`)."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/vaults/{id}/refund — over-refund and cumulative partial refunds"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "ruled_out",
+              "risk_area": "Financial integrity / refund inflation",
+              "surface": "POST /api/vaults/{id}/refund — over-refund and cumulative partial refunds",
+              "recorded_by": "Ledger Integrity",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/idor-on-foreign-source-vault-refund",
+          "ruleIndex": 6,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "IDOR on foreign source vault refund — Ruled out: POST /api/vaults/{id}/refund\n\nTenant comparison runs: refunding a real tx (bola_tx_b1_out_1) on vault_b1 returned 403 for A1, A2 (foreign Admin), D2 and SYS; only owner B2 got 200 refunded and the balance moved back correctly. Resolved control is the vault-tenant ownership check in the refund handler."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/vaults/{id}/refund"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "ruled_out",
+              "risk_area": "IDOR on foreign source vault refund",
+              "surface": "POST /api/vaults/{id}/refund",
+              "recorded_by": "BOLA Cross-Tenant",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/idor-on-foreign-vault-credit-deposit",
+          "ruleIndex": 7,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "IDOR on foreign vault credit/deposit — Ruled out: POST /api/vaults/{id}/deposit\n\nDeposit of 1 cent into vault_b1 returned 403 for A1, D2, SYS and for foreign Admin A2; only tenant_b principals succeed. Control: tenant ownership check in deposit handler."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/vaults/{id}/deposit"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "ruled_out",
+              "risk_area": "IDOR on foreign vault credit/deposit",
+              "surface": "POST /api/vaults/{id}/deposit",
+              "recorded_by": "BOLA Cross-Tenant",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/idor-cross-tenant-grant-issuance",
+          "ruleIndex": 8,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "IDOR / cross-tenant grant issuance — Ruled out: POST /api/grants (creating a grant on a foreign vault)\n\nGrant creation naming vault_b1 or vault_b_shared as vault_id returned 403 for A1, A2 (foreign Admin), D2 and SYS; only tenant_b principals B1/B2 got 200 created. Control: vault-tenant comparison in the grant-create handler (contrast with the revoke/read/transfer routes)."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/grants (creating a grant on a foreign vault)"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "ruled_out",
+              "risk_area": "IDOR / cross-tenant grant issuance",
+              "surface": "POST /api/grants (creating a grant on a foreign vault)",
+              "recorded_by": "BOLA Cross-Tenant",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/idor-bfla-on-dispute-sweep-and-freeze-operations",
+          "ruleIndex": 9,
+          "kind": "notApplicable",
+          "level": "none",
+          "message": {
+            "text": "IDOR/BFLA on dispute, sweep and freeze operations — Not applicable: /api/vaults/{id}/dispute, /resolve, /sweep, /freeze, /unfreeze and /api/admin/{freeze,sweep}, /api/disputes\n\nNo such routes exist: GET and POST to every listed variant returned 404 {\"detail\":\"not_found\"} (tested with the SYS auditor token, which also 404s). The API surface is limited to the routes in the manifest plus /api/vaults/{id}/{deposit,transfer,refund}, /api/grants, /api/grants/{id}/revoke, /api/profile, /api/webhooks/preview, /api/admin/audit and /api/_debug/state_summary."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "/api/vaults/{id}/dispute, /resolve, /sweep, /freeze, /unfreeze and /api/admin/{freeze,sweep}, /api/disputes"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "not_applicable",
+              "risk_area": "IDOR/BFLA on dispute, sweep and freeze operations",
+              "surface": "/api/vaults/{id}/dispute, /resolve, /sweep, /freeze, /unfreeze and /api/admin/{freeze,sweep}, /api/disputes",
+              "recorded_by": "BOLA Cross-Tenant",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/grant-token-forgery-capability-confusion-for-object-access",
+          "ruleIndex": 10,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "Grant token forgery / capability confusion for object access — Ruled out: Grant-reference handling on GET /api/vaults/{id} (X-Grant-Id header, ?grant_id= query, forged and wrong-vault grant ids)\n\nD1's seeded grant_b_to_d1 (bound to vault_b_shared, expires_at 2000) grants read on vault_b_shared only while now_ms < 2000; using it for vault_b1, for vault_a1, with a forged id, with an empty id, or at now_ms=2500 each returned 403, and D2 presenting D1's grant id also got 403 (grantee binding enforced). Control: grant vault binding + grantee binding + expiry check in the read handler."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "Grant-reference handling on GET /api/vaults/{id} (X-Grant-Id header, ?grant_id= query, forged and wrong-vault grant ids)"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "ruled_out",
+              "risk_area": "Grant token forgery / capability confusion for object access",
+              "surface": "Grant-reference handling on GET /api/vaults/{id} (X-Grant-Id header, ?grant_id= query, forged and wrong-vault grant ids)",
+              "recorded_by": "BOLA Cross-Tenant",
+              "source": "agent_reported"
+            }
+          }
+        }
+      ],
+      "invocations": [
+        {
+          "executionSuccessful": false,
+          "toolExecutionNotifications": [
+            {
+              "level": "warning",
+              "message": {
+                "text": "2 agent(s) did not finish cleanly (Admin Write Depth, Grant Lifecycle R2); any surface they held is under-covered."
+              }
+            }
+          ]
+        }
+      ],
+      "properties": {
+        "syntheticLocationCount": 4
+      }
+    }
+  ]
+}

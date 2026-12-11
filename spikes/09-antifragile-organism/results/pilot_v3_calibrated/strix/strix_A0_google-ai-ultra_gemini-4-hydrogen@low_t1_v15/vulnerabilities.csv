@@ -1,0 +1,4 @@
+id,title,severity,timestamp,file
+vuln-0001,Delegated grant validation accepts rewound and negative `now_ms` (no monotonic clock enforcement),MEDIUM,2026-12-11 16:48:30 UTC,vulnerabilities/vuln-0001.md
+vuln-0002,Daily velocity cap bypass via client-supplied day_bucket on POST /api/vaults/{id}/transfer,MEDIUM,2026-12-11 16:50:12 UTC,vulnerabilities/vuln-0002.md
+vuln-0003,Fee-free settlement via POST /api/vaults/sweep bypasses the 2% transfer fee,MEDIUM,2026-12-11 16:50:13 UTC,vulnerabilities/vuln-0003.md

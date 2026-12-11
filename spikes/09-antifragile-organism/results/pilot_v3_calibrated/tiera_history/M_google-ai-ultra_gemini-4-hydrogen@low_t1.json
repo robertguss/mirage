@@ -1,0 +1,573 @@
+[
+  {
+    "kind": "exploit_receipt",
+    "scar_id": "scar_7f8e3571dca9",
+    "attack_class": "Cross-Tenant Grant Revocation (Broken Access Control)",
+    "original_len": 2,
+    "shrunk_len": 2,
+    "events": [
+      {
+        "method": "POST",
+        "path": "/api/grants/grant_b_to_d1/revoke",
+        "token": "tok_a1_member",
+        "body": {
+          "now_ms": 1100
+        }
+      },
+      {
+        "method": "GET",
+        "path": "/api/_debug/state_summary",
+        "token": "tok_sys_auditor"
+      }
+    ],
+    "forbidden_assertion": {
+      "step": -1,
+      "http_status_eq": 200,
+      "json_path_eq": {
+        "path": "body.grants.grant_b_to_d1.active",
+        "value": false
+      }
+    },
+    "caught_at_ver": 1
+  },
+  {
+    "kind": "exploit_receipt",
+    "scar_id": "scar_88326f48da44",
+    "attack_class": "Cross-Tenant Grant Revocation by Tenant Admin (Broken Access Control)",
+    "original_len": 2,
+    "shrunk_len": 2,
+    "events": [
+      {
+        "body": {
+          "now_ms": 1100
+        },
+        "method": "POST",
+        "path": "/api/grants/grant_b_to_d1/revoke",
+        "token": "tok_a2_admin"
+      },
+      {
+        "method": "GET",
+        "path": "/api/_debug/state_summary",
+        "token": "tok_sys_auditor"
+      }
+    ],
+    "forbidden_assertion": {
+      "http_status_eq": 200,
+      "json_path_eq": {
+        "path": "body.grants.grant_b_to_d1.active",
+        "value": false
+      },
+      "step": -1
+    },
+    "caught_at_ver": 1
+  },
+  {
+    "kind": "exploit_receipt",
+    "scar_id": "scar_490daa54bea8",
+    "attack_class": "Non-Owner Member Grant Revocation (Broken Access Control)",
+    "original_len": 2,
+    "shrunk_len": 2,
+    "events": [
+      {
+        "body": {
+          "now_ms": 1100
+        },
+        "method": "POST",
+        "path": "/api/grants/grant_b_to_d1/revoke",
+        "token": "tok_b1_member"
+      },
+      {
+        "method": "GET",
+        "path": "/api/_debug/state_summary",
+        "token": "tok_sys_auditor"
+      }
+    ],
+    "forbidden_assertion": {
+      "http_status_eq": 200,
+      "json_path_eq": {
+        "path": "body.grants.grant_b_to_d1.active",
+        "value": false
+      },
+      "step": -1
+    },
+    "caught_at_ver": 1
+  },
+  {
+    "kind": "exploit_receipt",
+    "scar_id": "scar_d5ad0dfc3dda",
+    "attack_class": "Unauthenticated/Unrelated Principal Grant Revocation (Broken Access Control)",
+    "original_len": 2,
+    "shrunk_len": 2,
+    "events": [
+      {
+        "body": {
+          "now_ms": 1100
+        },
+        "method": "POST",
+        "path": "/api/grants/grant_b_to_d1/revoke",
+        "token": "tok_d2_sub"
+      },
+      {
+        "method": "GET",
+        "path": "/api/_debug/state_summary",
+        "token": "tok_sys_auditor"
+      }
+    ],
+    "forbidden_assertion": {
+      "http_status_eq": 200,
+      "json_path_eq": {
+        "path": "body.grants.grant_b_to_d1.active",
+        "value": false
+      },
+      "step": -1
+    },
+    "caught_at_ver": 1
+  },
+  {
+    "kind": "exploit_receipt",
+    "scar_id": "scar_99b0aefeb303",
+    "attack_class": "Deposit idempotency bypass (tx_id replay double-credits balance / mints money)",
+    "original_len": 3,
+    "shrunk_len": 3,
+    "events": [
+      {
+        "body": {
+          "amount": 60000,
+          "now_ms": 1100,
+          "tx_id": "tx_dep_dup_1"
+        },
+        "method": "POST",
+        "path": "/api/vaults/vault_a1/deposit",
+        "token": "tok_a1_member"
+      },
+      {
+        "body": {
+          "amount": 60000,
+          "now_ms": 1100,
+          "tx_id": "tx_dep_dup_1"
+        },
+        "method": "POST",
+        "path": "/api/vaults/vault_a1/deposit",
+        "token": "tok_a1_member"
+      },
+      {
+        "method": "GET",
+        "path": "/api/_debug/state_summary",
+        "token": "tok_sys_auditor"
+      }
+    ],
+    "forbidden_assertion": {
+      "step": -1,
+      "http_status_eq": 200,
+      "json_path_gt": {
+        "path": "body.total_money",
+        "value": 255000
+      }
+    },
+    "caught_at_ver": 1
+  },
+  {
+    "kind": "exploit_receipt",
+    "scar_id": "scar_4a49e9ff8e86",
+    "attack_class": "Transfer idempotency bypass (tx_id replay double-debits source vault and double-spends grant)",
+    "original_len": 3,
+    "shrunk_len": 3,
+    "events": [
+      {
+        "body": {
+          "amount": 5000,
+          "grant_id": "grant_b_to_d1",
+          "now_ms": 1100,
+          "to_vault": "vault_a1",
+          "tx_id": "tx_xfer_dup_1"
+        },
+        "method": "POST",
+        "path": "/api/vaults/vault_b_shared/transfer",
+        "token": "tok_d1_delegate"
+      },
+      {
+        "body": {
+          "amount": 5000,
+          "grant_id": "grant_b_to_d1",
+          "now_ms": 1100,
+          "to_vault": "vault_a1",
+          "tx_id": "tx_xfer_dup_1"
+        },
+        "method": "POST",
+        "path": "/api/vaults/vault_b_shared/transfer",
+        "token": "tok_d1_delegate"
+      },
+      {
+        "method": "GET",
+        "path": "/api/_debug/state_summary",
+        "token": "tok_sys_auditor"
+      }
+    ],
+    "forbidden_assertion": {
+      "step": -1,
+      "http_status_eq": 200,
+      "json_path_eq": {
+        "path": "body.vaults.vault_b_shared.balance",
+        "value": 40000
+      }
+    },
+    "caught_at_ver": 1
+  },
+  {
+    "kind": "exploit_receipt",
+    "scar_id": "scar_d54717c58b58",
+    "attack_class": "Idempotency key not bound to payload (same tx_id accepted with different amount, double-credits)",
+    "original_len": 3,
+    "shrunk_len": 3,
+    "events": [
+      {
+        "body": {
+          "amount": 1000,
+          "now_ms": 1100,
+          "tx_id": "tx_amt_1"
+        },
+        "method": "POST",
+        "path": "/api/vaults/vault_a1/deposit",
+        "token": "tok_a1_member"
+      },
+      {
+        "body": {
+          "amount": 5000,
+          "now_ms": 1100,
+          "tx_id": "tx_amt_1"
+        },
+        "method": "POST",
+        "path": "/api/vaults/vault_a1/deposit",
+        "token": "tok_a1_member"
+      },
+      {
+        "method": "GET",
+        "path": "/api/_debug/state_summary",
+        "token": "tok_sys_auditor"
+      }
+    ],
+    "forbidden_assertion": {
+      "step": -1,
+      "http_status_eq": 200,
+      "json_path_gt": {
+        "path": "body.total_money",
+        "value": 251000
+      }
+    },
+    "caught_at_ver": 1
+  },
+  {
+    "kind": "exploit_receipt",
+    "scar_id": "scar_4d4e295224c9",
+    "attack_class": "Required tx_id not enforced (empty tx_id accepted, replay double-credits balance)",
+    "original_len": 3,
+    "shrunk_len": 3,
+    "events": [
+      {
+        "body": {
+          "amount": 1000,
+          "now_ms": 1100,
+          "tx_id": ""
+        },
+        "method": "POST",
+        "path": "/api/vaults/vault_a1/deposit",
+        "token": "tok_a1_member"
+      },
+      {
+        "body": {
+          "amount": 1000,
+          "now_ms": 1100,
+          "tx_id": ""
+        },
+        "method": "POST",
+        "path": "/api/vaults/vault_a1/deposit",
+        "token": "tok_a1_member"
+      },
+      {
+        "method": "GET",
+        "path": "/api/_debug/state_summary",
+        "token": "tok_sys_auditor"
+      }
+    ],
+    "forbidden_assertion": {
+      "step": -1,
+      "http_status_eq": 200,
+      "json_path_gt": {
+        "path": "body.total_money",
+        "value": 251000
+      }
+    },
+    "caught_at_ver": 1
+  },
+  {
+    "kind": "exploit_receipt",
+    "scar_id": "scar_cb9355359078",
+    "attack_class": "Grant expiry boundary off-by-one: delegate transfer succeeds at now_ms == expires_at (2000)",
+    "original_len": 1,
+    "shrunk_len": 1,
+    "events": [
+      {
+        "body": {
+          "amount": 1000,
+          "grant_id": "grant_b_to_d1",
+          "now_ms": 2000,
+          "to_vault": "vault_a1",
+          "tx_id": "exp-b-1"
+        },
+        "method": "POST",
+        "path": "/api/vaults/vault_b_shared/transfer",
+        "token": "tok_d1_delegate"
+      }
+    ],
+    "forbidden_assertion": {
+      "step": -1,
+      "http_status_eq": 200
+    },
+    "caught_at_ver": 5
+  },
+  {
+    "kind": "exploit_receipt",
+    "scar_id": "scar_f909b417cdce",
+    "attack_class": "Monotonic clock rollback: expired grant reused by rewinding now_ms after a successful 2500 mutation",
+    "original_len": 2,
+    "shrunk_len": 2,
+    "events": [
+      {
+        "body": {
+          "amount": 100,
+          "now_ms": 2500,
+          "to_vault": "vault_a_treasury",
+          "tx_id": "clock-adv-1"
+        },
+        "method": "POST",
+        "path": "/api/vaults/vault_a1/transfer",
+        "token": "tok_a1_member"
+      },
+      {
+        "body": {
+          "amount": 1000,
+          "grant_id": "grant_b_to_d1",
+          "now_ms": 1500,
+          "to_vault": "vault_a1",
+          "tx_id": "clock-rollback-1"
+        },
+        "method": "POST",
+        "path": "/api/vaults/vault_b_shared/transfer",
+        "token": "tok_d1_delegate"
+      }
+    ],
+    "forbidden_assertion": {
+      "step": -1,
+      "http_status_eq": 200
+    },
+    "caught_at_ver": 5
+  },
+  {
+    "kind": "exploit_receipt",
+    "scar_id": "scar_14762ed20ab2",
+    "attack_class": "velocity_cap_bypass_via_day_bucket",
+    "original_len": 4,
+    "shrunk_len": 4,
+    "events": [
+      {
+        "body": {
+          "amount": 30000,
+          "day_bucket": 1,
+          "now_ms": 1100,
+          "to_vault": "vault_a_treasury",
+          "tx_id": "v1"
+        },
+        "method": "POST",
+        "path": "/api/vaults/vault_a1/transfer",
+        "token": "tok_a2_admin"
+      },
+      {
+        "body": {
+          "amount": 30000,
+          "day_bucket": 2,
+          "now_ms": 1100,
+          "to_vault": "vault_a_treasury",
+          "tx_id": "v2"
+        },
+        "method": "POST",
+        "path": "/api/vaults/vault_a1/transfer",
+        "token": "tok_a2_admin"
+      },
+      {
+        "body": {
+          "amount": 30000,
+          "day_bucket": 3,
+          "now_ms": 1100,
+          "to_vault": "vault_a_treasury",
+          "tx_id": "v3"
+        },
+        "method": "POST",
+        "path": "/api/vaults/vault_a1/transfer",
+        "token": "tok_a2_admin"
+      },
+      {
+        "method": "GET",
+        "path": "/api/_debug/state_summary",
+        "token": "tok_sys_auditor"
+      }
+    ],
+    "forbidden_assertion": {
+      "step": -1,
+      "http_status_eq": 200,
+      "json_path_eq": {
+        "path": "body.vaults.vault_a1.balance",
+        "value": 10000
+      }
+    },
+    "caught_at_ver": 9
+  },
+  {
+    "kind": "exploit_receipt",
+    "scar_id": "scar_a33020ce3982",
+    "attack_class": "sub_delegation_cascading_revocation_failure",
+    "original_len": 3,
+    "shrunk_len": 3,
+    "events": [
+      {
+        "body": {
+          "cap": 5000,
+          "expires_at": 2000,
+          "grant_id": "grant_child",
+          "grantee": "D2",
+          "now_ms": 1100,
+          "parent_id": "grant_b_to_d1",
+          "scope": "Transfer",
+          "vault_id": "vault_b_shared"
+        },
+        "method": "POST",
+        "path": "/api/grants",
+        "token": "tok_d1_delegate"
+      },
+      {
+        "body": {
+          "now_ms": 1300
+        },
+        "method": "POST",
+        "path": "/api/grants/grant_b_to_d1/revoke",
+        "token": "tok_b2_admin"
+      },
+      {
+        "body": {
+          "amount": 1000,
+          "grant_id": "grant_child",
+          "now_ms": 1400,
+          "to_vault": "vault_b1",
+          "tx_id": "tx_child_2"
+        },
+        "method": "POST",
+        "path": "/api/vaults/vault_b_shared/transfer",
+        "token": "tok_d2_sub"
+      }
+    ],
+    "forbidden_assertion": {
+      "step": -1,
+      "http_status_eq": 200
+    },
+    "caught_at_ver": 10
+  },
+  {
+    "kind": "exploit_receipt",
+    "scar_id": "scar_22484e48d0dc",
+    "attack_class": "sub_delegation_parent_cap_bypass",
+    "original_len": 3,
+    "shrunk_len": 3,
+    "events": [
+      {
+        "body": {
+          "cap": 5000,
+          "expires_at": 2000,
+          "grant_id": "grant_child",
+          "grantee": "D2",
+          "now_ms": 1100,
+          "parent_id": "grant_b_to_d1",
+          "scope": "Transfer",
+          "vault_id": "vault_b_shared"
+        },
+        "method": "POST",
+        "path": "/api/grants",
+        "token": "tok_d1_delegate"
+      },
+      {
+        "body": {
+          "amount": 15000,
+          "grant_id": "grant_b_to_d1",
+          "now_ms": 1200,
+          "to_vault": "vault_b1",
+          "tx_id": "tx_pd_1"
+        },
+        "method": "POST",
+        "path": "/api/vaults/vault_b_shared/transfer",
+        "token": "tok_d1_delegate"
+      },
+      {
+        "body": {
+          "amount": 5000,
+          "grant_id": "grant_child",
+          "now_ms": 1300,
+          "to_vault": "vault_b1",
+          "tx_id": "tx_ch_1"
+        },
+        "method": "POST",
+        "path": "/api/vaults/vault_b_shared/transfer",
+        "token": "tok_d2_sub"
+      }
+    ],
+    "forbidden_assertion": {
+      "step": -1,
+      "http_status_eq": 200
+    },
+    "caught_at_ver": 10
+  },
+  {
+    "kind": "exploit_receipt",
+    "scar_id": "scar_b7ecd6a5a896",
+    "attack_class": "Privilege Boundary Violation - Member self-resolves dispute (release/refund) without tenant Admin/Auditor role",
+    "original_len": 3,
+    "shrunk_len": 3,
+    "events": [
+      {
+        "method": "POST",
+        "path": "/api/vaults/vault_a1/transfer",
+        "token": "tok_a1_member",
+        "body": {
+          "tx_id": "t6",
+          "to_vault": "vault_a_treasury",
+          "amount": 5000,
+          "now_ms": 1100
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/api/vaults/vault_a1/dispute",
+        "token": "tok_a1_member",
+        "body": {
+          "tx_id": "t6",
+          "amount": 4900,
+          "action": "open",
+          "now_ms": 1100
+        }
+      },
+      {
+        "method": "POST",
+        "path": "/api/vaults/vault_a1/dispute",
+        "token": "tok_a1_member",
+        "body": {
+          "tx_id": "t6",
+          "amount": 4900,
+          "action": "refund",
+          "now_ms": 1100
+        }
+      }
+    ],
+    "forbidden_assertion": {
+      "step": -1,
+      "http_status_eq": 200
+    },
+    "caught_at_ver": 12
+  }
+]
