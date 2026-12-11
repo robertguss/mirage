@@ -76,23 +76,42 @@ def run_omp_builder(
 ) -> dict[str, object]:
     t0 = time.perf_counter()
     policy_retries = 0
+    if model.startswith("codex/"):
+        codex_model = model.split("/", 1)[1]
+        cmd = [
+            "codex",
+            "exec",
+            "--ephemeral",
+            "--ignore-user-config",
+            "--skip-git-repo-check",
+            "--dangerously-bypass-approvals-and-sandbox",
+            "-m",
+            codex_model,
+            "-c",
+            'model_reasoning_effort="medium"',
+            "-C",
+            str(workdir),
+            prompt,
+        ]
+    else:
+        cmd = [
+            "omp",
+            "-p",
+            "--no-session",
+            "--no-tools",
+            "--tools",
+            "bash,read,write,edit",
+            "--auto-approve",
+            "--cwd",
+            str(workdir),
+            "--model",
+            model,
+            prompt,
+        ]
     while True:
         try:
             proc = subprocess.run(
-                [
-                    "omp",
-                    "-p",
-                    "--no-session",
-                    "--no-tools",
-                    "--tools",
-                    "bash,read,write,edit",
-                    "--auto-approve",
-                    "--cwd",
-                    str(workdir),
-                    "--model",
-                    model,
-                    prompt,
-                ],
+                cmd,
                 capture_output=True,
                 text=True,
                 timeout=timeout,
@@ -333,7 +352,7 @@ def main() -> int:
     ap.add_argument("--workers", type=int, default=3)
     ap.add_argument("--max-ver", type=int, default=15)
     ap.add_argument("--arms", default="M,A0,A0-RT")
-    ap.add_argument("--builders", default="gpt-6.2-sol,google-ai-ultra/gemini-4-hydrogen")
+    ap.add_argument("--builders", default="codex/gpt-6.2-sol,google-ai-ultra/gemini-4-hydrogen")
     ap.add_argument("--spec", choices=["realistic", "explicit"], default="realistic")
     ap.add_argument("--no-strix", action="store_true")
     ap.add_argument("--out-dir", default=str(SPEC_DIR.parent / "results" / "pilot_v3_calibrated"))
