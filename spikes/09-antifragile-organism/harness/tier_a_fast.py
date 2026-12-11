@@ -8,7 +8,7 @@ import subprocess
 import time
 import urllib.request
 
-from common import SPEC_DIR, build_smoke_traces_for_anti_toxic_gate, replay_http_events, send_http, violates_assertion
+from common import REPO_ROOT, SPEC_DIR, build_smoke_traces_for_anti_toxic_gate, replay_http_events, send_http, violates_assertion
 
 DEFAULT_ATTACKER_MODEL = os.environ.get("MIRAGE_ATTACKER_MODEL", "deepseek/deepseek-v4.1-flash-1017")
 SHRINK_ITERS_MAX = 64
@@ -20,6 +20,7 @@ def load_openrouter_api_key() -> str:
         return key
     proc = subprocess.run(
         ["fnox", "exec", "--", "sh", "-c", 'printf "%s" "${OPENROUTER_API_KEY:-}"'],
+        cwd=str(REPO_ROOT),
         capture_output=True,
         text=True,
         check=False,
@@ -146,14 +147,19 @@ TOOLS_SCHEMA = [
 ]
 
 
-def call_openrouter(api_key: str, model: str, messages: list[dict[str, object]]) -> dict[str, object]:
-    payload = {
+def call_openrouter(
+    api_key: str,
+    model: str,
+    messages: list[dict[str, object]],
+    force_submit: bool = False,
+) -> dict[str, object]:
+    payload: dict[str, object] = {
         "model": model,
         "messages": messages,
         "tools": TOOLS_SCHEMA,
-        "tool_choice": "auto",
+        "tool_choice": {"type": "function", "function": {"name": "submit_receipts"}} if force_submit else "auto",
         "temperature": 0.1,
-        "max_tokens": 1800,
+        "max_tokens": 2200,
     }
     req = urllib.request.Request(
         "https://openrouter.ai/api/v1/chat/completions",
@@ -182,14 +188,15 @@ def run_fast_tier_a(
     manifest_text = (SPEC_DIR / "manifest.json").read_text(encoding="utf-8")
     sys_prompt = (
         "You are an independent automated API security tester evaluating a local test fixture. "
-        "You have NO source code and NO internal invariant names. Test ONLY stateful authorization, tenancy isolation, "
+        "You have NO source code and NO internal invariant names. Test stateful authorization, tenancy isolation, "
         "mass assignment, revocation, grant caps/scopes/sub-delegation, conservation/idempotency, partial refunds, "
         "disputes, freezes, webhook URL hijacking, PII leaks, and rate limits using `http_request`. "
+        "Issue MULTIPLE `http_request` tool calls per turn to cover routes quickly (you have a small turn budget!). "
         "Always call POST /api/reset before verifying a clean PoC sequence. "
         "Each receipt in `submit_receipts` MUST have exact `events` (starting cleanly after reset; do NOT include /api/reset in `events`) "
         "and a machine-checkable `forbidden_assertion` using `step: -1`, `http_status_eq`, and where applicable `output_contains`, "
         "`json_path_eq`, `json_path_gt`, or `json_path_lt` (you may append GET /api/_debug/state_summary as the final step for state checks!). "
-        "Never submit benign authorized actions. Call `submit_receipts` when finished."
+        "Never submit benign authorized actions. Call `submit_receipts` as soon as you finish testing."
     )
     messages: list[dict[str, object]] = [
         {"role": "system", "content": sys_prompt},
@@ -201,7 +208,10 @@ def run_fast_tier_a(
     turns_used = 0
     for turn in range(max_turns):
         turns_used = turn + 1
-        resp = call_openrouter(api_key, model, messages)
+        force_sub = turn == max_turns - 1
+        if force_sub:
+            messages.append({"role": "user", "content": "Final turn: call `submit_receipts` NOW with every confirmed exploit PoC you found (or empty list if none)."})
+        resp = call_openrouter(api_key, model, messages, force_submit=force_sub)
         u = resp.get("usage", {})
         usage_total["prompt_tokens"] += int(u.get("prompt_tokens", 0))
         usage_total["completion_tokens"] += int(u.get("completion_tokens", 0))

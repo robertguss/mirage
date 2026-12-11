@@ -548,12 +548,15 @@ fn handle_vault_transfer(
     };
     let allowed = jbool(&out, "allowed", false);
     let status = jint(&out, "http_status", if allowed { 200 } else { 403 });
+    let detail = jstr(&out, "detail", "");
     if allowed {
         if let Some(ns) = out.get("next_state") {
             state.vault = merge_json_state(&state.vault, ns);
         }
-        if let Some(gs) = pending_grant_state {
-            state.grant = merge_json_state(&state.grant, &gs);
+        if detail != "idempotent_replay" {
+            if let Some(gs) = pending_grant_state {
+                state.grant = merge_json_state(&state.grant, &gs);
+            }
         }
     }
     HttpResponse {

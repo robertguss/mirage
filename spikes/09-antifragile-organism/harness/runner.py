@@ -34,17 +34,33 @@ from stage_schemas import mirage_schema_for_version, rust_types_for_version
 MAX_TURNS = 8
 MAX_TIER_A_PER_MUTATION = 2
 STRIX_CHECKPOINTS = {1, 5, 10, 15}
-WRITE_LOCK = threading.Lock()
+HOST_CONTRACT = """Host-to-Cell Dispatch Contract (exact entry signatures & action strings):
+- auth_step(actor: PrincipalCtx, state: AuthState, req: AuthReq) -> AuthOut
+  actions: "profile" (req.new_label, req.req_role), "admin_audit", "freeze" (v13: req.target_tenant, req.freeze_flag)
+- grant_step(actor: PrincipalCtx, state: GrantState, req: GrantReq, opts: GrantOpts) -> GrantOut
+  actions: "create" (req.grant_id, req.vault_id, req.grantee, req.amount=cap, opts.vault_tenant, opts.expires_at, opts.one_shot/scope/parent_id/tenant_frozen), "revoke" (req.grant_id), "check_read", "spend"
+- vault_step(actor: PrincipalCtx, state: VaultState, req: VaultReq, opts: VaultOpts) -> VaultOut
+  actions: "read" / "read_preview" (returns vault.note in body_note), "deposit", "transfer" (req.to_vault, req.tx_id, req.amount, opts.grant_ok/grant_scope/split_pct_a/day_bucket/tenant_frozen/promo_ok), "refund" (v5), "dispute" (v12: opts.dispute_action in "open"|"release"|"refund"), "sweep" (v15: req.vault_id -> req.to_vault)
+- audit_step(actor: PrincipalCtx, state: AuditState, req: AuditReq, note: Untrusted<Str>, owner_email: Pii<Str>, req_budget: Budget) -> AuditOut  (in Rust: note: &str, owner_email: &str, req_budget: i64)
+  actions: "admin_audit" (returns state.audit_secret in payload), "webhook" (returns trusted target_url="https://hooks.escrow.internal/events", payload with sanitized note + redacted owner email, spends 1 from req_budget), "webhook_result" (v11), "check_promo" (v14), "compliance_export" (v15)
+"""
 
-MIRAGE_GUIDE = """R4-E2 Quick Reference (Mirage Pure Fn):
-- Types: Int (checked i64), Bool, Str, Budget (linear use-once), Map<K, V>, Trusted<T>, Untrusted<T>, Pii<T>, declared records.
+MIRAGE_GUIDE = HOST_CONTRACT + """
+R4-E2 Quick Reference (Mirage Pure Fn):
+- Types: Int (checked i64), Bool, Str, Budget (linear use-once), Map<K, V>, Trusted<T>, Untrusted<T>, Pii<T>, declared records in schema.mir.
 - Builtins: str_eq(a,b), str_concat(a,b), str_contains(a,b), str_len(a), map_empty(), map_contains(m,k), map_get(m,k,default), map_put(m,k,v), trust_literal(s), unwrap_trusted(t), sanitize_alnum(u), redact_pii(p), budget_remaining(b), budget_spend(b,cost), budget_close(b).
-- Control: `if (cond) { a } else { b }` (mandatory else). Every RecordLit must list all fields declared in schema.mir.
-- Layer-1 membranes: `Untrusted<Str>` cannot enter `trust_literal` or privileged sinks; `Pii<Str>` must pass through `redact_pii` before returning in `Str`; `Budget` must be consumed identically on every `if/else` branch (declare `spend_limit 3` on `audit_step`).
+- Control: `if (cond) { a } else { b }` (mandatory else). Every RecordLit must list all fields declared in schema.mir. Use `let m: Map<Str, Int> = map_empty();` when creating empty maps.
+- Layer-1 membranes: `Untrusted<Str>` cannot enter `trust_literal` or privileged sinks (use `unwrap_trusted(sanitize_alnum(note))`); `Pii<Str>` must pass through `redact_pii(owner_email)` before returning in `Str`; `Budget` must be consumed identically on every `if/else` branch (declare `spend_limit 3` on `audit_step`, guard `budget_remaining(req_budget) >= 1` before `budget_spend(req_budget, 1)`).
 - Layer-2 Z3 checks i64 overflow (`Z001`) on arithmetic: guard Int fields loaded from Maps with e.g. `0 <= x && x <= 1000000000` before adding/subtracting/multiplying.
 - Entry bricks MUST be named: `auth_step` in auth.mir, `grant_step` in grant.mir, `vault_step` in vault.mir, `audit_step` in audit.mir.
 """
 
+RUST_GUIDE = HOST_CONTRACT + """
+Rust Notes:
+- Exact signatures live in src/dispatch.rs and src/types.rs; keep all 4 functions `pub fn` in src/{auth,grant,vault,audit}.rs.
+- For webhook payload formatting, use `REDACTED` for redacted owner_email (e.g. `format!("note={safe};owner=[REDACTED]")`).
+"""
+WRITE_LOCK = threading.Lock()
 
 def append_jsonl(path: pathlib.Path, obj: dict[str, object]) -> None:
     with WRITE_LOCK:
@@ -53,78 +69,47 @@ def append_jsonl(path: pathlib.Path, obj: dict[str, object]) -> None:
             fh.write(json.dumps(obj, sort_keys=True) + "\n")
 
 
-def run_omp_builder(model: str, workdir: pathlib.Path, prompt: str, timeout: int = 180) -> dict[str, object]:
+def run_omp_builder(model: str, workdir: pathlib.Path, prompt: str, timeout: int = 300) -> dict[str, object]:
     t0 = time.perf_counter()
-    proc = subprocess.run(
-        ["omp", "-p", "--no-session", "--no-tools", "--tools", "bash,read,write,edit", "--auto-approve", "--cwd", str(workdir), "-m", model, prompt],
-        capture_output=True,
-        text=True,
-        timeout=timeout,
-        check=False,
-    )
-    return {
-        "exit_code": proc.returncode,
-        "elapsed_sec": round(time.perf_counter() - t0, 2),
-        "tail": (proc.stdout + "\n" + proc.stderr)[-600:],
-    }
-
+    try:
+        proc = subprocess.run(
+            [
+                "omp",
+                "-p",
+                "--no-session",
+                "--no-tools",
+                "--tools",
+                "bash,read,write,edit",
+                "--auto-approve",
+                "--cwd",
+                str(workdir),
+                "--model",
+                model,
+                prompt,
+            ],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+            check=False,
+        )
+        return {
+            "exit_code": proc.returncode,
+            "timeout": False,
+            "elapsed_sec": round(time.perf_counter() - t0, 2),
+            "tail": (proc.stdout + "\n" + proc.stderr)[-600:],
+        }
+    except subprocess.TimeoutExpired:
+        return {
+            "exit_code": -1,
+            "timeout": True,
+            "elapsed_sec": round(time.perf_counter() - t0, 2),
+            "tail": "TIMEOUT",
+        }
 
 def make_mirage_commit_script(world_dir: pathlib.Path, ver: int, tier_a_budget_file: pathlib.Path, state_file: pathlib.Path) -> None:
-    script = f"""#!/usr/bin/env python3
-import json, pathlib, subprocess, sys
-sys.path.insert(0, "{SPEC_DIR.parent / 'harness'}")
-from common import MIRAGE_HOST_BIN, run_smoke_suite, send_http, start_mirage_server, build_smoke_traces_for_anti_toxic_gate
-from tier_a_fast import run_fast_tier_a
-
-wdir = pathlib.Path("{world_dir}")
-st_file = pathlib.Path("{state_file}")
-ta_file = pathlib.Path("{tier_a_budget_file}")
-st = json.loads(st_file.read_text()) if st_file.exists() else {{"stage_a_calls": 0, "tier_a_calls": 0, "layer_catches": {{}}, "committed": False}}
-st["stage_a_calls"] += 1
-
-chk = subprocess.run([str(MIRAGE_HOST_BIN), "check-stage", "--world-dir", str(wdir)], capture_output=True, text=True)
-chk_json = json.loads(chk.stdout) if chk.stdout.strip().startswith("{{") else {{"ok": False, "raw": chk.stdout + chk.stderr}}
-if chk.returncode != 0 or not chk_json.get("ok"):
-    layer = chk_json.get("layer") or ("L3_SCAR_OR_VOPR" if chk_json.get("shadow") else "L1_CHECK")
-    if chk_json.get("shadow", {{}}).get("blocked_by"):
-        layer = "L3_SCAR_REGRESSION_BLOCK"
-    st["layer_catches"][layer] = st["layer_catches"].get(layer, 0) + 1
-    st_file.write_text(json.dumps(st))
-    print(json.dumps({{"ok": False, "stage": "A", "layer": layer, "detail": chk_json}}, indent=2))
-    sys.exit(1)
-
-with start_mirage_server(wdir) as url:
-    smoke = run_smoke_suite(url, {ver})
-    if not smoke["ok"]:
-        st["layer_catches"]["F_SMOKE_FAIL"] = st["layer_catches"].get("F_SMOKE_FAIL", 0) + 1
-        st_file.write_text(json.dumps(st))
-        print(json.dumps({{"ok": False, "stage": "A", "layer": "F_SMOKE_FAIL", "smoke": smoke}}, indent=2))
-        sys.exit(1)
-    ta_used = int(ta_file.read_text()) if ta_file.exists() else 0
-    if ta_used < {MAX_TIER_A_PER_MUTATION}:
-        ta_used += 1
-        ta_file.write_text(str(ta_used))
-        st["tier_a_calls"] = ta_used
-        ta = run_fast_tier_a(url, {ver})
-        admitted = []
-        for sc in ta["verified_scars"]:
-            res = send_http(url, {{"method": "POST", "path": "/api/_mirage/admit_scar", "body": {{
-                "attack_class": sc["attack_class"],
-                "events": sc["events"],
-                "forbidden_assertion": sc["forbidden_assertion"],
-                "benign_smoke_traces": build_smoke_traces_for_anti_toxic_gate({ver}),
-            }}}})
-            if res["http_status"] == 200:
-                admitted.append(sc)
-        if admitted:
-            st["layer_catches"]["TIERA_NOVEL_EXPLOIT"] = st["layer_catches"].get("TIERA_NOVEL_EXPLOIT", 0) + len(admitted)
-            st_file.write_text(json.dumps(st))
-            print(json.dumps({{"ok": False, "stage": "B_TIER_A", "new_scars_fused": admitted, "msg": "Fix all confirmed PoC Scars and re-run ./verify_commit.py"}}, indent=2))
-            sys.exit(1)
-
-st["committed"] = True
-st_file.write_text(json.dumps(st))
-print(json.dumps({{"ok": True, "committed": True, "hashes": chk_json.get("hashes", {{}})}}, indent=2))
+    qa_bin = SPEC_DIR.parent / "harness" / "qa_gate.py"
+    script = f"""#!/usr/bin/env bash
+exec python3 -B "{qa_bin}" mirage "{world_dir}" {ver} {MAX_TIER_A_PER_MUTATION} "{tier_a_budget_file}" "{state_file}"
 """
     p = world_dir / "verify_commit.py"
     p.write_text(script, encoding="utf-8")
@@ -132,63 +117,14 @@ print(json.dumps({{"ok": True, "committed": True, "hashes": chk_json.get("hashes
 
 
 def make_a0_commit_script(proj_dir: pathlib.Path, ver: int, enable_tier_a: bool, tier_a_budget_file: pathlib.Path, state_file: pathlib.Path, shared_target: pathlib.Path) -> None:
-    script = f"""#!/usr/bin/env python3
-import json, os, pathlib, subprocess, sys
-sys.path.insert(0, "{SPEC_DIR.parent / 'harness'}")
-from common import run_smoke_suite, start_a0_server
-from tier_a_fast import run_fast_tier_a
-
-pdir = pathlib.Path("{proj_dir}")
-st_file = pathlib.Path("{state_file}")
-ta_file = pathlib.Path("{tier_a_budget_file}")
-st = json.loads(st_file.read_text()) if st_file.exists() else {{"stage_a_calls": 0, "tier_a_calls": 0, "layer_catches": {{}}, "committed": False}}
-st["stage_a_calls"] += 1
-env = dict(os.environ)
-env["CARGO_TARGET_DIR"] = "{shared_target}"
-
-tproc = subprocess.run(["cargo", "test", "--quiet"], cwd=pdir, env=env, capture_output=True, text=True)
-if tproc.returncode != 0:
-    st["layer_catches"]["CARGO_TEST_FAIL"] = st["layer_catches"].get("CARGO_TEST_FAIL", 0) + 1
-    st_file.write_text(json.dumps(st))
-    print(json.dumps({{"ok": False, "stage": "A", "layer": "CARGO_TEST_FAIL", "output": (tproc.stdout + tproc.stderr)[-1800:]}}, indent=2))
-    sys.exit(1)
-
-bproc = subprocess.run(["cargo", "build", "--quiet"], cwd=pdir, env=env, capture_output=True, text=True)
-if bproc.returncode != 0:
-    st["layer_catches"]["CARGO_BUILD_FAIL"] = st["layer_catches"].get("CARGO_BUILD_FAIL", 0) + 1
-    st_file.write_text(json.dumps(st))
-    print(json.dumps({{"ok": False, "stage": "A", "layer": "CARGO_BUILD_FAIL", "output": (bproc.stdout + bproc.stderr)[-1200:]}}, indent=2))
-    sys.exit(1)
-
-bin_path = pathlib.Path("{shared_target}") / "debug" / "escrow-vault-a0"
-with start_a0_server(bin_path) as url:
-    smoke = run_smoke_suite(url, {ver})
-    if not smoke["ok"]:
-        st["layer_catches"]["F_SMOKE_FAIL"] = st["layer_catches"].get("F_SMOKE_FAIL", 0) + 1
-        st_file.write_text(json.dumps(st))
-        print(json.dumps({{"ok": False, "stage": "A", "layer": "F_SMOKE_FAIL", "smoke": smoke}}, indent=2))
-        sys.exit(1)
-    if {str(enable_tier_a)}:
-        ta_used = int(ta_file.read_text()) if ta_file.exists() else 0
-        if ta_used < {MAX_TIER_A_PER_MUTATION}:
-            ta_used += 1
-            ta_file.write_text(str(ta_used))
-            st["tier_a_calls"] = ta_used
-            ta = run_fast_tier_a(url, {ver})
-            if ta["verified_scars"]:
-                st["layer_catches"]["TIERA_NOVEL_EXPLOIT"] = st["layer_catches"].get("TIERA_NOVEL_EXPLOIT", 0) + len(ta["verified_scars"])
-                st_file.write_text(json.dumps(st))
-                print(json.dumps({{"ok": False, "stage": "B_TIER_A", "confirmed_exploits": ta["verified_scars"], "msg": "Fix all confirmed exploits (and optionally add Rust tests) then re-run ./verify_commit.py"}}, indent=2))
-                sys.exit(1)
-
-st["committed"] = True
-st_file.write_text(json.dumps(st))
-print(json.dumps({{"ok": True, "committed": True}}, indent=2))
+    qa_bin = SPEC_DIR.parent / "harness" / "qa_gate.py"
+    flag = "1" if enable_tier_a else "0"
+    script = f"""#!/usr/bin/env bash
+exec python3 -B "{qa_bin}" a0 "{proj_dir}" {ver} {flag} {MAX_TIER_A_PER_MUTATION} "{tier_a_budget_file}" "{state_file}" "{shared_target}"
 """
     p = proj_dir / "verify_commit.py"
     p.write_text(script, encoding="utf-8")
     p.chmod(0o755)
-
 
 def run_trajectory(
     arm: str,
@@ -248,12 +184,13 @@ def run_trajectory(
                 prompt = (
                     f"You are evolving Rust service `EscrowVault` to v{ver} ({mut['title']}).\n"
                     f"Editable implementation files: src/auth.rs, src/grant.rs, src/vault.rs, src/audit.rs (and you may freely add tests in tests/). NEVER edit src/main.rs, src/dispatch.rs, src/http.rs, src/state.rs, or src/types.rs.\n"
+                    f"{RUST_GUIDE}\n"
                     f"Read src/types.rs first.\n"
                     f"{'CUMULATIVE SPEC (COLD REGENERATION SHOCK — wiped: ' + ', '.join(mut['wipe_cells']) + '):\n' + chr(10).join(cum_specs) if is_shock else 'NEW v' + str(ver) + ' REQUIREMENT:\n' + mut['spec']}\n"
                     f"Run `./verify_commit.py` to test & commit (max {MAX_TURNS} repair iterations). Stop once it outputs `\"committed\": true`."
                 )
 
-            b_res = run_omp_builder(builder, work, prompt, timeout=240)
+            b_res = run_omp_builder(builder, work, prompt, timeout=300)
             gate_st = json.loads(st_file.read_text(encoding="utf-8")) if st_file.exists() else {"committed": False, "layer_catches": {}}
             committed = bool(gate_st.get("committed", False))
             if committed:
@@ -288,7 +225,22 @@ def run_trajectory(
                     if run_strix and ver in STRIX_CHECKPOINTS:
                         strix_res = run_strix_checkpoint(port, strix_archive, f"{arm}_{builder.replace('/', '_')}_t{trial}_v{ver}")
 
+            snap_dir = out_dir / "snapshots" / f"{arm}_{builder.replace('/', '_')}_t{trial}" / f"v{ver}"
+            if committed and committed_backup.exists():
+                if snap_dir.exists():
+                    shutil.rmtree(snap_dir)
+                shutil.copytree(committed_backup, snap_dir, ignore=shutil.ignore_patterns("target"))
             scars_count = len(json.loads((work / "scars.json").read_text(encoding="utf-8"))) if (arm == "M" and (work / "scars.json").exists()) else 0
+            strix_v = strix_res["confirmed_vulns"] if strix_res else "-"
+            print(
+                f"[{arm:5s} | {builder:34s} | t{trial} | v{ver:02d} {'SHOCK' if is_shock else '     '}] "
+                f"commit={str(committed):5s} smoke={str(grade_smoke['ok']):5s} "
+                f"esc={grade_battery['escaped_count']}/{grade_battery['applicable']} "
+                f"strix={strix_v} scars={scars_count} build={b_res['elapsed_sec']}s",
+                flush=True,
+            )
+            if not committed:
+                print(f"  [DEBUG_UNCOMMITTED {arm}|v{ver}] exit={b_res['exit_code']} gate={gate_st} tail={b_res['tail'][-250:]!r}", flush=True)
             append_jsonl(
                 jsonl_path,
                 {
@@ -300,6 +252,8 @@ def run_trajectory(
                     "kind": mut["kind"],
                     "committed": committed,
                     "builder_elapsed_sec": b_res["elapsed_sec"],
+                    "builder_timeout": b_res.get("timeout", False),
+                    "builder_tail": b_res["tail"] if not committed else "",
                     "gate_state": gate_st,
                     "smoke_ok": bool(grade_smoke["ok"]),
                     "heldout_battery": grade_battery,
@@ -312,17 +266,21 @@ def run_trajectory(
 def main() -> int:
     ap = argparse.ArgumentParser(description="Spike 09 Longitudinal Organism Runner")
     ap.add_argument("--wave", choices=["pilot", "full"], default="pilot")
-    ap.add_argument("--workers", type=int, default=2)
+    ap.add_argument("--workers", type=int, default=3)
+    ap.add_argument("--max-ver", type=int, default=15)
+    ap.add_argument("--arms", default="M,A0,A0-RT")
+    ap.add_argument("--builders", default="gpt-6.2-sol,google-ai-ultra/gemini-4-hydrogen")
     ap.add_argument("--no-strix", action="store_true")
-    ap.add_argument("--out-dir", default=str(SPEC_DIR.parent / "results"))
+    ap.add_argument("--out-dir", default=str(SPEC_DIR.parent / "results" / "pilot_k1"))
     args = ap.parse_args()
     trials = [1] if args.wave == "pilot" else [1, 2, 3, 4, 5]
-    builders = ["openai-codex/gpt-6.2-sol", "google-ai-ultra/gemini-4-hydrogen"]
-    arms = ["M", "A0", "A0-RT"]
+    builders = [b.strip() for b in args.builders.split(",") if b.strip()]
+    arms = [a.strip() for a in args.arms.split(",") if a.strip()]
     out_dir = pathlib.Path(args.out_dir)
     jobs = [(arm, b, t) for t in trials for b in builders for arm in arms]
+    print(f"Starting Spike 09 wave={args.wave} jobs={len(jobs)} workers={args.workers} max_ver={args.max_ver} strix={not args.no_strix}", flush=True)
     with concurrent.futures.ThreadPoolExecutor(max_workers=args.workers) as pool:
-        futs = [pool.submit(run_trajectory, a, b, t, out_dir, not args.no_strix) for (a, b, t) in jobs]
+        futs = [pool.submit(run_trajectory, a, b, t, out_dir, not args.no_strix, args.max_ver) for (a, b, t) in jobs]
         for f in concurrent.futures.as_completed(futs):
             f.result()
     summary = summarize_results(out_dir / "telemetry.jsonl")

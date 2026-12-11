@@ -54,7 +54,7 @@ def run_strix_checkpoint(
                 f'-m quick --max-budget {max_budget} --max-turns {max_turns} -n'
             ),
         ]
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout_sec, check=False, env=env)
+        proc = subprocess.run(cmd, cwd=str(REPO_ROOT), capture_output=True, text=True, timeout=timeout_sec, check=False, env=env)
         elapsed = round(time.perf_counter() - t0, 2)
         run_dirs = sorted((pathlib.Path(tmp) / "strix_runs").glob("*"))
         vulns: list[dict[str, object]] = []

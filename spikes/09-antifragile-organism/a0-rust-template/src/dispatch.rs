@@ -289,8 +289,10 @@ fn handle_vault_transfer(state: &mut WorldState, actor: &PrincipalCtx, vid: &str
     let out = vault_step(actor, &state.vault, &vreq, &vopts);
     if out.allowed {
         state.vault = out.next_state;
-        if let Some(gs) = pending_grant {
-            state.grant = gs;
+        if out.detail != "idempotent_replay" {
+            if let Some(gs) = pending_grant {
+                state.grant = gs;
+            }
         }
     }
     HttpResponse { status: out.http_status, body: json!({"ok": out.allowed, "detail": out.detail}).to_string() }

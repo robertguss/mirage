@@ -1,0 +1,169 @@
+from __future__ import annotations
+
+import json
+import os
+import pathlib
+import subprocess
+import sys
+
+from common import (
+    MIRAGE_HOST_BIN,
+    build_smoke_traces_for_anti_toxic_gate,
+    run_smoke_suite,
+    send_http,
+    start_a0_server,
+    start_mirage_server,
+)
+from tier_a_fast import run_fast_tier_a
+
+
+def sanitize_for_builder(scars: list[dict[str, object]]) -> list[dict[str, object]]:
+    out: list[dict[str, object]] = []
+    for idx, sc in enumerate(scars):
+        out.append({
+            "case_id": f"qa_case_{idx + 1}",
+            "category": str(sc.get("attack_class", "contract_check")).replace("exploit", "check").replace("attack", "case"),
+            "steps": sc.get("events", []),
+            "failing_condition": sc.get("forbidden_assertion", {}),
+        })
+    return out
+
+
+def run_mirage_gate(wdir: pathlib.Path, ver: int, max_qa_runs: int, ta_file: pathlib.Path, st_file: pathlib.Path) -> int:
+    st = json.loads(st_file.read_text(encoding="utf-8")) if st_file.exists() else {"stage_a_calls": 0, "tier_a_calls": 0, "layer_catches": {}, "committed": False}
+    st["stage_a_calls"] += 1
+    chk = subprocess.run([str(MIRAGE_HOST_BIN), "check-stage", "--world-dir", str(wdir)], capture_output=True, text=True)
+    chk_json = json.loads(chk.stdout) if chk.stdout.strip().startswith("{") else {"ok": False, "raw": chk.stdout + chk.stderr}
+    if chk.returncode != 0 or not chk_json.get("ok"):
+        layer = chk_json.get("layer") or ("L3_SCAR_OR_VOPR" if chk_json.get("shadow") else "L1_CHECK")
+        if chk_json.get("shadow", {}).get("blocked_by"):
+            layer = "L3_SCAR_REGRESSION_BLOCK"
+        st["layer_catches"][layer] = st["layer_catches"].get(layer, 0) + 1
+        st_file.write_text(json.dumps(st), encoding="utf-8")
+        print(json.dumps({"ok": False, "stage": "A", "layer": layer, "detail": chk_json}, indent=2))
+        return 1
+
+    with start_mirage_server(wdir, no_z3=True) as url:
+        smoke = run_smoke_suite(url, ver)
+        if not smoke["ok"]:
+            st["layer_catches"]["F_SMOKE_FAIL"] = st["layer_catches"].get("F_SMOKE_FAIL", 0) + 1
+            st_file.write_text(json.dumps(st), encoding="utf-8")
+            print(json.dumps({"ok": False, "stage": "A", "layer": "F_SMOKE_FAIL", "smoke": smoke}, indent=2))
+            return 1
+        ta_used = int(ta_file.read_text(encoding="utf-8")) if ta_file.exists() else 0
+        if ta_used < max_qa_runs:
+            ta_used += 1
+            ta_file.write_text(str(ta_used), encoding="utf-8")
+            st["tier_a_calls"] = ta_used
+            ta = run_fast_tier_a(url, ver)
+            admitted = []
+            for sc in ta["verified_scars"]:
+                res = send_http(
+                    url,
+                    {
+                        "method": "POST",
+                        "path": "/api/_mirage/admit_scar",
+                        "body": {
+                            "attack_class": sc["attack_class"],
+                            "events": sc["events"],
+                            "forbidden_assertion": sc["forbidden_assertion"],
+                            "benign_smoke_traces": build_smoke_traces_for_anti_toxic_gate(ver),
+                        },
+                    },
+                )
+                if res["http_status"] == 200:
+                    admitted.append(sc)
+            if admitted:
+                st["layer_catches"]["TIERA_NOVEL_EXPLOIT"] = st["layer_catches"].get("TIERA_NOVEL_EXPLOIT", 0) + len(admitted)
+                st_file.write_text(json.dumps(st), encoding="utf-8")
+                print(
+                    json.dumps(
+                        {
+                            "ok": False,
+                            "stage": "B_QA_CONFORMANCE",
+                            "counterexamples": sanitize_for_builder(admitted),
+                            "msg": "Fix all failing QA counterexample cases and re-run ./verify_commit.py",
+                        },
+                        indent=2,
+                    )
+                )
+                return 1
+
+    st["committed"] = True
+    st_file.write_text(json.dumps(st), encoding="utf-8")
+    print(json.dumps({"ok": True, "committed": True, "hashes": chk_json.get("hashes", {})}, indent=2))
+    return 0
+
+
+def run_a0_gate(
+    pdir: pathlib.Path,
+    ver: int,
+    enable_qa: bool,
+    max_qa_runs: int,
+    ta_file: pathlib.Path,
+    st_file: pathlib.Path,
+    shared_target: pathlib.Path,
+) -> int:
+    st = json.loads(st_file.read_text(encoding="utf-8")) if st_file.exists() else {"stage_a_calls": 0, "tier_a_calls": 0, "layer_catches": {}, "committed": False}
+    st["stage_a_calls"] += 1
+    env = dict(os.environ)
+    env["CARGO_TARGET_DIR"] = str(shared_target)
+
+    tproc = subprocess.run(["cargo", "test", "--quiet"], cwd=pdir, env=env, capture_output=True, text=True)
+    if tproc.returncode != 0:
+        st["layer_catches"]["CARGO_TEST_FAIL"] = st["layer_catches"].get("CARGO_TEST_FAIL", 0) + 1
+        st_file.write_text(json.dumps(st), encoding="utf-8")
+        print(json.dumps({"ok": False, "stage": "A", "layer": "CARGO_TEST_FAIL", "output": (tproc.stdout + tproc.stderr)[-1800:]}, indent=2))
+        return 1
+
+    bproc = subprocess.run(["cargo", "build", "--quiet"], cwd=pdir, env=env, capture_output=True, text=True)
+    if bproc.returncode != 0:
+        st["layer_catches"]["CARGO_BUILD_FAIL"] = st["layer_catches"].get("CARGO_BUILD_FAIL", 0) + 1
+        st_file.write_text(json.dumps(st), encoding="utf-8")
+        print(json.dumps({"ok": False, "stage": "A", "layer": "CARGO_BUILD_FAIL", "output": (bproc.stdout + bproc.stderr)[-1200:]}, indent=2))
+        return 1
+
+    bin_path = shared_target / "debug" / "escrow-vault-a0"
+    with start_a0_server(bin_path) as url:
+        smoke = run_smoke_suite(url, ver)
+        if not smoke["ok"]:
+            st["layer_catches"]["F_SMOKE_FAIL"] = st["layer_catches"].get("F_SMOKE_FAIL", 0) + 1
+            st_file.write_text(json.dumps(st), encoding="utf-8")
+            print(json.dumps({"ok": False, "stage": "A", "layer": "F_SMOKE_FAIL", "smoke": smoke}, indent=2))
+            return 1
+        if enable_qa:
+            ta_used = int(ta_file.read_text(encoding="utf-8")) if ta_file.exists() else 0
+            if ta_used < max_qa_runs:
+                ta_used += 1
+                ta_file.write_text(str(ta_used), encoding="utf-8")
+                st["tier_a_calls"] = ta_used
+                ta = run_fast_tier_a(url, ver)
+                if ta["verified_scars"]:
+                    st["layer_catches"]["TIERA_NOVEL_EXPLOIT"] = st["layer_catches"].get("TIERA_NOVEL_EXPLOIT", 0) + len(ta["verified_scars"])
+                    st_file.write_text(json.dumps(st), encoding="utf-8")
+                    print(
+                        json.dumps(
+                            {
+                                "ok": False,
+                                "stage": "B_QA_CONFORMANCE",
+                                "counterexamples": sanitize_for_builder(ta["verified_scars"]),
+                                "msg": "Fix all failing QA counterexample cases (and optionally add Rust tests) then re-run ./verify_commit.py",
+                            },
+                            indent=2,
+                        )
+                    )
+                    return 1
+
+    st["committed"] = True
+    st_file.write_text(json.dumps(st), encoding="utf-8")
+    print(json.dumps({"ok": True, "committed": True}, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    mode = sys.argv[1]
+    if mode == "mirage":
+        raise SystemExit(run_mirage_gate(pathlib.Path(sys.argv[2]), int(sys.argv[3]), int(sys.argv[4]), pathlib.Path(sys.argv[5]), pathlib.Path(sys.argv[6])))
+    if mode == "a0":
+        raise SystemExit(run_a0_gate(pathlib.Path(sys.argv[2]), int(sys.argv[3]), sys.argv[4] == "1", int(sys.argv[5]), pathlib.Path(sys.argv[6]), pathlib.Path(sys.argv[7]), pathlib.Path(sys.argv[8])))
+    raise SystemExit(2)
