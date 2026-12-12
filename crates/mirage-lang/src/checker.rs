@@ -1393,6 +1393,9 @@ pub fn check_brick_ast(
     }
     let body_out = checker.check_expr(&brick.body, Some(&return_ty))?;
     checker.check_assignable(&body_out.ir.ty, &return_ty, brick.span)?;
+    if body_out.pii_taint && !return_ty.contains_pii(schema) {
+        return Err(BrickChecker::err("S003_PII_LEAK", "Pii-derived result requires a Pii return type", brick.span));
+    }
     for (bid, bname) in param_budget_ids {
         if !checker.consumed_budgets.contains(&bid) {
             return Err(MirageError::new("L002_BUDGET_LEAKED", format!("Linear Budget parameter '{bname}' was never returned or closed")).with_span(brick.span.line, brick.span.col));

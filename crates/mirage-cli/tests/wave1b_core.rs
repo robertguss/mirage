@@ -394,3 +394,19 @@ fn test_mirage_fuzz_catches_runtime_bug_and_crystallizes_scar() {
     cmd_world_commit(&dir).expect("commit fixed");
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn pii_derived_collection_metadata_requires_private_output() {
+    for body in ["map_len(m)", "let n = map_len(m); n + 1"] {
+        let src = format!("brick size(m: Map<Str, Pii<Int>>) -> Int {{ {body} }}");
+        let err = check_source(&src, None, None, &CheckOptions::default()).unwrap_err();
+        assert_eq!(err.code, "S003_PII_LEAK");
+    }
+    for src in [
+        "brick size(m: Map<Str, Int>) -> Int { map_len(m) }",
+        "brick size(m: Map<Str, Pii<Int>>) -> Pii<Int> { pii_wrap(map_len(m)) }",
+        "brick size(m: Map<Str, Pii<Int>>) -> Int { let ignored = map_len(m); 0 }",
+    ] {
+        check_source(src, None, None, &CheckOptions::default()).unwrap();
+    }
+}
