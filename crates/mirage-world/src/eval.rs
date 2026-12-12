@@ -23,11 +23,15 @@ pub enum Value {
 }
 
 impl Value {
-    pub fn as_i64(&self) -> Result<i64, MirageError> {
+    fn integer(&self) -> Option<i64> {
         match self {
-            Self::Int(n) | Self::Budget(n) => Ok(*n),
-            _ => Err(MirageError::new("E001_RUNTIME_TYPE", "Expected Int value")),
+            Self::Int(n) | Self::Budget(n) => Some(*n),
+            _ => None,
         }
+    }
+
+    pub fn as_i64(&self) -> Result<i64, MirageError> {
+        self.integer().ok_or_else(|| MirageError::new("E001_RUNTIME_TYPE", "Expected Int value"))
     }
 
     pub fn as_bool(&self) -> Result<bool, MirageError> {
@@ -148,9 +152,9 @@ fn decode_record_json(jv: &JsonVal, rname: &str, schema: &Schema) -> Result<Valu
     Ok(Value::Record { name: rname.to_string(), fields })
 }
 
-struct Evaluator<'a> {
+struct Evaluator<'a, V = Value> {
     bricks_by_hash: &'a BTreeMap<String, &'a CanonicalBrick>,
-    env: Vec<Value>,
+    env: Vec<V>,
     fuel_used: u64,
 }
 
@@ -171,19 +175,72 @@ fn eval_logic<E>(op: BinOp, left: bool, right: impl FnOnce() -> Result<bool, E>)
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum ArithmeticError {
+    Overflow(&'static str),
+    Zero(&'static str),
+    Type,
+}
+
+impl ArithmeticError {
+    fn into_mirage(self) -> MirageError {
+        match self {
+            Self::Overflow(message) => MirageError::new("E003_OVERFLOW", message),
+            Self::Zero(message) => MirageError::new("E006_DIV_ZERO", message),
+            Self::Type => MirageError::new("E001_RUNTIME_TYPE", "Expected Int value"),
+        }
+    }
+}
+
+fn arithmetic(op: BinOp, left: Option<i64>, right: Option<i64>) -> Result<i64, ArithmeticError> {
+    use ArithmeticError::{Overflow, Type, Zero};
+    match (op, right) {
+        (BinOp::Div, Some(0)) => return Err(Zero("Division by zero")),
+        (BinOp::Mod, Some(0)) => return Err(Zero("Modulo by zero")),
+        _ => {}
+    }
+    let (a, b) = (left.ok_or(Type)?, right.ok_or(Type)?);
+    match op {
+        BinOp::Add => a.checked_add(b).ok_or(Overflow("Add overflow")),
+        BinOp::Sub => a.checked_sub(b).ok_or(Overflow("Sub overflow")),
+        BinOp::Mul => a.checked_mul(b).ok_or(Overflow("Mul overflow")),
+        BinOp::Div => a.checked_div(b).ok_or(Overflow("Div overflow")),
+        BinOp::Mod => a.checked_rem(b).ok_or(Overflow("Mod overflow")),
+        _ => unreachable!(),
+    }
+}
+
+impl<V> Evaluator<'_, V> {
+    fn charge(&mut self, amount: u64) {
+        self.fuel_used = self.fuel_used.saturating_add(amount);
+    }
+
+    fn binding(&self, idx: usize) -> &V {
+        assert!(idx < self.env.len());
+        &self.env[self.env.len() - 1 - idx]
+    }
+
+    fn with_binding<R>(&mut self, value: V, body: impl FnOnce(&mut Self) -> R) -> R {
+        self.env.push(value);
+        let result = body(self);
+        self.env.pop();
+        result
+    }
+
+    fn branch<T, R>(&mut self, cond: bool, yes: &T, no: &T, eval: impl FnOnce(&mut Self, &T) -> R) -> R {
+        eval(self, if cond { yes } else { no })
+    }
+}
+
 impl<'a> Evaluator<'a> {
     fn eval(&mut self, expr: &IrExpr) -> Result<Value, MirageError> {
-        self.fuel_used = self.fuel_used.saturating_add(1);
+        self.charge(1);
         match &expr.kind {
             IrKind::IntLit(n) => Ok(Value::Int(*n)),
             IrKind::BoolLit(b) => Ok(Value::Bool(*b)),
             IrKind::StrLit(s) => Ok(Value::Str(s.clone())),
             IrKind::BytesLit(bs) => Ok(Value::Bytes(bs.clone())),
-            IrKind::Var(idx) => {
-                let len = self.env.len();
-                assert!(*idx < len);
-                Ok(self.env[len - 1 - *idx].clone())
-            }
+            IrKind::Var(idx) => Ok(self.binding(*idx).clone()),
             IrKind::Unary { op, expr: sub } => {
                 let v = self.eval(sub)?;
                 match op {
@@ -194,17 +251,11 @@ impl<'a> Evaluator<'a> {
             IrKind::Binary { op, left, right } => self.eval_binary(*op, left, right),
             IrKind::Let { value, body } => {
                 let v = self.eval(value)?;
-                self.env.push(v);
-                let out = self.eval(body);
-                self.env.pop();
-                out
+                self.with_binding(v, |ev| ev.eval(body))
             }
             IrKind::If { cond, then_br, else_br } => {
-                if self.eval(cond)?.as_bool()? {
-                    self.eval(then_br)
-                } else {
-                    self.eval(else_br)
-                }
+                let choice = self.eval(cond)?.as_bool()?;
+                self.branch(choice, then_br.as_ref(), else_br.as_ref(), Self::eval)
             }
             IrKind::Match { scrutinee, arms } => self.eval_match(scrutinee, arms),
             IrKind::ForFold { start, end, fuel_max, init, step } => self.eval_for(start, end, *fuel_max, init, step),
@@ -245,7 +296,7 @@ impl<'a> Evaluator<'a> {
             .ok_or_else(|| MirageError::new("E005_CALLEE_MISSING", format!("Missing callee hash {callee_hash}")))?;
         let mut sub = Evaluator { bricks_by_hash: self.bricks_by_hash, env: vals, fuel_used: 0 };
         let res = sub.eval(&callee.body)?;
-        self.fuel_used = self.fuel_used.saturating_add(sub.fuel_used);
+        self.charge(sub.fuel_used);
         Ok(res)
     }
 
@@ -257,22 +308,8 @@ impl<'a> Evaluator<'a> {
         let lv = self.eval(left)?;
         let rv = self.eval(right)?;
         match op {
-            BinOp::Add => Ok(Value::Int(lv.as_i64()?.checked_add(rv.as_i64()?).ok_or_else(|| MirageError::new("E003_OVERFLOW", "Add overflow"))?)),
-            BinOp::Sub => Ok(Value::Int(lv.as_i64()?.checked_sub(rv.as_i64()?).ok_or_else(|| MirageError::new("E003_OVERFLOW", "Sub overflow"))?)),
-            BinOp::Mul => Ok(Value::Int(lv.as_i64()?.checked_mul(rv.as_i64()?).ok_or_else(|| MirageError::new("E003_OVERFLOW", "Mul overflow"))?)),
-            BinOp::Div => {
-                let d = rv.as_i64()?;
-                if d == 0 {
-                    return Err(MirageError::new("E006_DIV_ZERO", "Division by zero"));
-                }
-                Ok(Value::Int(lv.as_i64()?.checked_div(d).ok_or_else(|| MirageError::new("E003_OVERFLOW", "Div overflow"))?))
-            }
-            BinOp::Mod => {
-                let d = rv.as_i64()?;
-                if d == 0 {
-                    return Err(MirageError::new("E006_DIV_ZERO", "Modulo by zero"));
-                }
-                Ok(Value::Int(lv.as_i64()?.checked_rem(d).ok_or_else(|| MirageError::new("E003_OVERFLOW", "Mod overflow"))?))
+            BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Mod => {
+                arithmetic(op, lv.integer(), rv.integer()).map(Value::Int).map_err(ArithmeticError::into_mirage)
             }
             BinOp::Eq => Ok(Value::Bool(lv == rv)),
             BinOp::Ne => Ok(Value::Bool(lv != rv)),
@@ -291,23 +328,10 @@ impl<'a> Evaluator<'a> {
                 (MatchPatIr::EnumVariant { variant, .. }, Value::Enum { variant: got, .. }) if variant == got => {
                     return self.eval(&arm.body);
                 }
-                (MatchPatIr::Ok, Value::ResultOk(inner)) => {
-                    self.env.push((**inner).clone());
-                    let r = self.eval(&arm.body);
-                    self.env.pop();
-                    return r;
-                }
-                (MatchPatIr::Err, Value::ResultErr(inner)) => {
-                    self.env.push((**inner).clone());
-                    let r = self.eval(&arm.body);
-                    self.env.pop();
-                    return r;
-                }
-                (MatchPatIr::Some, Value::OptionSome(inner)) => {
-                    self.env.push((**inner).clone());
-                    let r = self.eval(&arm.body);
-                    self.env.pop();
-                    return r;
+                (MatchPatIr::Ok, Value::ResultOk(inner))
+                | (MatchPatIr::Err, Value::ResultErr(inner))
+                | (MatchPatIr::Some, Value::OptionSome(inner)) => {
+                    return self.with_binding((**inner).clone(), |ev| ev.eval(&arm.body));
                 }
                 (MatchPatIr::None, Value::OptionNone) => {
                     return self.eval(&arm.body);
@@ -326,12 +350,7 @@ impl<'a> Evaluator<'a> {
         })?;
         let mut acc = self.eval(init)?;
         for idx in range {
-            self.env.push(Value::Int(idx));
-            self.env.push(acc);
-            let next_res = self.eval(step);
-            self.env.pop();
-            self.env.pop();
-            acc = next_res?;
+            acc = self.with_binding(Value::Int(idx), |ev| ev.with_binding(acc, |ev| ev.eval(step)))?;
         }
         Ok(acc)
     }
@@ -384,7 +403,7 @@ impl<'a> Evaluator<'a> {
             BuiltinOp::ListEmpty | BuiltinOp::ListLen | BuiltinOp::ListGet | BuiltinOp::ListGetOpt | BuiltinOp::ListPush | BuiltinOp::ListContains
             | BuiltinOp::MapEmpty | BuiltinOp::MapLen | BuiltinOp::MapContains | BuiltinOp::MapGet | BuiltinOp::MapLookup | BuiltinOp::MapPut | BuiltinOp::MapKeys => {
                 let (res, cost) = eval_collection_builtin(op, vals)?;
-                self.fuel_used = self.fuel_used.saturating_add(cost);
+                self.charge(cost);
                 Ok(res)
             }
             _ => eval_security_builtin(op, vals),
@@ -713,3 +732,6 @@ mod proofs {
 
 #[cfg(test)]
 mod roundtrip;
+
+#[cfg(kani)]
+mod scoped;

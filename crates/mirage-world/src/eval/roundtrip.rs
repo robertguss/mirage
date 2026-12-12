@@ -178,3 +178,72 @@ fn canonical_call_preserves_labels_contract_and_metering() {
         assert!(!eval_brick_ensures(b, &args, &args[0], &all).unwrap());
     }
 }
+
+fn wide_answer(op: BinOp, a: i64, b: i64) -> Result<Value, &'static str> {
+    let (x, y) = (i128::from(a), i128::from(b));
+    let wide = match op {
+        BinOp::Add => x + y,
+        BinOp::Sub => x - y,
+        BinOp::Mul => x * y,
+        BinOp::Div | BinOp::Mod if y == 0 => return Err("E006_DIV_ZERO"),
+        BinOp::Mod if a == i64::MIN && b == -1 => return Err("E003_OVERFLOW"),
+        BinOp::Div => x / y,
+        BinOp::Mod => x % y,
+        _ => unreachable!(),
+    };
+    i64::try_from(wide).map(Value::Int).map_err(|_| "E003_OVERFLOW")
+}
+
+fn check_arithmetic_brick(op: BinOp, local: i64, bits: usize) {
+    use mirage_ir::codec::{decode_canonical_brick, encode_brick_bytes};
+    use mirage_ir::ir::{BrickContract, BrickLabels};
+
+    let [l, r, fallback] = [0, 1, 2].map(|n| (bits >> n) & 1);
+    let cond = bits & 8 != 0;
+    let var = |i| IrExpr::synth(Ty::Int, IrKind::Var(i));
+    let branch = IrExpr::synth(
+        Ty::Int,
+        IrKind::If {
+            cond: Box::new(boolean(cond)),
+            then_br: Box::new(binary(op, var(l), var(r))),
+            else_br: Box::new(var(fallback)),
+        },
+    );
+    let body = IrExpr::synth(Ty::Int, IrKind::Let { value: Box::new(lit(local)), body: Box::new(branch) });
+    let contract = BrickContract { spend_limit: (bits & 16 != 0).then_some(12), ..Default::default() };
+    let brick =
+        CanonicalBrick::finalize("f".into(), vec!["x".into()], vec![Ty::Int], Ty::Int, contract, body)
+            .with_local_names(vec!["y".into()]);
+    let bytes = encode_brick_bytes(&brick.param_types, &brick.return_ty, &brick.contract, &brick.body);
+    let decoded =
+        decode_canonical_brick(&bytes, &brick.merkle_hash, &BrickLabels::from_brick(&brick)).unwrap();
+    assert_eq!(decoded, brick);
+    for arg in ARITHMETIC_VALUES {
+        let vars = [local, arg];
+        let expected = if cond { wide_answer(op, vars[l], vars[r]) } else { Ok(Value::Int(vars[fallback])) };
+        for initial in [0, u64::MAX - 6] {
+            let mut ev = Evaluator {
+                bricks_by_hash: &BTreeMap::new(),
+                env: vec![Value::Int(arg)],
+                fuel_used: initial,
+            };
+            let result = ev.eval(&decoded.body);
+            assert_eq!(result.as_ref().map_err(|e| e.code.as_str()), expected.as_ref().map_err(|e| *e));
+            assert_eq!(ev.env, [Value::Int(arg)]);
+            assert_eq!(ev.fuel_used, initial.saturating_add(if cond { 7 } else { 5 }));
+        }
+    }
+}
+
+const ARITHMETIC_VALUES: [i64; 5] = [i64::MIN, -1, 0, 1, i64::MAX];
+
+#[test]
+fn scoped_arithmetic_bricks() {
+    for op in [BinOp::Add, BinOp::Sub, BinOp::Mul, BinOp::Div, BinOp::Mod] {
+        for local in ARITHMETIC_VALUES {
+            for bits in 0..32 {
+                check_arithmetic_brick(op, local, bits);
+            }
+        }
+    }
+}
