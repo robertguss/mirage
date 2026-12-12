@@ -185,6 +185,16 @@ def main() -> int:
             mallory = principal("mallory", "tenant_b", "Viewer", 1)
             owner_a = principal("root_a", "tenant_a", "Owner", 3)
 
+            for malformed in [
+                {"read_keys": "tenant_a"}, {"write_keys": ["tenant_b", 7]},
+                {"state_inputs": [{"key": "unknown", "index": 0}]},
+                {"state_key": "tenant_a", "state_arg_index": -1},
+                {"state_inputs": [{"key": "tenant_a", "index": 0}, {"key": "tenant_b", "index": 0}]},
+            ]:
+                st, rejection = http_json(base, "POST", "/api/call/Gateway.read_resource",
+                                         {"args": [], "budget_cost": 50, **malformed})
+                assert st == 400 and rejection["code"] == "W014_DEPENDENCY", rejection
+
             # Live legitimate read (seq 1, writes tenant_a)
             st, r = http_json(base, "POST", "/api/call/Gateway.read_resource", {
                 "args": [payload_a, alice, "tenant_a_doc1"],
@@ -197,7 +207,9 @@ def main() -> int:
             })
             assert st == 200 and r["output"]["ok"]["redacted_note"] == "[REDACTED]", r
             assert "SSN-111" not in json.dumps(r), "Raw PII leaked!"
+            assert r["dependencies"]["inferred_reads"] == r["dependencies"]["inferred_writes"] == []
             seq_a1 = r["seq"]
+            assert seq_a1 == 1
 
             # Live cross-tenant IDOR attempt by Mallory on Tenant A -> CrossTenantDenied!
             st, r_idor = http_json(base, "POST", "/api/call/Gateway.read_resource", {
@@ -210,6 +222,9 @@ def main() -> int:
             })
             assert st == 200 and r_idor["output"] == {"err": "CrossTenantDenied"}, r_idor
 
+            assert r_idor["dependencies"]["inferred_reads"] == ["tenant_a"]
+            assert r_idor["dependencies"]["write_keys"] == []
+
             # Compromised Mallory write on Tenant B (seq 2, writes tenant_b — independent of tenant_a!)
             st, r_m1 = http_json(base, "POST", "/api/call/Gateway.read_resource", {
                 "args": [payload_b, mallory, "tenant_b_doc1"],
@@ -217,10 +232,10 @@ def main() -> int:
                 "budget_cost": 1,
                 "state_key": "tenant_b",
                 "state_arg_index": 0,
-                "read_keys": ["tenant_b"],
-                "write_keys": ["tenant_b"],
             })
             assert st == 200 and r_m1["output"]["ok"]["state"]["call_count"] == 1, r_m1
+            assert r_m1["dependencies"]["inferred_reads"] == ["tenant_b"]
+            assert r_m1["dependencies"]["inferred_writes"] == ["tenant_b"]
             seq_m1 = r_m1["seq"]
 
             # Live independent benign Tenant A read (seq 3, writes tenant_a)
@@ -247,6 +262,20 @@ def main() -> int:
             assert st == 200 and r_dep["output"]["ok"]["allowed_tool"] == "search_docs", r_dep
             assert r_dep["output"]["ok"]["target_resource"] == "doc_42rmrf", r_dep
             seq_dep = r_dep["seq"]
+
+            derived = []
+            for source, destination in [("tenant_b", "copy_b"), ("copy_b", "derived_b")]:
+                st, result = http_json(base, "POST", "/api/call/Gateway.read_resource", {
+                    "args": [mallory, "tenant_b_doc1"],
+                    "state_inputs": [{"index": 1, "key": "payload_b"}, {"index": 0, "key": source}],
+                    "state_key": destination,
+                    "cred_id": "cred_mallory",
+                })
+                assert st == 200 and result["output"]["ok"]["state"]["call_count"] == 2 + len(derived), result
+                deps = result["dependencies"]
+                assert deps["inferred_reads"] == sorted(["payload_b", source]), deps
+                assert deps["inferred_writes"] == [destination], deps
+                derived.append(result["seq"])
 
             # Live prompt-injection / tool escalation attempt: Viewer requesting ExecShell -> ToolForbidden
             st, r_esc = http_json(base, "POST", "/api/call/Gateway.route_tool", {
@@ -294,9 +323,9 @@ def main() -> int:
             })
             assert st == 403 and blocked["code"] == "E020_REVOKED_CREDENTIAL", (st, blocked)
 
-            # Surgical Causal Light-Cone Excision on seq_m1 (writes tenant_b -> must drop {seq_m1, seq_dep} and preserve {seq_a1, seq_a2}!)
+            # Remove declared and inferred dependents while preserving the two independent calls.
             st, ex = http_json(base, "POST", "/api/_mirage/excise", {"seq": seq_m1})
-            assert st == 200 and set(ex["dropped_seqs"]) == {seq_m1, seq_dep}, ex
+            assert st == 200 and ex["dropped_seqs"] == [seq_m1, seq_dep, *derived], ex
             assert ex["scar_added"] and ex["scars_count"] == 1, ex
             scars = json.loads((world_dir / ".mirage" / "scars.json").read_text())
             assert scars[0]["scar_id"] == ex["scar_id"]
@@ -307,6 +336,7 @@ def main() -> int:
             assert "cred_mallory" in st_after_ex["sector2"]["revoked_creds"], "Sector 2 revocation lost during excise!"
             assert st_after_ex["sector2"]["spent_budget"] == 16, f"Expected spent_budget=16, got {st_after_ex['sector2']}"
             assert st_after_ex["biz_state"]["tenant_b"]["call_count"] == 0
+            assert {"copy_b", "derived_b"}.isdisjoint(st_after_ex["biz_state"])
             st, stale = http_json(base, "POST", "/api/_mirage/commit", {})
             assert st == 400 and stale["code"] == "W004_UNVERIFIED_COMMIT", stale
             print(f"[4/7] PASS: Causal excision dropped exact cone {ex['dropped_seqs']} in {ex['excise_us']} us, preserved benign Tenant A (calls=2) & Sector 2.")

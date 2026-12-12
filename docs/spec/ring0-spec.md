@@ -184,6 +184,25 @@ A mismatch rejects the request without removing the event. The response includes
 
 [Admission recovery](../plans/formal-verification.md#causal-excision-and-scar-admission) completes pending writes before opening the world. A damaged record or unexpected log suffix blocks recovery. Preserve the recovery record and log for investigation.
 
+### 6.4 State inputs and dependency reporting
+
+A `POST /api/call/<slot>` request can bind business state directly to arguments. In this example, Mirage calls the slot with the current value of `source` at position 0 and the literal `5` at position 1. A successful result updates `destination`.
+
+```json
+{
+  "args": [5],
+  "state_inputs": [{"index": 0, "key": "source"}],
+  "state_key": "destination",
+  "read_keys": ["external_rate"]
+}
+```
+
+Indices name positions in the final argument list, starting at zero. Mirage fills the remaining positions with `args` in order. The existing `state_arg_index` binds `state_key` as an input. An unknown state source, an invalid or repeated position or a malformed key list returns `W014_DEPENDENCY` before any charge or write. Declare dependencies on external data with `read_keys` and `write_keys`. Mirage cannot infer where a client obtained an ordinary literal.
+
+The response’s `dependencies` object reports declared and effective keys and the differences `inferred_reads` and `inferred_writes`. In the example they contain `source` and `destination` respectively. Successful writes count even when the value is unchanged. Failed calls that return a business error only contribute their reads and explicit declarations. The session log and trace also retain evidence for replay. Rust callers can use `call_slot_with_inputs` with a slice of `StateInput`. Existing `call_slot` requests continue to work. Direct struct literals for `OrgWalEntry` and `CallOutcome` must supply the new `state_inputs` and `dependencies` fields respectively.
+
+After a recorded call, a direct state edit or an unlogged write makes `history_complete` false. Excision then returns `W013_EXCISE_STATE` even if the snapshot happens to match. Reset, commit, rewind or restart establishes a new baseline and clears the prior excision history.
+
 ---
 
 ## 7. Agent Protocol: JSON CLI & Zero-Dependency MCP Server (`mirage-cli`)

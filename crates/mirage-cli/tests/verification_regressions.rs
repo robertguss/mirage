@@ -417,7 +417,10 @@ fn excision_rule_blocks_the_observed_result_after_restart() {
     assert_eq!(rt.commit_live().unwrap_err().code, "W004_UNVERIFIED_COMMIT");
     let blocked = cmd_world_fuzz(&dir, Some(8), None).unwrap();
     assert_eq!(blocked.get("ok"), Some(&JsonVal::Bool(false)));
-    assert_eq!(blocked.get("blocked_by"), Some(&JsonVal::Str(format!("SCAR:{id}"))));
+    assert_eq!(
+        blocked.get("blocked_by"),
+        Some(&JsonVal::Str(format!("SCAR:{id}")))
+    );
     cmd_world_swap(&dir, "f", "brick f(x: Int) -> Int { 3 }", true).unwrap();
     rt.emit_trace("STAGE", JsonVal::obj(vec![])).unwrap();
     let repaired = cmd_world_fuzz(&dir, Some(8), None).unwrap();
@@ -434,5 +437,126 @@ fn excision_rule_blocks_the_observed_result_after_restart() {
             .unwrap();
         assert!(status.success());
     }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+fn state_call(key: &str) -> CallRequest {
+    CallRequest {
+        slot_id: "f".into(),
+        args: vec![JsonVal::Int(2)],
+        cred_id: None,
+        budget_cost: 1,
+        state_key: Some(key.into()),
+        read_keys: vec![],
+        write_keys: vec![],
+        state_arg_index: None,
+        record_wal: true,
+    }
+}
+
+#[test]
+fn bound_inputs_complete_cross_key_dependencies() {
+    use mirage_world::organism::StateInput;
+    let (dir, mut rt, _) = committed_world("bound_inputs");
+    let root = rt.call_slot(&state_call("sample")).unwrap();
+    let mut derived = state_call("copy");
+    derived.args.clear();
+    derived.write_keys.push("external".into());
+    let input = StateInput {
+        index: 0,
+        key: "sample".into(),
+    };
+    let result = rt.call_slot_with_inputs(&derived, &[input]).unwrap();
+    assert_eq!(
+        result.dependencies.get("inferred_reads"),
+        Some(&JsonVal::Arr(vec![JsonVal::Str("sample".into())]))
+    );
+    let mut indirect = state_call("leaf");
+    indirect.read_keys.push("external".into());
+    rt.call_slot(&indirect).unwrap();
+    let independent = rt.call_slot(&state_call("independent")).unwrap();
+    let ex = rt.excise_event(root.seq.unwrap()).unwrap();
+    assert_eq!(
+        ex.get("dropped_seqs"),
+        Some(&mirage_core::json::parse_json("[1,2,3]").unwrap())
+    );
+    assert_eq!(rt.wal.len(), 1);
+    assert_eq!(rt.wal[0].seq, independent.seq.unwrap());
+    assert_eq!(rt.biz_state["sample"], JsonVal::Int(20));
+    assert_eq!(rt.biz_state["independent"], JsonVal::Int(2));
+    assert!(!rt.biz_state.contains_key("copy") && !rt.biz_state.contains_key("leaf"));
+    assert_eq!(rt.sector2.spent_budget, 4);
+    if let Some(validator) = std::env::var_os("MIRAGE_TLC_VALIDATOR") {
+        assert!(
+            std::process::Command::new("python3")
+                .arg(validator)
+                .arg(&rt.trace_path)
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn same_value_writes_cannot_disappear_from_history() {
+    for logged in [true, false] {
+        let (dir, mut rt, _) = committed_world(&format!("same_value_{logged}"));
+        let mut req = state_call("sample");
+        rt.call_slot(&req).unwrap();
+        req.record_wal = logged;
+        let second = rt.call_slot(&req).unwrap();
+        assert_eq!(
+            second.dependencies.get("inferred_writes"),
+            Some(&JsonVal::Arr(vec![JsonVal::Str("sample".into())]))
+        );
+        assert_eq!(rt.biz_state["sample"], JsonVal::Int(2));
+        if logged {
+            rt.excise_event(1).unwrap();
+            assert!(rt.wal.is_empty());
+            assert_eq!(rt.biz_state["sample"], JsonVal::Int(20));
+        } else {
+            assert_eq!(rt.excise_event(1).unwrap_err().code, "W013_EXCISE_STATE");
+            assert!(rt.store.load_scars().unwrap().is_empty());
+            assert_eq!(
+                rt.store.load_snapshot().unwrap().get("sample"),
+                Some(&JsonVal::Int(2))
+            );
+            rt.reset_biz_state(rt.biz_state.clone()).unwrap();
+            req.record_wal = true;
+            let fresh = rt.call_slot(&req).unwrap();
+            rt.excise_event(fresh.seq.unwrap()).unwrap();
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
+fn invalid_state_inputs_do_not_charge_and_bad_replay_cannot_publish() {
+    use mirage_world::organism::StateInput;
+    let (dir, mut rt, _) = committed_world("bad_inputs");
+    let mut req = state_call("copy");
+    req.args.clear();
+    for (index, key) in [(0, "missing"), (1, "sample")] {
+        let bad = StateInput {
+            index,
+            key: key.into(),
+        };
+        let err = rt.call_slot_with_inputs(&req, &[bad]).unwrap_err();
+        assert_eq!(err.code, "W014_DEPENDENCY");
+    }
+    assert_eq!(rt.sector2.spent_budget, 0);
+    assert!(rt.wal.is_empty());
+    let binding = StateInput {
+        index: 0,
+        key: "sample".into(),
+    };
+    rt.call_slot_with_inputs(&req, &[binding]).unwrap();
+    rt.wal[0].args[0] = JsonVal::Int(999);
+    let before = rt.store.load_snapshot().unwrap();
+    assert_eq!(rt.excise_event(1).unwrap_err().code, "W013_EXCISE_STATE");
+    assert_eq!(rt.store.load_snapshot().unwrap(), before);
+    assert!(rt.store.load_scars().unwrap().is_empty());
     fs::remove_dir_all(dir).unwrap();
 }

@@ -104,7 +104,7 @@ if [[ "${1:-}" == "--rust" ]]; then
     export TLA2TOOLS_JAR="${JAR_PATH}"
     python3 specs/tla/validate_trace.py --self-test
     MIRAGE_TLC_VALIDATOR="${SPEC_DIR}/validate_trace.py" cargo test --locked -p mirage-cli \
-        --test verification_regressions -- --nocapture rewind_restores_code excision_rule
+        --test verification_regressions -- --nocapture rewind_restores_code excision_rule bound_inputs_complete
 fi
 
 echo "==> ALL TLA+ CHECKS PASSED (6 positive + 17 negative controls)"

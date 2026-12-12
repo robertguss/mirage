@@ -37,11 +37,44 @@ def hash_fingerprint(hmap: dict[str, Any]) -> str:
     return json.dumps(hmap, sort_keys=True, separators=(",", ":"))
 
 
-def writes(tx: dict[str, Any]) -> set[str]:
-    keys = set(tx["write_keys"])
-    if tx["state_key"] is not None:
-        keys.add(tx["state_key"])
-    return keys
+def dependency_evidence(tx: dict, before: dict, after: dict) -> tuple[str, dict]:
+    deps = tx["dependencies"]
+    names = ("declared_reads", "declared_writes", "read_keys", "write_keys",
+             "inferred_reads", "inferred_writes")
+    for name in names:
+        keys = deps[name]
+        if not isinstance(keys, list) or any(not isinstance(k, str) or not k for k in keys):
+            raise ValueError(f"Invalid {name}")
+    count = tx["arg_count"]
+    if type(count) is not int or count < 0:
+        raise ValueError("Invalid argument count")
+    inputs = deps["state_inputs"]
+    if not isinstance(inputs, list) or not isinstance(tx["ok"], bool):
+        raise ValueError("Malformed transaction evidence")
+    indices = set()
+    observed = set()
+    inputs_ok = True
+    for binding in inputs:
+        key, index = binding["key"], binding["index"]
+        if not isinstance(key, str) or not key or type(index) is not int or not 0 <= index < count or index in indices:
+            raise ValueError("Invalid state input binding")
+        indices.add(index)
+        observed.add(key)
+        inputs_ok &= key in before and before[key] == binding["hash"]
+    key = tx["state_key"]
+    if key is not None and (not isinstance(key, str) or not key):
+        raise ValueError("Invalid state key")
+    written = {key} if key is not None and tx["ok"] else set()
+    effect = deps["effect_hash"]
+    expected = before | {k: effect for k in written}
+    effects_ok = expected == after and (effect is not None) == bool(written)
+    sets = {name: deps[name] for name in names} | dict(bound=observed, written=written)
+    encoded = ", ".join(f"{name} |-> {tla_set([json.dumps(k) for k in values])}"
+                        for name, values in sets.items())
+    evidence = f"[{encoded}, inputs_ok |-> {str(inputs_ok).upper()}, effects_ok |-> {str(effects_ok).upper()}]"
+    reference = dict(tx, reads=observed.union(deps["declared_reads"]),
+                     writes=written.union(deps["declared_writes"]), value=effect)
+    return evidence, reference
 
 
 def excision_evidence(history: dict, base: dict, details: dict) -> tuple[list[int], dict, str]:
@@ -55,8 +88,8 @@ def excision_evidence(history: dict, base: dict, details: dict) -> tuple[list[in
     for seq, tx in history.items():
         if seq == target:
             continue
-        touches = writes(tx) | set(tx["read_keys"])
-        if any(prior < seq and writes(history[prior]) & touches for prior in removed):
+        touches = tx["writes"] | tx["reads"]
+        if any(prior < seq and history[prior]["writes"] & touches for prior in removed):
             removed.add(seq)
         elif tx["state_key"] is not None and tx["value"] is not None:
             replay[tx["state_key"]] = tx["value"]
@@ -70,6 +103,8 @@ def build_tla_trace_module(entries: list[dict[str, Any]]) -> tuple[str, str]:
     recs: list[str] = []
     history = {}
     base = {}
+    previous = {}
+    complete = True
     for ev in entries:
         act = ev["action"]
         for key in ("has_prev", "fuzz_passed"):
@@ -92,21 +127,35 @@ def build_tla_trace_module(entries: list[dict[str, Any]]) -> tuple[str, str]:
         details = ev["details"] or {}
         expected, replay, scar = [], {}, ""
         fields = ev["state_fields"]
-        hash_fingerprint(fields)
+        field_map = hash_fingerprint(fields)
+        deps = '"NONE"'
         if act in {"INIT", "RESTART", "RESET_STATE", "COMMIT", "REWIND"}:
             history.clear()
             base = fields
-        elif (act == "SET_STATE" or (act == "TX" and "seq" not in details)) and not history:
-            base = fields
-        elif act == "TX" and "seq" in details:
-            seq = details["seq"]
-            if seq <= max(history, default=0):
-                raise ValueError("Out of order WAL entry")
-            history[seq] = dict(details, value=fields.get(details["state_key"]))
+            complete = True
+        elif act == "SET_STATE":
+            if history:
+                complete = False
+            else:
+                base = fields
+        elif act == "TX":
+            deps, tx = dependency_evidence(details, previous, fields)
+            if "seq" in tx:
+                seq = tx["seq"]
+                if seq <= max(history, default=0):
+                    raise ValueError("Out of order WAL entry")
+                history[seq] = tx
+            elif not history:
+                base = fields
+            elif tx["writes"]:
+                complete = False
         elif act == "EXCISE":
+            if not complete:
+                raise ValueError("Excision crossed an unrecorded write")
             expected, replay, scar = excision_evidence(history, base, details)
             for seq in expected:
                 del history[seq]
+        previous = fields
         if act != "EXCISE" and wal_seqs != list(history):
             raise ValueError("WAL differs from observed transactions")
         cred_id = details.get("cred_id")
@@ -134,7 +183,7 @@ def build_tla_trace_module(entries: list[dict[str, Any]]) -> tuple[str, str]:
             f"target_seq |-> {target_seq}, "
             f"expected |-> {tla_int_seq(expected)}, scar |-> {tla_str(scar)}, "
             f"kept |-> {int(details.get('kept_count', 0))}, "
-            f"fields |-> {tla_str(hash_fingerprint(fields))}, "
+            f"fields |-> {tla_str(field_map)}, deps |-> {deps}, "
             f"replay |-> {tla_str(hash_fingerprint(replay))}, "
             f"dropped |-> {tla_int_seq(dropped)}]"
         )
@@ -176,6 +225,16 @@ LifecycleStep(a,b) ==
          [] b.action = "RESET_STATE" -> b.wal = <<>>
          [] OTHER -> b.action \\in {{"COMMIT", "RESTART", "REWIND", "REVOKE", "SET_STATE"}}
 
+DependencyComplete ==
+    LET b == Trace[pc] IN
+    IF b.action /= "TX" THEN TRUE ELSE
+        LET d == b.deps IN
+        /\\ d.inputs_ok /\\ d.effects_ok
+        /\\ d.read_keys = d.declared_reads \\cup d.bound
+        /\\ d.write_keys = d.declared_writes \\cup d.written
+        /\\ d.inferred_reads = d.bound \\ d.declared_reads
+        /\\ d.inferred_writes = d.written \\ d.declared_writes
+
 LiveAgreement == Consistent(Trace[pc])
 CheckpointRestored == pc = 1 \\/ RecoveryStep(Trace[pc-1], Trace[pc])
 TraceSafety ==
@@ -189,6 +248,7 @@ TraceSafety ==
 NEXT Next
 INVARIANT LiveAgreement
 INVARIANT CheckpointRestored
+INVARIANT DependencyComplete
 INVARIANT TraceSafety
 """
     return tla_src, cfg_src
@@ -240,7 +300,10 @@ def run_negative_self_test() -> int:
     fields = {}
     for i, (key, reads) in enumerate([("a", []), ("b", []), ("c", ["a"]), ("d", ["c"])], 1):
         fields = fields | {key: str(i)}
-        tx = dict(seq=i, case_id=f"case{i}", state_key=key, read_keys=reads, write_keys=[])
+        deps = dict(state_inputs=[dict(key=k, index=0, hash=fields[k]) for k in reads],
+                    declared_reads=[], declared_writes=[], read_keys=reads, write_keys=[key],
+                    inferred_reads=reads, inferred_writes=[key], effect_hash=fields[key])
+        tx = dict(seq=i, case_id=f"case{i}", state_key=key, ok=True, arg_count=1, dependencies=deps)
         trace.append(dict(rewind, action="TX", trace_seq=2+i, details=tx,
                           wal_seqs=list(range(1, i+1)), state_fields=fields))
     drop = dict(target_seq=1, dropped_seqs=[1, 3, 4], kept_count=1, scar_id="case1")
@@ -250,7 +313,19 @@ def run_negative_self_test() -> int:
     if not ok:
         print(out)
         return 1
+    def change_dependency(**change):
+        tx = trace[10]["details"]
+        updated = tx | dict(dependencies=tx["dependencies"] | change)
+        return 10, dict(details=updated), "DependencyComplete"
+
     mutations = [
+        change_dependency(read_keys=[]),
+        change_dependency(write_keys=[]),
+        change_dependency(inferred_reads=[]),
+        change_dependency(declared_writes=["outside"]),
+        change_dependency(state_inputs=[dict(key="a", index=0, hash="wrong")]),
+        change_dependency(effect_hash="wrong"),
+        (10, dict(state_fields=trace[10]["state_fields"] | {"hidden": "x"}), "DependencyComplete"),
         (12, dict(committed_scars=[]), "TraceSafety"),
         (12, dict(fuzz_passed=True), "TraceSafety"),
         (12, dict(state_fields={"b": "3"}), "TraceSafety"),

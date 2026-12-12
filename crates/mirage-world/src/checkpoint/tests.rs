@@ -311,7 +311,7 @@ fn make_calls(rt: &mut OrganismRuntime) {
             cred_id: None,
             budget_cost: 1,
             state_key: Some(key.into()),
-            read_keys: vec![read.into()],
+            read_keys: if read.is_empty() { vec![] } else { vec![read.into()] },
             write_keys: vec![],
             state_arg_index: None,
             record_wal: true,
