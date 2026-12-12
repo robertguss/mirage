@@ -272,7 +272,10 @@ def validate_entries(entries: list[dict[str, Any]]) -> tuple[bool, str]:
         tla_path.write_text(tla_src, encoding="utf-8")
         cfg_path.write_text(cfg_src, encoding="utf-8")
         proc = subprocess.run(
-            ["java", "-XX:+UseParallelGC", "-cp", str(TLA_JAR), "tlc2.TLC", "-workers", "1", "-cleanup", "-config", str(cfg_path), str(tla_path)],
+            [
+                "java", f"-Djava.io.tmpdir={td}", "-XX:+UseParallelGC", "-cp", str(TLA_JAR),
+                "tlc2.TLC", "-workers", "1", "-cleanup", "-config", str(cfg_path), str(tla_path),
+            ],
             cwd=td,
             text=True,
             capture_output=True,

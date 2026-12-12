@@ -326,6 +326,7 @@ All 929 values and 286 errors matched. The `CALL_OUTCOMES` report separates succ
 ### 8. Keep verification reproducible — start now, maintain throughout
 
 - [x] Added the [repository command](../../specs/check.sh).
+- [x] Isolated each [trace validator](../../specs/tla/validate_trace.py#L266) JVM's temporary files in the directory of its trace. During overlapping gateway runs, one TLC process reported that `Integers.tla` had disappeared. After isolation, the trace self-test and the gateway ran concurrently and both rejected all 20 trace mutations.
 - [ ] Add CI jobs for the [baseline commands](../audits/formal-verification.md#reproduce-the-baseline). Build the Rust oracle before differential testing, provision the checksum-pinned TLC jar before Spike 11, and report unavailable tools as missing evidence. Record the commit, tool versions, configurations, bounds, seeds and results.
 - [ ] Link each roadmap claim to a concrete check and its assumptions. Reconcile the Ring 0 migration and auditing commands with the CLI. Keep the previous change-contract experiment as a candidate history-based fixture. Defer claims about general inductive loop equivalence until there is an actual induction check.
 
