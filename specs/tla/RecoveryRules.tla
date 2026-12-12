@@ -23,6 +23,6 @@ RecoveryStep(a, b) ==
               /\ b.has_prev = a.has_prev
               /\ (b.action \in {"TX", "EXCISE", "SET_STATE", "RESET_STATE"} \/ b.disk = a.disk)
               /\ (b.action \in {"STAGE", "ROLLBACK_DRAFT"} \/ b.cand = a.cand)
-              /\ (b.action \in {"STAGE", "ROLLBACK_DRAFT", "FUZZ_PASS", "ADMIT_SCAR"}
+              /\ (b.action \in {"STAGE", "ROLLBACK_DRAFT", "FUZZ_PASS", "ADMIT_SCAR", "EXCISE"}
                   \/ b.fuzz_ok = a.fuzz_ok)
 =============================================================================

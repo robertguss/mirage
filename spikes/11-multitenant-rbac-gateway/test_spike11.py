@@ -297,11 +297,18 @@ def main() -> int:
             # Surgical Causal Light-Cone Excision on seq_m1 (writes tenant_b -> must drop {seq_m1, seq_dep} and preserve {seq_a1, seq_a2}!)
             st, ex = http_json(base, "POST", "/api/_mirage/excise", {"seq": seq_m1})
             assert st == 200 and set(ex["dropped_seqs"]) == {seq_m1, seq_dep}, ex
+            assert ex["scar_added"] and ex["scars_count"] == 1, ex
+            scars = json.loads((world_dir / ".mirage" / "scars.json").read_text())
+            assert scars[0]["scar_id"] == ex["scar_id"]
+            assert scars[0]["events"][0]["box"] == "Gateway.read_resource"
             assert ex["kept_count"] == 2 and ex["sector2_preserved"], ex
             st, st_after_ex = http_json(base, "GET", "/api/_mirage/status")
             assert st_after_ex["biz_state"]["tenant_a"]["call_count"] == 2, "Benign Tenant A state lost during excise!"
             assert "cred_mallory" in st_after_ex["sector2"]["revoked_creds"], "Sector 2 revocation lost during excise!"
             assert st_after_ex["sector2"]["spent_budget"] == 16, f"Expected spent_budget=16, got {st_after_ex['sector2']}"
+            assert st_after_ex["biz_state"]["tenant_b"]["call_count"] == 0
+            st, stale = http_json(base, "POST", "/api/_mirage/commit", {})
+            assert st == 400 and stale["code"] == "W004_UNVERIFIED_COMMIT", stale
             print(f"[4/7] PASS: Causal excision dropped exact cone {ex['dropped_seqs']} in {ex['excise_us']} us, preserved benign Tenant A (calls=2) & Sector 2.")
 
             # Stage a candidate mutation on Gateway.route_tool (tighten rate limit 1000 -> 500)
@@ -374,7 +381,7 @@ brick route_tool(
             # Admit a Scar, verify stale-Scar commit is blocked, re-fuzz, commit, then < 1ms REWIND!
             scar_obj = {"scar_id": "scar_spike11_exec_viewer", "box": "Gateway.route_tool", "events": [{"box": "Gateway.route_tool", "args": [mallory, "ExecShell", "db", "hi", 0]}]}
             st, ad = http_json(base, "POST", "/api/_mirage/admit_scar", scar_obj)
-            assert st == 200 and ad["scars_count"] == 1, ad
+            assert st == 200 and ad["scars_count"] == 2, ad
 
             st, bad_com = http_json(base, "POST", "/api/_mirage/commit", {})
             assert st == 400 and bad_com["code"] == "W004_UNVERIFIED_COMMIT", (st, bad_com)
@@ -399,12 +406,12 @@ brick route_tool(
 
             st, rw = http_json(base, "POST", "/api/_mirage/rewind", {})
             assert st == 200 and rw["sector2_preserved"], rw
-            # Sector 1 rewound to call_count=2; Sector 2 preserved cred_mallory revocation, spent_budget=20, scars=1!
+            # Sector 1 rewound to call_count=2; Sector 2 preserved cred_mallory revocation, spent_budget=20, scars=2!
             st, st_after_rw = http_json(base, "GET", "/api/_mirage/status")
             assert st_after_rw["biz_state"]["tenant_a"]["call_count"] == 2, st_after_rw
             assert "cred_mallory" in st_after_rw["sector2"]["revoked_creds"], st_after_rw
             assert st_after_rw["sector2"]["spent_budget"] == 20, st_after_rw
-            assert st_after_rw["scars_count"] == 1, st_after_rw
+            assert st_after_rw["scars_count"] == 2, st_after_rw
 
             # Verify cred_mallory is STILL rejected with 403 AFTER rewind!
             st, still_rev = http_json(base, "POST", "/api/call/Gateway.route_tool", {
@@ -431,7 +438,7 @@ brick route_tool(
             raw = check_file.read_text(encoding="utf-8")
             assert "SSN-111-22-3333" not in raw and "SSN-999-88-7777" not in raw, f"PII survived scrub in {check_file}!"
         cl_status = run_cli("status", str(clone_dir))
-        assert cl_status["ok"] and cl_status["scars_count"] == 1, cl_status
+        assert cl_status["ok"] and cl_status["scars_count"] == 2, cl_status
         print(f"[6/7] PASS: Zero-mock clone scrubbed {cl['pii_values_scrubbed']} Pii values across snapshot/WAL/Scars; cloned world passes status.")
 
         # Specula TLA+ TLC Trace Validation on the ACTUAL Rust daemon trace!

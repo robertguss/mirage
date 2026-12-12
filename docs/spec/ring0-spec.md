@@ -155,9 +155,10 @@ Every checked Brick compiles into `CanonicalBrick` whose hash payload:
   snapshot.json          (Durable serialized World state per Box)
   snapshot_prev.json     (Rewind target while the manifest has previous active hashes)
   checkpoint.undo        (Temporary undo record for commit and rewind)
+  admission.redo         (Temporary intent for Scar admission and causal excision)
   wal.jsonl              (Lifecycle log, including published commit and rewind records)
   cables.jsonl           (Recorded external HTTP request/response boundary journal)
-  scars.json             (Permanent auto-shrunk regression Scars — append-only, never deleted)
+  scars.json             (Permanent regression cases, including excised calls)
 ```
 
 ### 6.2 Core World Operations
@@ -170,6 +171,18 @@ Every checked Brick compiles into `CanonicalBrick` whose hash payload:
 - `mirage rewind` consumes that checkpoint, restores the code and business state, resets the candidate and clears approval. Revocations, spent budget and Scars remain in force. In-memory switching time excludes durable I/O.
 
 Both operations update the manifest, snapshots and lifecycle log under the world lock. If `checkpoint.undo` survives interruption, reopening restores the prior revision and removes only the uncommitted log suffix. Success requires a directory sync after removing the undo record. See the [recovery protocol and assumptions](../plans/formal-verification.md#crash-consistency-for-commit-and-rewind).
+
+### 6.3 Excision and Scar admission
+
+Send `POST /api/_mirage/excise` with `{"seq": 2}` to remove a recorded call and its dependent calls from the current session. The daemon records the target slot and resolved arguments as a permanent replay case, including any business data in the arguments. Normal fuzz checks apply. To prohibit a specific result, include a `forbidden_assertion` that matches the recorded target output. For example, the following request requires a recorded output with `ok.count` greater than 100.
+
+```json
+{"seq": 2, "forbidden_assertion": {"json_path_gt": {"path": "ok.count", "value": 100}}}
+```
+
+A mismatch rejects the request without removing the event. The response includes `scar_id`, `scar_added`, `scars_count`, `dropped_seqs` and `kept_count`. Even a repeated case clears fuzz approval. Run fuzz again before committing. The target must be in the current session. After interruption, check the lifecycle log and Scar set before retrying because sequence numbers can repeat after restart.
+
+[Admission recovery](../plans/formal-verification.md#causal-excision-and-scar-admission) completes pending writes before opening the world. A damaged record or unexpected log suffix blocks recovery. Preserve the recovery record and log for investigation.
 
 ---
 

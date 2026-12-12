@@ -37,8 +37,39 @@ def hash_fingerprint(hmap: dict[str, Any]) -> str:
     return json.dumps(hmap, sort_keys=True, separators=(",", ":"))
 
 
+def writes(tx: dict[str, Any]) -> set[str]:
+    keys = set(tx["write_keys"])
+    if tx["state_key"] is not None:
+        keys.add(tx["state_key"])
+    return keys
+
+
+def excision_evidence(history: dict, base: dict, details: dict) -> tuple[list[int], dict, str]:
+    # Derive reachability from forward dependency edges, independently of the reported drop set.
+    target = details["target_seq"]
+    case = history[target]["case_id"]
+    if not case:
+        raise ValueError("Missing target replay case")
+    removed = {target}
+    replay = base.copy()
+    for seq, tx in history.items():
+        if seq == target:
+            continue
+        touches = writes(tx) | set(tx["read_keys"])
+        if any(prior < seq and writes(history[prior]) & touches for prior in removed):
+            removed.add(seq)
+        elif tx["state_key"] is not None and tx["value"] is not None:
+            replay[tx["state_key"]] = tx["value"]
+    scar = details["scar_id"]
+    if scar != case and not scar.startswith(case + "_"):
+        raise ValueError("Scar does not identify the target replay case")
+    return [seq for seq in history if seq in removed], replay, scar
+
+
 def build_tla_trace_module(entries: list[dict[str, Any]]) -> tuple[str, str]:
     recs: list[str] = []
+    history = {}
+    base = {}
     for ev in entries:
         act = ev["action"]
         for key in ("has_prev", "fuzz_passed"):
@@ -59,6 +90,25 @@ def build_tla_trace_module(entries: list[dict[str, Any]]) -> tuple[str, str]:
         max_b = int(ev["max_budget"])
         wal_seqs = [int(x) for x in ev["wal_seqs"]]
         details = ev["details"] or {}
+        expected, replay, scar = [], {}, ""
+        fields = ev["state_fields"]
+        hash_fingerprint(fields)
+        if act in {"INIT", "RESTART", "RESET_STATE", "COMMIT", "REWIND"}:
+            history.clear()
+            base = fields
+        elif (act == "SET_STATE" or (act == "TX" and "seq" not in details)) and not history:
+            base = fields
+        elif act == "TX" and "seq" in details:
+            seq = details["seq"]
+            if seq <= max(history, default=0):
+                raise ValueError("Out of order WAL entry")
+            history[seq] = dict(details, value=fields.get(details["state_key"]))
+        elif act == "EXCISE":
+            expected, replay, scar = excision_evidence(history, base, details)
+            for seq in expected:
+                del history[seq]
+        if act != "EXCISE" and wal_seqs != list(history):
+            raise ValueError("WAL differs from observed transactions")
         cred_id = details.get("cred_id")
         cred_tla = tla_str(str(cred_id)) if cred_id is not None else '""'
         dropped = [int(x) for x in details.get("dropped_seqs", [])]
@@ -82,6 +132,10 @@ def build_tla_trace_module(entries: list[dict[str, Any]]) -> tuple[str, str]:
             f"wal |-> {tla_int_seq(wal_seqs)}, "
             f"cred |-> {cred_tla}, "
             f"target_seq |-> {target_seq}, "
+            f"expected |-> {tla_int_seq(expected)}, scar |-> {tla_str(scar)}, "
+            f"kept |-> {int(details.get('kept_count', 0))}, "
+            f"fields |-> {tla_str(hash_fingerprint(fields))}, "
+            f"replay |-> {tla_str(hash_fingerprint(replay))}, "
             f"dropped |-> {tla_int_seq(dropped)}]"
         )
         recs.append(rec)
@@ -112,6 +166,9 @@ LifecycleStep(a,b) ==
          [] b.action = "ADMIT_SCAR" -> ~b.fuzz_ok
          [] b.action = "TX" -> b.cred = "" \\/ b.cred \\notin a.revoked
          [] b.action = "EXCISE" ->
+              /\\ b.dropped = b.expected /\\ b.kept = Len(b.wal)
+              /\\ b.fields = b.replay /\\ b.scars = a.scars \\cup {{b.scar}}
+              /\\ ~b.fuzz_ok /\\ b.revoked = a.revoked /\\ b.spent = a.spent
               /\\ b.target_seq \\in SeqToSet(a.wal)
               /\\ b.target_seq \\notin SeqToSet(b.wal)
               /\\ SeqToSet(b.dropped) \\subseteq SeqToSet(a.wal)
@@ -170,7 +227,7 @@ def run_negative_self_test() -> int:
                 version=1, trace_seq=1, has_prev=False, fuzz_passed=False, committed_scars=[],
                 revoked_creds=[], spent_budget=0, max_budget=10, wal_seqs=[], details={},
                 live_state_hash="x", disk_state_hash="x", checkpoint_hashes=None,
-                checkpoint_state_hash=None)
+                checkpoint_state_hash=None, state_fields={})
     stage = dict(init, action="STAGE", trace_seq=2, candidate_hashes=new)
     fuzz = dict(stage, action="FUZZ_PASS", trace_seq=3, fuzz_passed=True)
     commit = dict(fuzz, action="COMMIT", version=2, trace_seq=4, active_hashes=new,
@@ -180,11 +237,26 @@ def run_negative_self_test() -> int:
     restart = dict(revoke, action="RESTART", trace_seq=1)
     rewind = dict(init, action="REWIND", version=3, trace_seq=2, revoked_creds=["cred_bad"])
     trace = [init, stage, fuzz, commit, update, revoke, restart, rewind]
+    fields = {}
+    for i, (key, reads) in enumerate([("a", []), ("b", []), ("c", ["a"]), ("d", ["c"])], 1):
+        fields = fields | {key: str(i)}
+        tx = dict(seq=i, case_id=f"case{i}", state_key=key, read_keys=reads, write_keys=[])
+        trace.append(dict(rewind, action="TX", trace_seq=2+i, details=tx,
+                          wal_seqs=list(range(1, i+1)), state_fields=fields))
+    drop = dict(target_seq=1, dropped_seqs=[1, 3, 4], kept_count=1, scar_id="case1")
+    trace.append(dict(rewind, action="EXCISE", trace_seq=7, details=drop, committed_scars=["case1"],
+                      wal_seqs=[2], state_fields={"b": "2"}))
     ok, out = validate_entries(trace)
     if not ok:
         print(out)
         return 1
     mutations = [
+        (12, dict(committed_scars=[]), "TraceSafety"),
+        (12, dict(fuzz_passed=True), "TraceSafety"),
+        (12, dict(state_fields={"b": "3"}), "TraceSafety"),
+        (12, dict(details=drop | dict(dropped_seqs=[1, 3], kept_count=2), wal_seqs=[2, 4]), "TraceSafety"),
+        (12, dict(details=drop | dict(dropped_seqs=[1, 2, 3, 4], kept_count=0),
+                  wal_seqs=[], state_fields={}), "TraceSafety"),
         (7, dict(revoked_creds=[]), "TraceSafety"),
         (7, dict(live_hashes=new), "LiveAgreement"),
         (7, dict(trace_seq=3), "TraceSafety"),
@@ -201,7 +273,7 @@ def run_negative_self_test() -> int:
         if ok or f"Invariant {invariant} is violated" not in out:
             print(f"Expected {invariant} for {change}, got {out}")
             return 1
-    print(f"PASS: TLC accepted the restart control and rejected {len(mutations)} trace mutations.")
+    print(f"PASS: TLC accepted the restart and excision control and rejected {len(mutations)} trace mutations.")
     return 0
 
 

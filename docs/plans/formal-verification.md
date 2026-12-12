@@ -12,14 +12,14 @@ JAVA_TOOL_OPTIONS="-Xmx5g -XX:ActiveProcessorCount=4" bash specs/check.sh
 
 | Evidence | Result on the updated tree |
 | --- | --- |
-| [Rust workspace](../../crates/mirage-cli/tests/verification_regressions.rs) and [gateway](../../spikes/11-multitenant-rbac-gateway/test_spike11.py) | 54 tests and 7 gateway stages passed with Z3 5.5.0 and 4.15.4. |
+| [Rust workspace](../../crates/mirage-cli/tests/verification_regressions.rs) and [gateway](../../spikes/11-multitenant-rbac-gateway/test_spike11.py) | 58 tests and 7 gateway stages passed with Z3 5.5.0 and 4.15.4. |
 | [Lean](../../specs/lean/check.sh) | Clean build. All imported MirageCore theorem dependencies checked. 1,019 Lean/Rust comparisons with zero differences and 33 contract checks on each Z3 version. |
-| [TLA+](../../specs/tla/check.sh) | Five positive configurations and fourteen expected failures. Eight independent trace mutations rejected. |
+| [TLA+](../../specs/tla/check.sh) | Six positive configurations and seventeen expected failures. Thirteen independent trace mutations rejected. |
 | Kani | Six codec harnesses and five new Rust harnesses passed. The build warns of unsupported constructs outside the verified paths. |
 
 ### 1. Restore the same checkpoint everywhere — P0
 
-[Live runtime](../../crates/mirage-world/src/organism.rs#L362) · [Persistent store](../../crates/mirage-world/src/cas.rs#L385) · [Rewind model](../../specs/tla/OrganismLifecycle.tla#L431)
+[Live runtime](../../crates/mirage-world/src/organism.rs#L400) · [Persistent store](../../crates/mirage-world/src/cas.rs#L401) · [Rewind model](../../specs/tla/OrganismLifecycle.tla#L431)
 
 - [x] Add the audit's two rewind scenarios to Rust integration tests. Compare the live slot hash, manifest, actual return value, in-memory state and persisted snapshot. Reopen a second time to verify durability. Keep the same-process case as a control.
 - [x] Make the committed checkpoint authoritative across process boundaries. Restore both active brick maps and the business snapshot from the same revision when caches are missing. Prevent stale memory from overwriting restored data. Handle a failed store operation before publishing changes in memory.
@@ -65,10 +65,10 @@ The schema must have distinct field names in each record. Type safety requires [
 
 ### 6. Connect recovery to observed execution
 
-[Recovery model](../../specs/tla/Recovery.tla) · [Shared rules](../../specs/tla/RecoveryRules.tla) · [Trace checker](../../specs/tla/validate_trace.py) · [Runtime observations](../../crates/mirage-world/src/organism.rs#L545)
+[Recovery model](../../specs/tla/Recovery.tla) · [Shared rules](../../specs/tla/RecoveryRules.tla) · [Trace checker](../../specs/tla/validate_trace.py) · [Runtime observations](../../crates/mirage-world/src/organism.rs#L582)
 
 - [x] TLC explored 15,804 distinct recovery states with three program identities, two business-state values, up to two commits, restarts and rewind. Fault configurations violate `LiveAgreement` for stale live code and `CheckpointRestored` for a stale overwrite even when memory and disk agree.
-- [x] `bash specs/tla/check.sh --rust` checks same-process and reopened traces with 11 and 12 observations respectively. Spike 11 checks 19 observations. The trace self-test first accepts its positive control, then rejects eight mutations against named invariants.
+- [x] `bash specs/tla/check.sh --rust` checks same-process and reopened traces with 11 and 12 observations respectively. Another 12 observations cover excision, restart and repair. Spike 11 checks 19 observations. The trace self-test first accepts its positive control, then rejects thirteen mutations against named invariants.
 
 | Observed event | Checked relation |
 | --- | --- |
@@ -77,9 +77,9 @@ The schema must have distinct field names in each record. Type safety requires [
 | STAGE, FUZZ_PASS, ROLLBACK_DRAFT, ADMIT_SCAR | Check candidate and approval changes while preserving active code and business state. |
 | COMMIT | Require prior approval. Save the previous program and snapshot, promote the candidate, retain approval, increment the version and clear the live log. |
 | REWIND | Restore the saved pair, reset the candidate, consume the checkpoint, clear approval and the live log, and advance the version. Commit and rewind preserve Scars, revocations and spending. |
-| SET_STATE, RESET_STATE, TX, EXCISE, REVOKE | Allow recorded business-state changes only on the first four. Check the budget and ledger constraints. Excision must remove its target and preserve survivor order relative to the reported drop set. |
+| SET_STATE, RESET_STATE, TX, EXCISE, REVOKE | Allow recorded business-state changes only on the first four. Check the budget and ledger constraints. Excision must drop exactly the independently derived dependency set, preserve survivor order and match the replayed state and Scar evidence. |
 
-The runtime now maintains a private per-session observation counter. Construct it through `OrganismRuntime::open`. Trace write failures are surfaced to callers and can follow an already persisted action. Check the store before retrying. Use a fresh trace path when upgrading from traces that lack these fields. The first observation establishes a baseline. A continuous trace assumes one writer and no out-of-band store changes. These checks do not prove interrupted-write atomicity, trace completeness across lost sessions, the dependency closure of every slot or refinement of every [lifecycle action](../../specs/tla/OrganismLifecycle.tla).
+The runtime now maintains a private per-session observation counter. Construct it through `OrganismRuntime::open`. Trace write failures are surfaced to callers and can follow an already persisted action. Check the store before retrying. Use a fresh trace path when upgrading from traces that lack per-key state digests, replay case IDs or the session counter. The first observation establishes a baseline. A continuous trace assumes one writer and no out-of-band store changes. These checks do not prove interrupted-write atomicity, trace completeness across lost sessions, the dependency closure of every slot or refinement of every [lifecycle action](../../specs/tla/OrganismLifecycle.tla).
 
 #### Crash consistency for commit and rewind
 
@@ -104,10 +104,25 @@ A successful operation must survive a restart. After an interruption, reopening 
 
 **Gateway timing.** One run exceeded the 1,000 µs in-memory rewind threshold at 1,038 µs. Five consecutive repeats passed at 52–64 µs with the same threshold. Their durable rewinds took 6.6–7.1 ms. These samples do not establish a latency guarantee.
 
-**Limits.** This assumes one writer, a valid starting world, atomic same-directory rename and a filesystem that honors file and directory sync. TLC models power loss. Rust tests use process exits on a running filesystem. The checks do not cover media damage, arbitrary log-prefix corruption or concurrent out-of-band changes. The undo record temporarily duplicates the manifest and snapshots. Initialization, staging, fuzz approval, Scar admission, ordinary calls and excision do not use this transaction. A crash after publication can omit a diagnostic trace event. The trace checker still rejects an unexplained version change.
+**Limits.** This assumes one writer, a valid starting world, atomic same-directory rename and a filesystem that honors file and directory sync. TLC models power loss. Rust tests use process exits on a running filesystem. The checks do not cover media damage, arbitrary log-prefix corruption or concurrent out-of-band changes. The undo record temporarily duplicates the manifest and snapshots. Initialization, staging, fuzz approval and ordinary calls have no multi-file transaction. Scar admission and excision use the separate protocol below. A crash after publication can omit a diagnostic trace event. The trace checker still rejects an unexplained version change.
 
 - [ ] Reconcile the abstract retained log with the daemon’s session-local log. The durable lifecycle log, call history in `runtime_wal.jsonl` and diagnostic trace have separate roles. Restart clears the in-memory excision history.
-- [ ] Derive excision dependencies independently, check replayed state, and model the interval before Scar admission. Decide whether admission must be atomic.
+
+#### Causal excision and Scar admission
+
+[Runtime](../../crates/mirage-world/src/organism.rs#L474) · [Store](../../crates/mirage-world/src/cas.rs#L337) · [Recovery](../../crates/mirage-world/src/checkpoint.rs) · [Admission model](../../specs/tla/Admission.tla) · [Regression](../../crates/mirage-cli/tests/verification_regressions.rs#L401)
+
+**Decision.** Every successful excision must leave a durable regression case for its target and clear fuzz approval, including when the same case already exists. An operator selects the target. The runtime cannot infer a forbidden business outcome from a sequence number alone. With only `seq`, the Scar replays the recorded slot and resolved inputs under normal fuzz checks. A matching `forbidden_assertion` also blocks recurrence of that output predicate. See the [request format](../spec/ring0-spec.md#63-excision-and-scar-admission).
+
+**Recovery order.** Under the world lock, the store prepares a checksummed `admission.redo` with the new Scar set, cleared manifest, optional replacement snapshot, lifecycle entry and log offset. A crash before the intent is durable may leave the original world. Once durable, recovery finishes the operation even if the caller received no response. Scars become durable first. Recovery then writes the manifest, appends only the missing suffix of the exact log entry, syncs the log, replaces the snapshot and removes the intent. Standalone admission skips snapshot replacement. Reopening rejects conflicting recovery records, bad checksums and unexpected log suffixes. Recovery never rolls back a published Scar. As with commit, assume one writer, atomic rename and working file and directory sync.
+
+**Replay.** Each removed event taints its declared writes and state key. Later reads, writes or state updates touching those keys propagate the dependency. Surviving recorded state effects apply in order to the session baseline, without calling external services or charging budget again. If the full log cannot reproduce current business state, or disk and live state disagree, excision returns `W013_EXCISE_STATE` before writing. This preserves untracked changes. A restart resets the in-memory history. The original call history stays intact for audit.
+
+- [x] The [trace checker](../../specs/tla/validate_trace.py) computes forward dependencies from prior transaction observations. It reconstructs the expected state from per-key snapshot digests. TLC checks exact drop order, survivors, count, state, target Scar, approval, revocations and spending. Five new trace mutations test missing or excess drops, a wrong field digest, missing Scar and stale approval.
+- [x] TLC explored 61 distinct admission states covering new and repeated cases, standalone admission, partial log append and repeated recovery. The three faulty configurations violate `LessonPrecedesRemoval`, `ApprovalCleared` and `SingleAppend`. `CompleteOnOpen` checks the recovered files as a unit.
+- [x] [Rust tests](../../crates/mirage-world/src/checkpoint/tests.rs) exercise 17 interruption scenarios, including a torn log followed by repeated recovery exits. They check a transitive dependency, an independent survivor, unchanged budget and revocations, exactly one lifecycle entry, rejection of invalid recovery evidence and retention through rewind. A separate integration test rejects an unmatched assertion, reopens, blocks the original result and admits a repaired candidate after fuzzing.
+
+**Limits.** The runtime relies on declared dependency keys and deterministic recorded effects. The checker can detect an inconsistent trace, but cannot establish the completeness of those declarations or recover an omitted diagnostic event after a crash. The Scar retains resolved arguments, which can include business data. Deduplication uses the canonical replay event and any supplied predicate. The admission model abstracts each file write and represents the log by its prefix and suffix. Physical power loss and simultaneous writers remain outside the process tests.
 
 ## Extend coverage
 
@@ -128,4 +143,4 @@ A successful operation must survive a restart. After an interruption, reopening 
 - [ ] Add CI jobs for the [baseline commands](../audits/formal-verification.md#reproduce-the-baseline). Build the Rust oracle before differential testing, provision the checksum-pinned TLC jar before Spike 11, and report unavailable tools as missing evidence. Record the commit, tool versions, configurations, bounds, seeds and results.
 - [ ] Link each roadmap claim to a concrete check and its assumptions. Reconcile the Ring 0 migration and auditing commands with the CLI. Keep the previous change-contract experiment as a candidate history-based fixture. Defer claims about general inductive loop equivalence until there is an actual induction check.
 
-**Decisions to record before expanding the claims.** Choose whether recovery may serve an older version that fails a known Scar, whether excision must teach a Scar atomically and whether a separate backward-compatibility mode is needed. The current frame verdict requires symmetric equivalence.
+**Decisions to record before expanding the claims.** Choose whether recovery may serve an older version that fails a known Scar and whether a separate backward-compatibility mode is needed. The current frame verdict requires symmetric equivalence.

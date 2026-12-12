@@ -1,4 +1,5 @@
 use crate::cas::{WorldStore, sorted_scar_ids};
+use crate::fuzz::{TraceStep, find_violated_step};
 use crate::eval::{Value, eval_brick_ensures, eval_brick_metered, eval_brick_requires};
 use mirage_core::error::MirageError;
 use mirage_core::fs_lock::{append_jsonl, atomic_write_json, now_unix_ms};
@@ -69,6 +70,38 @@ pub struct OrgWalEntry {
 }
 
 impl OrgWalEntry {
+    fn replay_case(&self) -> (String, JsonVal) {
+        let event = JsonVal::obj(vec![
+            ("box", JsonVal::Str(self.action.clone())),
+            ("args", JsonVal::Arr(self.args.clone())),
+        ]);
+        let hash = domain_hash_hex("mirage.excise.case.v1", event.to_compact_string().as_bytes());
+        (format!("scar_excise_{hash}"), event)
+    }
+
+    fn scar(&self, forbidden: Option<&JsonVal>) -> Result<(String, JsonVal), MirageError> {
+        let (mut id, event) = self.replay_case();
+        let mut fields = vec![("events", JsonVal::Arr(vec![event]))];
+        if let Some(assertion) = forbidden {
+            let step = TraceStep {
+                step: 0,
+                box_id: self.action.clone(),
+                input: JsonVal::Arr(self.args.clone()),
+                output: self.output.clone(),
+            };
+            let empty_match = assertion.get("output_contains").and_then(JsonVal::as_str) == Some("");
+            if empty_match || find_violated_step(&[step], assertion).is_none() {
+                return Err(MirageError::new("W003_SCARS", "Forbidden assertion must match the target output"));
+            }
+            let digest = domain_hash_hex("mirage.excise.rule.v1", assertion.to_compact_string().as_bytes());
+            id.push_str(&format!("_{digest}"));
+            fields.push(("forbidden_assertion", assertion.clone()));
+            fields.push(("attack_class", JsonVal::Str("EXCISED_OUTPUT".into())));
+        }
+        fields.push(("scar_id", JsonVal::Str(id.clone())));
+        Ok((id, JsonVal::obj(fields)))
+    }
+
     pub fn to_json(&self) -> JsonVal {
         JsonVal::obj(vec![
             ("seq", JsonVal::Int(self.seq as i64)),
@@ -298,6 +331,9 @@ impl OrganismRuntime {
         if let Some(sk) = &req.state_key {
             if !is_err {
                 if let Some(next_st) = extract_state_update(out_json) {
+                    if !req.record_wal && self.wal.is_empty() {
+                        self.base_biz_state.insert(sk.clone(), next_st.clone());
+                    }
                     self.biz_state.insert(sk.clone(), next_st);
                     self.save_snapshot()?;
                 }
@@ -328,12 +364,14 @@ impl OrganismRuntime {
             ts_ms: now_unix_ms(),
         };
         append_jsonl(&self.store.dir().join("runtime_wal.jsonl"), &entry.to_json())?;
+        let (case_id, _) = entry.replay_case();
         self.wal.push(entry);
         self.emit_trace(
             "TX",
             JsonVal::obj(vec![
                 ("seq", JsonVal::Int(seq as i64)),
                 ("slot", JsonVal::Str(req.slot_id.clone())),
+                ("case_id", JsonVal::Str(case_id)),
                 ("cred_id", req.cred_id.clone().map(JsonVal::Str).unwrap_or(JsonVal::Null)),
                 ("budget_cost", JsonVal::Int(req.budget_cost)),
                 ("read_keys", JsonVal::Arr(req.read_keys.iter().cloned().map(JsonVal::Str).collect())),
@@ -417,64 +455,63 @@ impl OrganismRuntime {
         ]))
     }
 
+    fn replay_effects(&self, entries: &[OrgWalEntry]) -> BTreeMap<String, JsonVal> {
+        let mut state = self.base_biz_state.clone();
+        for entry in entries.iter().filter(|e| e.ok) {
+            if let Some(key) = &entry.state_key {
+                if let Some(value) = extract_state_update(&entry.output) {
+                    state.insert(key.clone(), value);
+                }
+            }
+        }
+        state
+    }
+
     pub fn excise_event(&mut self, target_seq: u64) -> Result<JsonVal, MirageError> {
+        self.excise_with_assertion(target_seq, None)
+    }
+
+    pub fn excise_with_assertion(
+        &mut self,
+        target_seq: u64,
+        forbidden: Option<&JsonVal>,
+    ) -> Result<JsonVal, MirageError> {
         let t0 = Instant::now();
         let Some(target_idx) = self.wal.iter().position(|e| e.seq == target_seq) else {
             return Err(MirageError::new("W011_EXCISE_SEQ", format!("WAL seq {target_seq} not found")));
         };
+        let (id, scar) = self.wal[target_idx].scar(forbidden)?;
         let cone = compute_causal_cone(&self.wal, target_idx);
-        let mut dropped_seqs = Vec::with_capacity(cone.len());
-        let mut surviving = Vec::with_capacity(self.wal.len() - cone.len());
-        for (idx, entry) in self.wal.iter().enumerate() {
-            if cone.contains(&idx) {
-                dropped_seqs.push(entry.seq);
-            } else {
-                surviving.push(entry.clone());
-            }
+        let dropped = JsonVal::Arr(cone.iter().map(|&i| JsonVal::Int(self.wal[i].seq as i64)).collect());
+        let kept: Vec<_> = self.wal.iter().enumerate()
+            .filter(|(i, _)| !cone.contains(i)).map(|(_, e)| e.clone()).collect();
+        let replayed = self.replay_effects(&kept);
+        let details = JsonVal::obj(vec![
+            ("target_seq", JsonVal::Int(target_seq as i64)),
+            ("scar_id", JsonVal::Str(id.clone())),
+            ("dropped_seqs", dropped.clone()),
+            ("kept_count", JsonVal::Int(kept.len() as i64)),
+        ]);
+        let _guard = self.store.lock()?;
+        if self.replay_effects(&self.wal) != self.biz_state
+            || self.store.load_snapshot()? != map_to_json_obj(&self.biz_state)
+        {
+            return Err(MirageError::new("W013_EXCISE_STATE", "Unrecorded changes prevent excision"));
         }
-        let mut replayed_state = self.base_biz_state.clone();
-        let mut kept_entries = Vec::with_capacity(surviving.len());
-        for entry in surviving {
-            if let Some(brick) = self.active_bricks.get(&entry.action) {
-                let mut replay_args = entry.args.clone();
-                if let Some(sk) = &entry.state_key {
-                    if let (Some(cur), Some(first)) = (replayed_state.get(sk), replay_args.first_mut()) {
-                        if first.as_obj().is_some() && cur.as_obj().is_some() {
-                            *first = cur.clone();
-                        }
-                    }
-                }
-                if let Ok((out_val, _)) = eval_slot_args(brick, &replay_args, &self.schema, &self.all_active_bricks) {
-                    let oj = out_val.to_json();
-                    if oj.get("err").is_none() {
-                        if let Some(sk) = &entry.state_key {
-                            if let Some(ns) = extract_state_update(&oj) {
-                                replayed_state.insert(sk.clone(), ns);
-                            }
-                        }
-                    }
-                }
-            }
-            kept_entries.push(entry);
-        }
-        self.wal = kept_entries;
-        self.biz_state = replayed_state;
-        self.save_snapshot()?;
+        let snapshot = map_to_json_obj(&replayed);
+        let (count, added) = self.store.admit_locked(scar, Some((&snapshot, &details)))?;
+        self.wal = kept;
+        self.biz_state = replayed;
         self.excise_count += 1;
         let us = t0.elapsed().as_micros();
-        let dropped_json: Vec<JsonVal> = dropped_seqs.iter().map(|s| JsonVal::Int(*s as i64)).collect();
-        self.emit_trace(
-            "EXCISE",
-            JsonVal::obj(vec![
-                ("target_seq", JsonVal::Int(target_seq as i64)),
-                ("dropped_seqs", JsonVal::Arr(dropped_json.clone())),
-                ("kept_count", JsonVal::Int(self.wal.len() as i64)),
-            ]),
-        )?;
+        self.emit_trace("EXCISE", details)?;
         Ok(JsonVal::obj(vec![
             ("ok", JsonVal::Bool(true)),
             ("target_seq", JsonVal::Int(target_seq as i64)),
-            ("dropped_seqs", JsonVal::Arr(dropped_json)),
+            ("scar_id", JsonVal::Str(id)),
+            ("scar_added", JsonVal::Bool(added)),
+            ("scars_count", JsonVal::Int(count as i64)),
+            ("dropped_seqs", dropped),
             ("kept_count", JsonVal::Int(self.wal.len() as i64)),
             ("excise_us", JsonVal::Int(us as i64)),
             ("sector2_preserved", JsonVal::Bool(true)),
@@ -550,6 +587,7 @@ impl OrganismRuntime {
         let wal_seqs: Vec<JsonVal> = self.wal.iter().map(|e| JsonVal::Int(e.seq as i64)).collect();
         let live = self.active_bricks.iter().map(|(k, b)| (k.clone(), b.merkle_hash.clone())).collect();
         let digest = |v: &JsonVal| JsonVal::Str(domain_hash_hex("mirage.trace.state.v1", v.to_compact_string().as_bytes()));
+        let disk = self.store.load_snapshot()?;
         let saved = m.prev_active_hashes.as_ref();
         let checkpoint = if saved.is_some() {
             fs::read_to_string(self.store.dir().join("snapshot_prev.json")).ok()
@@ -564,7 +602,8 @@ impl OrganismRuntime {
             ("trace_seq", JsonVal::Int(seq)),
             ("live_hashes", str_map_json(&live)),
             ("live_state_hash", digest(&map_to_json_obj(&self.biz_state))),
-            ("disk_state_hash", digest(&self.store.load_snapshot()?)),
+            ("state_fields", JsonVal::Obj(business_snapshot(&disk)?.iter().map(|(k, v)| (k.clone(), digest(v))).collect())),
+            ("disk_state_hash", digest(&disk)),
             ("checkpoint_hashes", saved.map(str_map_json).unwrap_or(JsonVal::Null)),
             ("checkpoint_state_hash", checkpoint),
             ("version", JsonVal::Int(m.version)),

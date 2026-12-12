@@ -197,7 +197,13 @@ fn handle_request(rt: &mut OrganismRuntime, world_dir: &Path, req: &HttpRequest)
     if req.method == "POST" && req.path == "/api/_mirage/excise" {
         let jv = parse_json(&req.body).unwrap_or_else(|_| JsonVal::obj(vec![]));
         let seq = jv.get("seq").and_then(|v| v.as_i64()).and_then(|n| u64::try_from(n).ok()).unwrap_or(0);
-        return (match rt.excise_event(seq) { Ok(v) => json_resp(200, v), Err(e) => err_resp(e) }, false);
+        return match rt.excise_with_assertion(seq, jv.get("forbidden_assertion")) {
+            Ok(v) => (json_resp(200, v), false),
+            Err(e) => {
+                let stop = e.code == "W012_RECOVERY";
+                (err_resp(e), stop)
+            }
+        };
     }
     if req.method == "POST" && req.path == "/api/_mirage/check_noninterference" {
         let jv = parse_json(&req.body).unwrap_or_else(|_| JsonVal::obj(vec![]));

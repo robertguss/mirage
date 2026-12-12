@@ -1,13 +1,15 @@
 use crate::cas::WorldManifest;
 use mirage_core::error::MirageError;
 use mirage_core::fs_lock::{atomic_write_bytes, sync_parent};
-use mirage_core::json::parse_json;
+use mirage_core::json::{JsonVal, parse_json};
 use mirage_core::sha256::domain_hash_hex;
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, ErrorKind};
+use std::io::{self, ErrorKind, Write};
 use std::os::unix::fs::FileExt;
 use std::path::Path;
 
+const REDO: &str = "admission.redo";
+const ADMISSION: &str = "mirage.admission.redo.v1";
 const UNDO: &str = "checkpoint.undo";
 const DOMAIN: &str = "mirage.checkpoint.undo.v1";
 const RECOVERY_ERROR: &str = "W012_RECOVERY";
@@ -36,7 +38,7 @@ fn optional(path: &Path) -> io::Result<Option<String>> {
 }
 
 pub(crate) fn pending(root: &Path) -> Result<bool, MirageError> {
-    root.join(UNDO).try_exists().map_err(invalid)
+    Ok(root.join(UNDO).try_exists().map_err(invalid)? || root.join(REDO).try_exists().map_err(invalid)?)
 }
 
 fn check_boundary(wal: &File, len: u64) -> Result<(), MirageError> {
@@ -122,9 +124,93 @@ fn restore(root: &Path, record: &str) -> Result<(), MirageError> {
 }
 
 pub(crate) fn recover(root: &Path) -> Result<(), MirageError> {
+    let redo = optional(&root.join(REDO)).map_err(invalid)?;
     if let Some(record) = optional(&root.join(UNDO)).map_err(invalid)? {
+        if redo.is_some() {
+            return Err(invalid("conflicting recovery records"));
+        }
         restore(root, &record).map_err(recovery_error)?;
+    } else if let Some(record) = redo {
+        sync_parent(&root.join(REDO)).map_err(recovery_error)?;
+        finish_admission(root, &record).map_err(recovery_error)?;
     }
+    Ok(())
+}
+
+pub(crate) fn admit(
+    root: &Path,
+    scars: &JsonVal,
+    manifest: &JsonVal,
+    snapshot: Option<&JsonVal>,
+    entry: &JsonVal,
+) -> Result<(), MirageError> {
+    let wal = File::open(root.join("wal.jsonl")).map_err(invalid)?;
+    let len = wal.metadata().map_err(invalid)?.len();
+    check_boundary(&wal, len)?;
+    let mut body = format!("{len}\n");
+    for value in [Some(scars), Some(manifest), snapshot, Some(entry)] {
+        if let Some(v) = value {
+            let line = v.to_compact_string();
+            parse_json(&line)?;
+            body.push_str(&line);
+        }
+        body.push('\n');
+    }
+    let digest = domain_hash_hex(ADMISSION, body.as_bytes());
+    let record = format!("{digest}\n{body}");
+    boundary("before_admission");
+    atomic_write_bytes(&root.join(REDO), record.as_bytes()).map_err(recovery_error)?;
+    boundary("admission");
+    finish_admission(root, &record).map_err(recovery_error)
+}
+
+fn finish_admission(root: &Path, record: &str) -> Result<(), MirageError> {
+    let (digest, body) = record
+        .split_once('\n')
+        .ok_or_else(|| invalid("missing admission checksum"))?;
+    if domain_hash_hex(ADMISSION, body.as_bytes()) != digest {
+        return Err(invalid("admission checksum mismatch"));
+    }
+    let fields: Vec<_> = body.lines().collect();
+    let [offset, scars, manifest, snapshot, entry] = fields.as_slice() else {
+        return Err(invalid("malformed admission record"));
+    };
+    let offset = offset.parse::<u64>().map_err(invalid)?;
+    let line = format!("{entry}\n");
+    let mut wal = OpenOptions::new()
+        .read(true)
+        .append(true)
+        .open(root.join("wal.jsonl"))
+        .map_err(invalid)?;
+    check_boundary(&wal, offset)?;
+    let tail = wal
+        .metadata()
+        .map_err(invalid)?
+        .len()
+        .checked_sub(offset)
+        .filter(|&n| n <= line.len() as u64)
+        .ok_or_else(|| invalid("unexpected admission log length"))?;
+    let mut existing = vec![0; tail as usize];
+    wal.read_exact_at(&mut existing, offset).map_err(invalid)?;
+    if !line.as_bytes().starts_with(&existing) {
+        return Err(invalid("unexpected admission log suffix"));
+    }
+    let replace = |name, value| atomic_write_bytes(&root.join(name), format!("{value}\n").as_bytes());
+    replace("scars.json", scars)?;
+    boundary("admit_scars");
+    replace("world.json", manifest)?;
+    boundary("admit_manifest");
+    wal.write_all(&line.as_bytes()[existing.len()..])
+        .map_err(invalid)?;
+    wal.sync_all().map_err(invalid)?;
+    boundary("admit_wal");
+    if !snapshot.is_empty() {
+        replace("snapshot.json", snapshot)?;
+        boundary("admit_snapshot");
+    }
+    fs::remove_file(root.join(REDO)).map_err(invalid)?;
+    sync_parent(&root.join(REDO))?;
+    boundary("admitted");
     Ok(())
 }
 

@@ -34,6 +34,7 @@ run_tlc() {
     local module=OrganismLifecycle
     if [[ "$cfg" == Recovery* ]]; then module=Recovery; fi
     if [[ "$cfg" == Crash* ]]; then module=CrashConsistency; fi
+    if [[ "$cfg" == Admission* ]]; then module=Admission; fi
     java -XX:+UseParallelGC -cp "${JAR_PATH}" tlc2.TLC \
         -workers auto \
         -deadlock \
@@ -58,6 +59,7 @@ run_positive "OrganismTransitiveExcise.cfg"
 run_positive "OrganismProgress.cfg"
 run_positive "RecoveryNone.cfg"
 run_positive "CrashNone.cfg"
+run_positive "AdmissionNone.cfg"
 
 run_negative() {
     local cfg="$1"
@@ -92,6 +94,9 @@ run_negative "CrashEarlyClear.cfg" "CheckpointAtomic"
 run_negative "CrashLostPrevious.cfg" "CheckpointAtomic"
 run_negative "CrashSkipTruncate.cfg" "LogMatchesCheckpoint"
 run_negative "CrashEarlyAck.cfg" "AcknowledgedSurvives"
+run_negative "AdmissionForget.cfg" "LessonPrecedesRemoval"
+run_negative "AdmissionStale.cfg" "ApprovalCleared"
+run_negative "AdmissionDuplicate.cfg" "SingleAppend"
 
 if [[ "${1:-}" == "--rust" ]]; then
     cd "${ROOT_DIR}"
@@ -99,7 +104,7 @@ if [[ "${1:-}" == "--rust" ]]; then
     export TLA2TOOLS_JAR="${JAR_PATH}"
     python3 specs/tla/validate_trace.py --self-test
     MIRAGE_TLC_VALIDATOR="${SPEC_DIR}/validate_trace.py" cargo test --locked -p mirage-cli \
-        --test verification_regressions rewind_restores_code_and_snapshot_across_restarts -- --nocapture
+        --test verification_regressions -- --nocapture rewind_restores_code excision_rule
 fi
 
-echo "==> ALL TLA+ CHECKS PASSED (5 positive + 14 negative controls)"
+echo "==> ALL TLA+ CHECKS PASSED (6 positive + 17 negative controls)"

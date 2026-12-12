@@ -396,3 +396,43 @@ fn charge_at_maximum_quota_cannot_wrap() {
     assert!(rt.wal.is_empty());
     fs::remove_dir_all(dir).unwrap();
 }
+
+#[test]
+fn excision_rule_blocks_the_observed_result_after_restart() {
+    let (dir, mut rt, _) = committed_world("excise_rule");
+    assert_eq!(call_f(&mut rt, true), JsonVal::Int(2));
+    let seq = rt.wal[0].seq;
+    let rule = |value: &str| JsonVal::obj(vec![("output_contains", JsonVal::Str(value.into()))]);
+    let before = rt.store.load_wal().unwrap();
+    let err = rt.excise_with_assertion(seq, Some(&rule("7"))).unwrap_err();
+    assert_eq!(err.code, "W003_SCARS");
+    assert_eq!(rt.wal.len(), 1);
+    assert_eq!(before, rt.store.load_wal().unwrap());
+    assert!(rt.store.load_scars().unwrap().is_empty());
+    let ex = rt.excise_with_assertion(seq, Some(&rule("2"))).unwrap();
+    let id = ex.get("scar_id").unwrap().as_str().unwrap();
+    assert!(rt.wal.is_empty());
+    rt = reopen(&dir, rt);
+    assert_eq!(rt.sector2.spent_budget, 3);
+    assert_eq!(rt.commit_live().unwrap_err().code, "W004_UNVERIFIED_COMMIT");
+    let blocked = cmd_world_fuzz(&dir, Some(8), None).unwrap();
+    assert_eq!(blocked.get("ok"), Some(&JsonVal::Bool(false)));
+    assert_eq!(blocked.get("blocked_by"), Some(&JsonVal::Str(format!("SCAR:{id}"))));
+    cmd_world_swap(&dir, "f", "brick f(x: Int) -> Int { 3 }", true).unwrap();
+    rt.emit_trace("STAGE", JsonVal::obj(vec![])).unwrap();
+    let repaired = cmd_world_fuzz(&dir, Some(8), None).unwrap();
+    assert_eq!(repaired.get("ok"), Some(&JsonVal::Bool(true)));
+    assert_eq!(repaired.get("scars_checked"), Some(&JsonVal::Int(1)));
+    rt.emit_trace("FUZZ_PASS", JsonVal::obj(vec![])).unwrap();
+    rt.commit_live().unwrap();
+    assert_eq!(call_f(&mut rt, false), JsonVal::Int(3));
+    if let Some(validator) = std::env::var_os("MIRAGE_TLC_VALIDATOR") {
+        let status = std::process::Command::new("python3")
+            .arg(validator)
+            .arg(&rt.trace_path)
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
+    fs::remove_dir_all(dir).unwrap();
+}

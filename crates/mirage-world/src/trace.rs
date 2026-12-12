@@ -38,8 +38,14 @@ fn check_step(
     if !seen_scars.is_subset(&cur_scars) {
         return Some(format!("step {step_idx} ({op}): ScarMonotonicity violated (Sector 2 scar lost)"));
     }
-    if op == "ADMIT_SCAR" && cur.get("fuzz_passed").and_then(|v| v.as_bool()) == Some(true) {
-        return Some(format!("step {step_idx} (ADMIT_SCAR): stale fuzz_passed was not cleared on Scar admission"));
+    if matches!(op, "ADMIT_SCAR" | "EXCISE") && cur.get("fuzz_passed").and_then(JsonVal::as_bool) != Some(false) {
+        return Some(format!("step {step_idx} ({op}): stale fuzz_passed was not cleared on Scar admission"));
+    }
+    if op == "EXCISE" {
+        let id = cur.get("details").and_then(|d| d.get("scar_id")).and_then(JsonVal::as_str).unwrap_or("");
+        if id.is_empty() || !cur_scars.contains(id) {
+            return Some(format!("step {step_idx} (EXCISE): missing target Scar"));
+        }
     }
     if op == "COMMIT" {
         let Some(p) = prev else {

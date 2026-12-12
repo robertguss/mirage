@@ -318,14 +318,12 @@ impl WorldStore {
     }
 
     pub fn load_scars(&self) -> Result<Vec<JsonVal>, MirageError> {
-        let p = self.root.join("scars.json");
-        if !p.exists() {
-            return Ok(Vec::new());
-        }
-        let raw = fs::read_to_string(p)
-            .map_err(|e| MirageError::new("W003_SCARS", format!("Read scars.json failed: {e}")))?;
-        let jv = parse_json(&raw)?;
-        Ok(jv.as_arr().map(|a| a.to_vec()).unwrap_or_default())
+        self.read_checkpoint(|| {
+            let raw = fs::read_to_string(self.root.join("scars.json"))
+                .map_err(|e| MirageError::new("W003_SCARS", format!("Read scars.json failed: {e}")))?;
+            parse_json(&raw)?.as_arr().map(|a| a.to_vec())
+                .ok_or_else(|| MirageError::new("W003_SCARS", "Expected a Scar array"))
+        })
     }
 
     pub fn current_scar_ids(&self) -> Result<Vec<String>, MirageError> {
@@ -333,22 +331,40 @@ impl WorldStore {
     }
 
     pub fn append_scar_locked(&self, scar: JsonVal) -> Result<(usize, bool), MirageError> {
-        let new_id = scar.get("scar_id").and_then(|v| v.as_str()).unwrap_or("");
+        self.admit_locked(scar, None)
+    }
+
+    pub(crate) fn admit_locked(
+        &self,
+        scar: JsonVal,
+        excision: Option<(&JsonVal, &JsonVal)>,
+    ) -> Result<(usize, bool), MirageError> {
+        let id = scar.get("scar_id").and_then(JsonVal::as_str).filter(|s| !s.is_empty())
+            .ok_or_else(|| MirageError::new("W003_SCARS", "Missing Scar identity"))?;
         let mut scars = self.load_scars()?;
-        if scars.iter().any(|s| s.get("scar_id").and_then(|v| v.as_str()) == Some(new_id)) {
-            return Ok((scars.len(), false));
+        let existing = scars.iter().find(|s| s.get("scar_id").and_then(JsonVal::as_str) == Some(id));
+        let added = existing.is_none();
+        if let Some(old) = existing {
+            if excision.is_none() {
+                return Ok((scars.len(), false));
+            }
+            if old != &scar {
+                return Err(MirageError::new("W003_SCARS", "Conflicting excision Scar"));
+            }
+        } else {
+            scars.push(scar);
         }
-        scars.push(scar);
-        atomic_write_json(&self.root.join("scars.json"), &JsonVal::Arr(scars.clone()))?;
-        let ids = sorted_scar_ids(&scars);
-        if self.root.join("world.json").exists() {
-            let mut m = self.load_manifest()?;
-            m.fuzz_passed_hashes = None;
-            m.fuzz_passed_scars = None;
-            self.save_manifest(&m)?;
-            self.append_wal("ADMIT_SCAR", &m, &ids)?;
+        let mut m = self.load_manifest()?;
+        m.fuzz_passed_hashes = None;
+        m.fuzz_passed_scars = None;
+        let op = if excision.is_some() { "EXCISE" } else { "ADMIT_SCAR" };
+        let mut entry = Self::wal_entry(op, &m, &sorted_scar_ids(&scars));
+        if let (Some((_, details)), JsonVal::Obj(fields)) = (excision, &mut entry) {
+            fields.insert("details".into(), details.clone());
         }
-        Ok((scars.len(), true))
+        let count = scars.len();
+        checkpoint::admit(&self.root, &JsonVal::Arr(scars), &m.to_json(), excision.map(|e| e.0), &entry)?;
+        Ok((count, added))
     }
 
     pub fn append_scar_if_new(&self, scar: JsonVal) -> Result<usize, MirageError> {
@@ -491,27 +507,28 @@ impl WorldStore {
     }
 
     fn append_wal(&self, op: &str, m: &WorldManifest, scar_ids: &[String]) -> Result<(), MirageError> {
+        append_jsonl(&self.root.join("wal.jsonl"), &Self::wal_entry(op, m, scar_ids))
+    }
+
+    fn wal_entry(op: &str, m: &WorldManifest, scar_ids: &[String]) -> JsonVal {
         let fuzz_ok = m.fuzz_passed_hashes.as_ref() == Some(&m.candidate_hashes)
             && m.fuzz_passed_scars.as_ref() == Some(&scar_ids.to_vec());
-        append_jsonl(
-            &self.root.join("wal.jsonl"),
-            &JsonVal::obj(vec![
-                ("op", JsonVal::Str(op.to_string())),
-                ("version", JsonVal::Int(m.version)),
-                ("active_hashes", map_to_json(&m.active_hashes)),
-                ("candidate_hashes", map_to_json(&m.candidate_hashes)),
-                ("fuzz_passed", JsonVal::Bool(fuzz_ok)),
-                (
-                    "fuzz_passed_scars",
-                    match &m.fuzz_passed_scars {
-                        Some(s) => JsonVal::Arr(s.iter().cloned().map(JsonVal::Str).collect()),
-                        None => JsonVal::Null,
-                    },
-                ),
-                ("scar_ids", JsonVal::Arr(scar_ids.iter().cloned().map(JsonVal::Str).collect())),
-                ("ts_ms", JsonVal::Int(now_unix_ms())),
-            ]),
-        )
+        JsonVal::obj(vec![
+            ("op", JsonVal::Str(op.to_string())),
+            ("version", JsonVal::Int(m.version)),
+            ("active_hashes", map_to_json(&m.active_hashes)),
+            ("candidate_hashes", map_to_json(&m.candidate_hashes)),
+            ("fuzz_passed", JsonVal::Bool(fuzz_ok)),
+            (
+                "fuzz_passed_scars",
+                match &m.fuzz_passed_scars {
+                    Some(s) => JsonVal::Arr(s.iter().cloned().map(JsonVal::Str).collect()),
+                    None => JsonVal::Null,
+                },
+            ),
+            ("scar_ids", JsonVal::Arr(scar_ids.iter().cloned().map(JsonVal::Str).collect())),
+            ("ts_ms", JsonVal::Int(now_unix_ms())),
+        ])
     }
 }
 
