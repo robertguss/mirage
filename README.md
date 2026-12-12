@@ -45,7 +45,7 @@ All Phase-0 spikes (`01–08`) and Spike 09 Pilot v3 ran blind across frontier a
 
 ## Active Roadmap
 
-The [canonical roadmap](docs/ROADMAP.md) records the sequence and full checklists.
+The [canonical roadmap](docs/ROADMAP.md) records the sequence and full checklists. The [project review after C1.1](docs/research/mirage-in-practice.md) connects the experiments to a proposed working application.
 
 1. **Track A through Wave 2** delivered operation-tree persistence, per-action replacement, formal models, the generic daemon and the first Spike 11 checks. Alternative syntax and local model research remain optional.
 2. **Learning from experience** begins with the [reservation comparison](spikes/reservation-promises/retention.md). [C1](spikes/recipe-realizations/README.md) tests what agents can inherit across Python, JavaScript and Go from one recipe. The [seven research questions](docs/hypotheses.md#learning-from-experience) describe how to challenge each hypothesis.

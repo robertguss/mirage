@@ -1,0 +1,72 @@
+{
+  "id": "journal.release",
+  "revision": 1,
+  "goal": "Decide who may release one revision of a journal article. Actor identities are already known. This is an in-memory business rule simulation.",
+  "interface": [
+    "Read newline-delimited JSON on stdin until EOF. Each line is an independent history, an array of strings. Reset to the initial state for each line.",
+    "Each event is a space-separated string. Actors are O (owner) and A, B, C (reviewers). Targets are always A, B or C. Inputs are valid. Only the five forms below occur, with actor first.",
+    "Write one compact JSON array of booleans per input line to stdout. Return true for an allowed event, false for a refusal. Process events in order. Refusals never change state. No other output. Empty histories are valid."
+  ],
+  "initial": "The article is unpublished. A and B are appointed. C is not. No endorsements yet.",
+  "rules": [
+    "ACTOR appoint TARGET and ACTOR remove TARGET. Only O may manage appointments. Appoint succeeds only for a person who is absent. Remove succeeds only for a person who is appointed.",
+    "ACTOR endorse. An appointed reviewer may endorse the current revision. Repeat endorsements by an appointed reviewer succeed but one person never counts twice. O cannot endorse.",
+    "ACTOR revise. Only O may revise. A revision clears all endorsements, retaining the current appointments.",
+    "ACTOR publish. Only O may publish, and only with at least two valid endorsements by distinct reviewers on the current revision. Publish must succeed when these conditions hold.",
+    "Successful publication is terminal. Refuse all further actions on this article."
+  ],
+  "examples": [
+    {
+      "events": [
+        "A endorse",
+        "A endorse",
+        "O publish",
+        "B endorse",
+        "O publish",
+        "O revise"
+      ],
+      "allowed": [
+        true,
+        true,
+        false,
+        true,
+        true,
+        false
+      ]
+    },
+    {
+      "events": [
+        "C endorse",
+        "A appoint C",
+        "O appoint C",
+        "C endorse",
+        "B endorse",
+        "O revise",
+        "O publish"
+      ],
+      "allowed": [
+        false,
+        false,
+        true,
+        true,
+        true,
+        true,
+        false
+      ]
+    },
+    {
+      "events": [
+        "A endorse",
+        "B endorse",
+        "O remove A",
+        "O publish"
+      ],
+      "allowed": [
+        true,
+        true,
+        true,
+        true
+      ]
+    }
+  ]
+}

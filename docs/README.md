@@ -3,6 +3,7 @@
 Start here to navigate Mirage's vocabulary, thesis, empirical evidence, formal specifications, audits, and research dossiers.
 
 ## Roadmap, Vision & Core Vocabulary
+- [Mirage after C1.1](research/mirage-in-practice.md) reviews what works, what the experiment scripts still supply and three small ways to test the broader vision.
 - [One recipe, independent realizations](../spikes/recipe-realizations/README.md) tests what a fresh implementation can inherit from an owner decision and a recorded example.
 - [What an application learns](research/what-an-application-learns.md) continues the design record. See the [active research sequence](ROADMAP.md#learning-from-experience), [H47–H53](hypotheses.md#learning-from-experience), [B1/B2 protocol](../spikes/reservation-promises/retention-protocol.md), [initial results](../spikes/reservation-promises/retention.md), [lost capabilities](../spikes/reservation-promises/capabilities.md) and [changing terms](../spikes/reservation-promises/lifecycle.md).
 - [Building is thinking](research/building-is-thinking.md) records the design conversation through 12 December 2026, from Mo and disposable syntax to the distinction between learning from a failure and discovering what the application is for.

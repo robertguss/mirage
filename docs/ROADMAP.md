@@ -1,6 +1,6 @@
 # Mirage Roadmap (Single Source of Truth)
 
-> **Updated 12 December 2026** · [Current research and review point](#learning-from-experience)
+> **Updated 12 December 2026** · [Project review after C1.1](research/mirage-in-practice.md) · [Current research](#learning-from-experience)
 > **Current State:** **Phase 0 (`8/8` Spikes) ✅ · Gate 0 Soundness ✅ · Gate 1 Red-Team Arsenal ✅ · Spike 09 Wave 1B (`k = 1`) ✅ · Track A Wave 1B Core + Kani + TLA+ ✅ · Track A Wave 2 (Lean 4 + Generic Organism Daemon + AX Reality + Spike 11) ✅**  
 > **Core Operating Principle:** **Build a Real, Usable Language First (Publishing as Earned Byproduct), Backed by Code-Coupled Formal Verification (`TLA+` + `Kani` + `Lean 4`) and Blind Empirical Spikes.** We execute **Track A**—formalizing runtime protocols in **TLA+** (`specs/tla/`), making `mirage` genuinely usable end-to-end (pure `IrExpr` tree DB + `mirage fuzz`/MCP + `Option`/`Str ==` + Atomic Slots `H36` + **Kani** codec proofs), verifying post-Step-2 ergonomics on Spike 09, mechanizing core membranes in **Lean 4** (`MirageCore.lean` + `Diffo`-style differential fuzzing), and proving non-financial generalization (**Spike 11**)—*before* branching into multi-syntax projectors (`H35`), Colab Local-RL (`H45`–`H46`), or the `$35` `k = 5` external red-team gate (`Wave 5`).
 
@@ -56,7 +56,15 @@ This roadmap consolidates the Phase-0.5 protocol ([`phase-0.5-lab-plan.md`](phas
 #### Can agents share behavior across languages?
 
 - [x] **C1 · Independent realizations.** [The journal recipe](../spikes/recipe-realizations/README.md) yielded identical V1 decisions across Python, JavaScript and Go. Each agent raised the same open question. A fresh Go agent given a decision, reason and example matched the simulated owner across all 54,475 histories. The [design discussion](research/what-an-application-learns.md#sharing-a-recipe) records the motivation.
-- [ ] **C1.1 · proposed.** Separate the effect of the owner rule from the effect of the regression example. Compare each alone, both and neither with fresh agents. Include cases where preserving every endorsement yields the wrong outcome. Review before expanding to application composition.
+- [x] **C1.1 · What communicated the decision?** [Eight fresh Go implementations](../spikes/recipe-realizations/ablation/README.md) passed their supplied examples. The example alone exchanged mistaken refusals for mistaken approvals. All four agents given the written decision matched the simulated owner throughout. Pause the editorial investigation here.
+
+#### Project review after C1.1
+
+The [project review](research/mirage-in-practice.md) proposes three different tests on one small café pickup board. These are options for discussion, with the first recommended next.
+
+1. **Application continuity, H44.** Replace the customer board from a running image, preserving in-progress orders across HTTP, UI and SQLite. Identify what the agent had to learn elsewhere.
+2. **Agent experience, H37–38 and H49.** Compare a cold change with and without Mirage's view of the application. Count unsupported assumptions, regressions and human decisions.
+3. **Adaptation, H50–52.** Let two deployments with different workloads propose an improvement or choose to do nothing. Check the benefit independently and respect the owner's research switch.
 
 #### Research beyond the first pair
 

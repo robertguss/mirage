@@ -31,8 +31,8 @@ def encode(lines):
     ).encode()
 
 
-def run(name, payload, cases, directory):
-    source = HERE / "realizations" / name / TARGETS[name]
+def run(source, payload, cases, directory):
+    name = source.parent.name
     if source.suffix == ".go":
         exe = directory / name
         subprocess.run(["go", "build", "-o", exe, source], check=True, timeout=120)
@@ -156,12 +156,11 @@ def evaluate(binary, directory, initial):
     }
     answers = {}
     for name in names:
-        rows = run(name, payload, inputs, directory)
+        source = HERE / "realizations" / name / TARGETS[name]
+        rows = run(source, payload, inputs, directory)
         answers[name] = rows[: len(cases)]
         report["candidates"][name] = {
-            "source_sha256": digest(
-                (HERE / "realizations" / name / TARGETS[name]).read_bytes()
-            ),
+            "source_sha256": digest(source.read_bytes()),
             "decisions_sha256": digest(encode(answers[name])),
             "examples_passed": [
                 row == ex["allowed"]
