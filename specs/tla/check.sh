@@ -30,13 +30,14 @@ mkdir -p "${LOG_DIR}" "${META_DIR}"
 run_tlc() {
     local cfg="$1"
     local log_file="$2"
+    local workers="$3"
     rm -rf "${META_DIR:?}/"*
     local module=OrganismLifecycle
     if [[ "$cfg" == Recovery* ]]; then module=Recovery; fi
     if [[ "$cfg" == Crash* ]]; then module=CrashConsistency; fi
     if [[ "$cfg" == Admission* ]]; then module=Admission; fi
     java -XX:+UseParallelGC -cp "${JAR_PATH}" tlc2.TLC \
-        -workers auto \
+        -workers "${workers}" \
         -deadlock \
         -metadir "${META_DIR}" \
         -config "${SPEC_DIR}/${cfg}" \
@@ -47,7 +48,7 @@ run_positive() {
     local cfg="$1"
     local log_file="${LOG_DIR}/${cfg%.cfg}.log"
     echo "==> [PASS] ${cfg}"
-    if ! run_tlc "${cfg}" "${log_file}"; then
+    if ! run_tlc "${cfg}" "${log_file}" auto; then
         cat "${log_file}" >&2
         exit 1
     fi
@@ -66,7 +67,7 @@ run_negative() {
     local expected_inv="$2"
     local log_file="${LOG_DIR}/${cfg%.cfg}.log"
     echo "==> [NEG ] ${cfg} (must violate ${expected_inv})"
-    if run_tlc "${cfg}" "${log_file}"; then
+    if run_tlc "${cfg}" "${log_file}" 1; then
         echo "ERROR: ${cfg} unexpectedly PASSED (expected violation of ${expected_inv})" >&2
         exit 1
     fi

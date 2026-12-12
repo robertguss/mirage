@@ -205,6 +205,16 @@ After a recorded call, a direct state edit or an unlogged write makes `history_c
 
 ---
 
+### 6.5 Nested calls and metering
+
+Live slots check the entry brick and every invoked brick, including calls inside contract clauses. Arguments are evaluated in the caller. Each callee starts with just its arguments. A false `requires` returns `E012_REQUIRES_FAILED` before the body. A false `ensures` returns `E013_ENSURES_FAILED` after a successful body. Clauses run in declaration order within each phase and stop at the first failure. Evaluation errors retain their own codes. A contract rejection publishes no state update, WAL event or world budget charge.
+
+Fuel counts visited body nodes and collection costs, including nested body calls. Counters saturate at the unsigned 64-bit maximum. Clause evaluation is excluded. Work performed by a failing callee counts internally, although the public error result carries no fuel total.
+
+The low-level Rust functions `eval_brick` and `eval_brick_metered` evaluate bodies without checking contracts. `eval_brick_with_checked_calls` checks callees while leaving the entry contract to the caller. World fuzzing uses this last mode. It skips inputs with a false entry precondition and reports a false entry postcondition as `INV_ENSURES_<slot>`. Errors while evaluating a clause retain their runtime code.
+
+---
+
 ## 7. Agent Protocol: JSON CLI & Zero-Dependency MCP Server (`mirage-cli`)
 
 Every `mirage` subcommand emits strictly valid JSON to stdout (`exit 0` on pass, `exit 1` on structured verification/fuzz/policy rejection, `exit 2` on usage error).

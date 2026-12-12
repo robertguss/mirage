@@ -31,15 +31,24 @@ fn multiply_wide() {
 }
 
 #[kani::proof]
-fn full_width_division_errors() {
+#[kani::solver(z3)]
+fn full_width_division_and_remainder() {
     let (a, b): (i64, i64) = kani::any();
-    let op = if kani::any() { BinOp::Div } else { BinOp::Mod };
-    let result = arithmetic(op, Some(a), Some(b));
-    assert_eq!(matches!(result, Err(ArithmeticError::Zero(_))), b == 0);
-    assert_eq!(matches!(result, Err(ArithmeticError::Overflow(_))), a == i64::MIN && b == -1);
-    assert_eq!(result.is_ok(), b != 0 && !(a == i64::MIN && b == -1));
-    kani::cover!(op == BinOp::Mod && a == i64::MIN && b == -1);
-    kani::cover!(op == BinOp::Div && b == 0);
+    let div = arithmetic(BinOp::Div, Some(a), Some(b));
+    let rem = arithmetic(BinOp::Mod, Some(a), Some(b));
+    if b == 0 {
+        assert!(matches!(div, Err(ArithmeticError::Zero(_))));
+        assert!(matches!(rem, Err(ArithmeticError::Zero(_))));
+    } else if a == i64::MIN && b == -1 {
+        assert!(matches!(div, Err(ArithmeticError::Overflow(_))));
+        assert!(matches!(rem, Err(ArithmeticError::Overflow(_))));
+    } else {
+        assert_eq!(div.unwrap(), a / b);
+        assert_eq!(rem.unwrap(), a % b);
+    }
+    kani::cover!(a == i64::MIN && b == -1);
+    kani::cover!(b == 0);
+    kani::cover!(a == i64::MIN && b == i64::MAX);
 }
 
 #[kani::proof]
@@ -67,7 +76,12 @@ fn division_and_remainder() {
 
 fn execute(p: Program, arg: i64, initial: u64) -> (Result<i64, ArithmeticError>, u64) {
     static EMPTY: BTreeMap<String, &CanonicalBrick> = BTreeMap::new();
-    let mut ev = Evaluator { bricks_by_hash: &EMPTY, env: Vec::with_capacity(2), fuel_used: initial };
+    let mut ev = Evaluator {
+        contracts: ContractMode::Unchecked,
+        bricks_by_hash: &EMPTY,
+        env: Vec::with_capacity(2),
+        fuel_used: initial,
+    };
     ev.env.push(arg);
     ev.charge(2);
     let result = ev.with_binding(p.value, |ev| {

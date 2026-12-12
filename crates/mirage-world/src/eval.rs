@@ -156,6 +156,20 @@ struct Evaluator<'a, V = Value> {
     bricks_by_hash: &'a BTreeMap<String, &'a CanonicalBrick>,
     env: Vec<V>,
     fuel_used: u64,
+    contracts: ContractMode,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ContractMode {
+    Unchecked,
+    Callees,
+    All,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ContractPhase {
+    Requires,
+    Ensures,
 }
 
 fn loop_range(lo: i64, hi: i64, fuel_max: i64) -> Result<std::ops::Range<i64>, i64> {
@@ -211,6 +225,57 @@ fn arithmetic(op: BinOp, left: Option<i64>, right: Option<i64>) -> Result<i64, A
 }
 
 impl<V> Evaluator<'_, V> {
+    fn call_frame<R>(&mut self, args: Vec<V>, run: impl FnOnce(&mut Self) -> R) -> R {
+        let mut child = Self {
+            bricks_by_hash: self.bricks_by_hash,
+            env: args,
+            fuel_used: 0,
+            contracts: match self.contracts {
+                ContractMode::Unchecked => ContractMode::Unchecked,
+                ContractMode::Callees | ContractMode::All => ContractMode::All,
+            },
+        };
+        let result = run(&mut child);
+        self.charge(child.fuel_used);
+        result
+    }
+
+    fn clauses<T, E>(&mut self, terms: &[T], test: impl Fn(&mut Self, &T) -> Result<bool, E>) -> Result<bool, E> {
+        let saved = self.fuel_used;
+        for term in terms {
+            let verdict = test(self, term);
+            self.fuel_used = saved;
+            if !verdict? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    fn invoke<T, E>(
+        &mut self,
+        requires: &[T],
+        ensures: &[T],
+        test: impl Fn(&mut Self, &T) -> Result<bool, E>,
+        body: impl FnOnce(&mut Self) -> Result<V, E>,
+        reject: impl Fn(ContractPhase) -> E,
+    ) -> Result<V, E>
+    where
+        V: Clone,
+    {
+        if self.contracts != ContractMode::All {
+            return body(self);
+        }
+        if !self.clauses(requires, &test)? {
+            return Err(reject(ContractPhase::Requires));
+        }
+        let result = body(self)?;
+        if !ensures.is_empty() && !self.with_binding(result.clone(), |ev| ev.clauses(ensures, test))? {
+            return Err(reject(ContractPhase::Ensures));
+        }
+        Ok(result)
+    }
+
     fn charge(&mut self, amount: u64) {
         self.fuel_used = self.fuel_used.saturating_add(amount);
     }
@@ -294,10 +359,27 @@ impl<'a> Evaluator<'a> {
             .get(callee_hash)
             .copied()
             .ok_or_else(|| MirageError::new("E005_CALLEE_MISSING", format!("Missing callee hash {callee_hash}")))?;
-        let mut sub = Evaluator { bricks_by_hash: self.bricks_by_hash, env: vals, fuel_used: 0 };
-        let res = sub.eval(&callee.body)?;
-        self.charge(sub.fuel_used);
-        Ok(res)
+        self.call_frame(vals, |child| child.eval_brick_body(callee))
+    }
+
+    fn eval_clause(&mut self, expr: &IrExpr) -> Result<bool, MirageError> {
+        self.eval(expr)?.as_bool()
+    }
+
+    fn eval_brick_body(&mut self, brick: &CanonicalBrick) -> Result<Value, MirageError> {
+        if self.env.len() != brick.param_types.len() {
+            return Err(MirageError::new("T011_ARITY", format!("Wrong argument count for '{}'", brick.name)));
+        }
+        self.invoke(
+            &brick.contract.requires,
+            &brick.contract.ensures,
+            Self::eval_clause,
+            |ev| ev.eval(&brick.body),
+            |phase| match phase {
+                ContractPhase::Requires => MirageError::new("E012_REQUIRES_FAILED", format!("Precondition failed for '{}'", brick.name)),
+                ContractPhase::Ensures => MirageError::new("E013_ENSURES_FAILED", format!("Postcondition failed for '{}'", brick.name)),
+            },
+        )
     }
 
     fn eval_binary(&mut self, op: BinOp, left: &IrExpr, right: &IrExpr) -> Result<Value, MirageError> {
@@ -558,19 +640,44 @@ fn val_map_key(v: &Value) -> Result<String, MirageError> {
     }
 }
 
+fn index_bricks(all_bricks: &BTreeMap<String, CanonicalBrick>) -> BTreeMap<String, &CanonicalBrick> {
+    all_bricks.values().map(|b| (b.merkle_hash.clone(), b)).collect()
+}
+
+fn run_brick(
+    brick: &CanonicalBrick,
+    args: Vec<Value>,
+    all_bricks: &BTreeMap<String, CanonicalBrick>,
+    contracts: ContractMode,
+) -> Result<(Value, u64), MirageError> {
+    let by_hash = index_bricks(all_bricks);
+    let mut ev = Evaluator { bricks_by_hash: &by_hash, env: args, fuel_used: 0, contracts };
+    let val = ev.eval_brick_body(brick)?;
+    Ok((val, ev.fuel_used))
+}
+
+pub(crate) fn eval_slot_metered(
+    brick: &CanonicalBrick,
+    args: Vec<Value>,
+    all_bricks: &BTreeMap<String, CanonicalBrick>,
+) -> Result<(Value, u64), MirageError> {
+    run_brick(brick, args, all_bricks, ContractMode::All)
+}
+
+pub fn eval_brick_with_checked_calls(
+    brick: &CanonicalBrick,
+    args: Vec<Value>,
+    all_bricks: &BTreeMap<String, CanonicalBrick>,
+) -> Result<(Value, u64), MirageError> {
+    run_brick(brick, args, all_bricks, ContractMode::Callees)
+}
+
 pub fn eval_brick_metered(
     brick: &CanonicalBrick,
     args: Vec<Value>,
     all_bricks: &BTreeMap<String, CanonicalBrick>,
 ) -> Result<(Value, u64), MirageError> {
-    assert!(args.len() == brick.param_types.len());
-    let mut by_hash = BTreeMap::new();
-    for b in all_bricks.values() {
-        by_hash.insert(b.merkle_hash.clone(), b);
-    }
-    let mut ev = Evaluator { bricks_by_hash: &by_hash, env: args, fuel_used: 0 };
-    let val = ev.eval(&brick.body)?;
-    Ok((val, ev.fuel_used))
+    run_brick(brick, args, all_bricks, ContractMode::Unchecked)
 }
 
 pub fn eval_brick(
@@ -586,17 +693,9 @@ pub fn eval_brick_requires(
     args: &[Value],
     all_bricks: &BTreeMap<String, CanonicalBrick>,
 ) -> Result<bool, MirageError> {
-    let mut by_hash = BTreeMap::new();
-    for b in all_bricks.values() {
-        by_hash.insert(b.merkle_hash.clone(), b);
-    }
-    for req in &brick.contract.requires {
-        let mut ev = Evaluator { bricks_by_hash: &by_hash, env: args.to_vec(), fuel_used: 0 };
-        if !ev.eval(req)?.as_bool()? {
-            return Ok(false);
-        }
-    }
-    Ok(true)
+    let by_hash = index_bricks(all_bricks);
+    let mut ev = Evaluator { bricks_by_hash: &by_hash, env: args.to_vec(), fuel_used: 0, contracts: ContractMode::All };
+    ev.clauses(&brick.contract.requires, Evaluator::eval_clause)
 }
 
 pub fn eval_brick_ensures(
@@ -605,19 +704,11 @@ pub fn eval_brick_ensures(
     result: &Value,
     all_bricks: &BTreeMap<String, CanonicalBrick>,
 ) -> Result<bool, MirageError> {
-    let mut by_hash = BTreeMap::new();
-    for b in all_bricks.values() {
-        by_hash.insert(b.merkle_hash.clone(), b);
-    }
+    let by_hash = index_bricks(all_bricks);
     let mut env = args.to_vec();
     env.push(result.clone());
-    for ens in &brick.contract.ensures {
-        let mut ev = Evaluator { bricks_by_hash: &by_hash, env: env.clone(), fuel_used: 0 };
-        if !ev.eval(ens)?.as_bool()? {
-            return Ok(false);
-        }
-    }
-    Ok(true)
+    let mut ev = Evaluator { bricks_by_hash: &by_hash, env, fuel_used: 0, contracts: ContractMode::All };
+    ev.clauses(&brick.contract.ensures, Evaluator::eval_clause)
 }
 
 #[cfg(kani)]
@@ -735,3 +826,6 @@ mod roundtrip;
 
 #[cfg(kani)]
 mod scoped;
+
+#[cfg(kani)]
+mod calls;

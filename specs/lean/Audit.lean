@@ -17,6 +17,13 @@ import Lean
 #check MirageCore.guard_desugar_eval_equiv
 #check MirageCore.checked_i64_neg_min_overflows
 #check MirageCore.checked_i64_div_min_neg1_overflows
+#check MirageCore.checked_div_rem_zero
+#check MirageCore.checked_div_rem_overflow
+#check MirageCore.checked_div_rem_int64
+#check MirageCore.checked_div_rem_spec
+#check MirageCore.smt_quotient_eq_tdiv
+#check MirageCore.checked_div_rem_smt
+#check MirageCore.CallFuel.run_eq_exact
 #check MirageCore.alpha_rename_let_var_ir_identical
 #check MirageCore.pii_noninterference_tini
 #check MirageCore.camel_dynamic_integrity_tini

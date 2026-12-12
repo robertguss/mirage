@@ -12,10 +12,10 @@ JAVA_TOOL_OPTIONS="-Xmx5g -XX:ActiveProcessorCount=4" bash specs/check.sh
 
 | Evidence | Result on the updated tree |
 | --- | --- |
-| [Rust workspace](../../crates/mirage-cli/tests/verification_regressions.rs) and [gateway](../../spikes/11-multitenant-rbac-gateway/test_spike11.py) | 74 tests and 7 gateway stages passed with Z3 5.5.0 and 4.15.4. |
-| [Lean](../../specs/lean/check.sh) | Clean build. All imported MirageCore theorem dependencies checked. 1,023 Lean/Rust comparisons with zero differences and 33 contract checks on each Z3 version. |
+| [Rust workspace](../../crates/mirage-cli/tests/verification_regressions.rs) and [gateway](../../spikes/11-multitenant-rbac-gateway/test_spike11.py) | 80 tests and 7 gateway stages passed with Z3 5.5.0 and 4.15.4. |
+| [Lean](../../specs/lean/check.sh) | Clean build. Checked dependencies of 1,838 imported MirageCore theorems, including generated lemmas. 1,051 Lean/Rust comparisons with zero differences and 85 contract checks on each Z3 version. |
 | [TLA+](../../specs/tla/check.sh) | Six positive configurations and seventeen expected failures. Twenty independent trace mutations rejected. |
-| Kani | Twelve codec harnesses and fifteen runtime harnesses passed. The build warns of unsupported constructs outside the verified paths. |
+| Kani | Twelve codec harnesses and eighteen runtime harnesses passed. All 47 cover properties were reached. The build warns of unsupported constructs outside the verified paths. |
 
 ### 1. Restore the same checkpoint everywhere — P0
 
@@ -29,7 +29,7 @@ JAVA_TOOL_OPTIONS="-Xmx5g -XX:ActiveProcessorCount=4" bash specs/check.sh
 
 ### 2. Align executable operations with SMT — P0
 
-[SMT encoding](../../crates/mirage-z3/src/verify.rs#L568) · [Rust evaluator](../../crates/mirage-world/src/eval.rs#L377) · [Lean evaluator](../../specs/lean/MirageCore/Eval.lean#L50)
+[SMT encoding](../../crates/mirage-z3/src/verify.rs#L568) · [Rust evaluator](../../crates/mirage-world/src/eval.rs#L459) · [Lean evaluator](../../specs/lean/MirageCore/Eval.lean#L50)
 
 - [x] Preserve the UTF-8 byte semantics shared by the evaluators. Encode byte length exactly where supported. If the input domain or operation cannot be represented faithfully, return an explicit unsupported result for the affected claim. Cover concatenation, symbolic strings, `pii_len` and `untrusted_len` as well as `str_len`.
 - [x] Match the Lean bounds error for reversed `sanitize_int_range` limits in Rust and add the matching SMT ordering obligation. Exercise below, inside and above the range, equal limits, reversed limits and dynamic bounds.
@@ -67,6 +67,7 @@ The schema must have distinct field names in each record. Type safety requires [
 
 [Recovery model](../../specs/tla/Recovery.tla) · [Shared rules](../../specs/tla/RecoveryRules.tla) · [Trace checker](../../specs/tla/validate_trace.py) · [Runtime observations](../../crates/mirage-world/src/organism.rs#L582)
 
+- [x] The [TLC runner](../../specs/tla/check.sh) uses automatic worker selection for the six positive configurations and one worker for the seventeen negative controls. The runner checks the first reported invariant by name. With parallel workers, the Forget fault could report `CompleteOnOpen` before `LessonPrecedesRemoval`. All three admission controls reported their intended violations on five consecutive single-worker runs each. No invariant was removed.
 - [x] TLC explored 15,804 distinct recovery states with three program identities, two business-state values, up to two commits, restarts and rewind. Fault configurations violate `LiveAgreement` for stale live code and `CheckpointRestored` for a stale overwrite even when memory and disk agree.
 - [x] `bash specs/tla/check.sh --rust` checks same-process and reopened traces with 11 and 12 observations respectively. Another 12 observations cover excision, restart and repair. An 11-observation run covers dependencies across distinct state keys. Spike 11 checks 21 observations. The trace self-test first accepts its positive control, then rejects twenty mutations against named invariants.
 
@@ -147,7 +148,7 @@ The runtime follows each state value it inserts into a slot argument, including 
 
 #### Bounded expression round trips
 
-[Codec proofs](../../crates/mirage-ir/src/codec/roundtrip.rs) · [Evaluator proofs](../../crates/mirage-world/src/eval.rs#L624) · [End-to-end Rust tests](../../crates/mirage-world/src/eval/roundtrip.rs)
+[Codec proofs](../../crates/mirage-ir/src/codec/roundtrip.rs) · [Evaluator proofs](../../crates/mirage-world/src/eval.rs#L715) · [End-to-end Rust tests](../../crates/mirage-world/src/eval/roundtrip.rs)
 
 The first direct Kani runs on heap-allocated recursive types and expressions exceeded a 100-second limit. The passing harnesses use fixed tuples for the tree shape and call the same binary and Boolean payload functions as the production codec. They use the runtime’s short-circuit function. The full enum dispatch, recursive allocation, type decoding and fuel counter are exercised separately by Rust tests.
 
@@ -164,13 +165,13 @@ Harnesses without a stated unwind use the default checks and have no input-depen
 
 **Negative controls.** In a temporary source copy, swapping the encoder’s left and right children broke structural equality and execution preservation. Forcing the right operand of a false AND broke the visit count. Replacing the checked difference with wrapping subtraction and the old ordering test broke agreement with the 128-bit span. The unmodified harnesses satisfied all twelve new cover properties.
 
-**Runtime fix.** The [fold evaluator](../../crates/mirage-world/src/eval.rs#L345) previously computed a signed difference that could overflow before checking fuel. Oversized spans now return `E008_FUEL_EXCEEDED` before evaluating the initializer or step. [Four additional Lean/Rust cases](../../specs/lean/diff_fuzz.py#L329) cover both directions between the signed extremes and one-step loops at each end.
+**Runtime fix.** The [fold evaluator](../../crates/mirage-world/src/eval.rs#L427) previously computed a signed difference that could overflow before checking fuel. Oversized spans now return `E008_FUEL_EXCEEDED` before evaluating the initializer or step. [Four additional Lean/Rust cases](../../specs/lean/diff_fuzz.py#L329) cover both directions between the signed extremes and one-step loops at each end.
 
 **Full Rust path.** The debug and release tests enumerate all 1,024 balanced depth-two Boolean programs over AND, OR, equality and inequality. They check wire layout, structure, canonical re-encoding, truth-table results and fuel. Additional cases exercise overflow, skipped division by zero, bindings, conditionals, folds and a metered brick call with contracts and external labels. Source spans are discarded. The expression tests reject every strict prefix and an extra byte. [Codec tests](../../crates/mirage-ir/src/codec.rs#L800) check types at depths 2 through 33 and expressions at depths 128 and 129, including rejection one level beyond each limit.
 
 #### Arithmetic, bindings and canonical data
 
-[Arithmetic and execution proofs](../../crates/mirage-world/src/eval/scoped.rs) · [Brick and schema checks](../../crates/mirage-ir/src/codec/scoped.rs) · [Runtime integration test](../../crates/mirage-world/src/eval/roundtrip.rs#L241)
+[Arithmetic and execution proofs](../../crates/mirage-world/src/eval/scoped.rs) · [Brick and schema checks](../../crates/mirage-ir/src/codec/scoped.rs) · [Runtime integration test](../../crates/mirage-world/src/eval/roundtrip.rs#L247)
 
 **What the proof executes.** A brick takes one integer argument, binds one integer literal and tests one Boolean literal. Its true branch adds or subtracts two variables. Its false branch reads one variable. Each of the three references independently chooses the local or the argument. The decoder must recover every field, including the optional spend limit. The result is compared with a separate calculation using 128-bit integers. The initial argument must remain the only binding after success or overflow. Starting at any unsigned 64-bit fuel count, the final count must saturate after seven visited nodes on the true branch or five on the false branch.
 
@@ -178,25 +179,52 @@ Harnesses without a stated unwind use the default checks and have no input-depen
 | --- | --- |
 | `add_sub_wide` | All signed 64-bit operand pairs. Compare values and overflow against signed 128-bit arithmetic. |
 | `multiply_wide` | All signed 64-bit operand pairs. Check the signed 128-bit product and both directions of overflow. |
-| `full_width_division_errors` | All signed 64-bit pairs for division and remainder. A zero divisor and the minimum integer paired with −1 have distinct errors. All other pairs succeed. |
+| `full_width_division_and_remainder` | All signed 64-bit pairs for division and remainder, checked against Rust operators using Z3. A zero divisor and the minimum integer paired with −1 have distinct errors. All other pairs succeed. |
 | `division_and_remainder` | Signed 8-bit pairs plus the minimum signed 64-bit dividend. Verify reconstruction from quotient and remainder, remainder magnitude and sign, and both errors. |
 | `scoped_execution_with_limit` and `scoped_execution_without_limit` | Arbitrary signed 64-bit argument, literal and present limit. The fixed brick has no requires or ensures clauses. Its two encodings use 61 and 53 bytes in a buffer of capacity 61. Two integer binding slots, unwind 4. A combined variable-length run exceeded 100 seconds, so both cases run separately. |
 | `optional_field_bound` | Absent or arbitrary signed 64-bit endpoints and either integer or noninteger field type. Only ordered bounds on an integer field succeed. Buffer capacity 17, unwind 4. |
 | `optional_payload_framing` | Arbitrary input of length 0 through 18 in a stack array. Check accepted tags, payloads, lengths and full consumption for a standalone spend limit or field bound. |
 | `bounded_schema` | One record named R, one integer field named x and a present bound with arbitrary signed 64-bit endpoints. Check names, counts, type, range validity and full consumption. A 40-byte buffer, two decoded one-byte strings and unwind 4. |
 
-**Proof boundary.** The fixed shapes use production payload readers and writers, arithmetic, binding scope, branch selection and fuel addition. The proof driver supplies the node order and charge sites. The production recursive dispatcher, full collection construction, hash and label handling are covered by tests. The spend limit is serialized metadata. The fuel check concerns metering and does not establish enforcement of a spend limit. The arithmetic and framing harnesses without explicit unwind limits use default checks. Two experiments checking full-width division and remainder values timed out after 95 seconds with a widened calculation and 85 seconds with an unsigned magnitude calculation. Those experiments provide no verdict. The full-width error classification and the narrower reconstruction check both passed.
+**Proof boundary.** The fixed shapes use production payload readers and writers, arithmetic, binding scope, branch selection and fuel addition. The proof driver supplies the node order and charge sites. The production recursive dispatcher, full collection construction, hash and label handling are covered by tests. The spend limit is serialized metadata. The fuel check concerns metering and does not establish enforcement of a spend limit. The arithmetic and framing harnesses without explicit unwind limits use default checks. Two experiments checking full-width division and remainder values timed out after 95 seconds with a widened calculation and 85 seconds with an unsigned magnitude calculation. Those experiments provide no verdict. The subsequent [full-width checks](#full-width-division-and-remainder) use Rust operators and an independent Lean specification.
 
 **Full Rust path.** The tests compare the fixed brick layout with the full codec across 64 combinations of references, branch, operation and limit presence. They reject every strict prefix and a trailing byte. A separate test encodes and decodes 800 labeled bricks covering five operations, five local values and 32 combinations of references, branch and limit presence. Five argument values and two initial fuel levels produce 8,000 evaluations. Each checks the independent expected result or error, restored environment and fuel. Schema tests check absent and present bounds, enum and record ordering, canonical re-encoding and malformed inputs.
 
-**Negative controls.** The nine new harnesses reached all 23 cover properties. In a temporary copy, reversing the variable lookup order caused the serialized execution proof to fail. Rejecting equal field endpoints caused the schema proof to fail. The Rust regression also reproduced silent replacement of a duplicate record before the decoder fix.
+**Negative controls.** At revision `7cde719`, the nine new harnesses reached all 23 cover properties. In a temporary copy, reversing the variable lookup order caused the serialized execution proof to fail. Rejecting equal field endpoints caused the schema proof to fail. The Rust regression also reproduced silent replacement of a duplicate record before the decoder fix.
 
 **Compatibility.** The [schema decoder](../../crates/mirage-ir/src/codec.rs#L667) formerly accepted duplicate record names and silently kept the last definition. It now returns `C010_CODEC_DECODE` for duplicate or unsorted names within the enum or record table and conflicting bounds on repeated fields. The encoder already emits each table in strict name order. The wire format is unchanged. This check leaves field and variant order intact and does not enforce all the source language’s well-formedness conditions.
+
+#### Nested calls, contracts and fuel
+
+[Evaluator](../../crates/mirage-world/src/eval.rs#L228) · [Kani checks](../../crates/mirage-world/src/eval/calls.rs) · [Source and world tests](../../crates/mirage-cli/tests/call_verification.rs) · [Runtime contract](../spec/ring0-spec.md#65-nested-calls-and-metering)
+
+**Observed bug.** A slot calling an intermediate brick that called a leaf requiring a nonnegative argument returned −10 for −1. Only the outer contract ran. A second example failed at runtime after the fix but still passed world fuzzing. The fuzzer now checks nested calls while retaining its separate treatment of the entry contract. An ordinary false entry precondition filters the input. An error evaluating a clause now reports its own code instead of dropping the input or reporting a generic postcondition failure. The regression verifies rejection before charging the world budget, logging an event or changing stored state, including after reopening the world.
+
+**Production checks.** Kani uses integer environments and symbolic clause outcomes. All three harnesses use unwind 4 and reach all ten cover properties. They exercise production control flow after argument evaluation and callee resolution.
+
+| Harness | Inputs and result |
+| --- | --- |
+| `nested_scope_restoration` | An argument, two new bindings and a choice of any of the three valid indices. Lookup selects the newest binding first. Both scopes restore the previous environment on success and failure. |
+| `nested_call_fuel_and_isolation` | Three single-argument frames with any signed 64-bit values. Both checked entry modes enforce callee contracts. Arbitrary unsigned 64-bit initial, prefix, child and suffix costs agree with a 128-bit sum capped at the unsigned 64-bit maximum. A failed child contributes its cost and skips the suffix. |
+| `contract_order_and_result_binding` | Two preconditions, a body and two postconditions. Independent truth and failure bits determine the first stopping point. Only postconditions see the result at index zero. Clause charges do not affect body fuel. The result binding is removed even on a failed postcondition. |
+
+[Lean fuel theorem](../../specs/lean/MirageCore/CallFuel.lean). For every finite trace of work, sequencing and nested calls, starting a fresh meter for each call and adding the child cost on return gives the same status and count as summing executed work without bounds and capping once. The proof includes early failure. This is an abstract accounting model. The [Rust regression](../../crates/mirage-world/src/eval/roundtrip.rs#L258) checks actual charge sites across three frames, including an initial count near saturation. The integration tests also compile repeated shadowing, run 201 inputs and check skipped branches and calls inside clauses.
+
+**Boundary.** The proof assumes a finite execution trace. The actual Rust dispatcher, hash lookup, argument evaluation and the construction of the trace from a program remain outside the induction. The slot API still returns an error without a fuel total on failure. The internal counter includes the work performed. Body fuel, world budget and static spend limits are separate quantities.
+
+#### Full-width division and remainder
+
+- [x] [Lean](../../specs/lean/MirageCore/Division.lean) proves both error cases and agreement with signed 64-bit division and remainder on all other inputs. The successful pair is characterized by dividend reconstruction, remainder sign and strict magnitude bounds. Lean also proves the sign-adjusted magnitude formula used by the [SMT encoding](../../crates/mirage-z3/src/verify.rs#L13).
+- [x] [Kani](../../crates/mirage-world/src/eval/scoped.rs#L35) uses Z3 for this harness. It checks both operations for every signed 64-bit pair against Rust’s division and remainder operators where defined, including exact error classification elsewhere. A separate reconstruction harness checks smaller operands independently.
+- [x] [Differential checks](../../specs/lean/diff_fuzz.py#L483) compare both operations on 14 input pairs. The 28 new cases include mixed signs, extreme operands and both errors. Z3 must accept correct results, reject contradictory postconditions and report the expected arithmetic failures. Both Z3 versions passed all 52 additional queries.
+- [x] Negative controls in a temporary copy reversed lookup order, dropped child fuel, skipped postconditions and replaced remainder with division. The corresponding four Kani harnesses failed.
+
+**Boundary.** Lean proves the mathematical property and Kani checks the Rust implementation against language primitives. The Lean formula mirrors the SMT definitions by hand. The differential checks exercise the generated queries. There is no machine-checked translation between those systems. Independent full-width Kani comparisons using widened and unsigned magnitude calculations still timed out, even with the Z3 backend.
 
 #### Remaining verification work
 
 - [ ] **Kani.** Extend the fixed layouts to variable tree shapes and mixed types. Connect the proofs to full type and expression dispatch, multiple records, contracts, hash checks and label restoration.
-- [ ] **Evaluator.** Prove fuel charge placement inside the recursive dispatcher and arithmetic over wider division and remainder domains. Add nested bindings with shadowing, failing conditions and calls.
+- [ ] **Evaluator.** Connect the recursive dispatcher to the fuel trace model. Extend the checks to argument evaluation order, callee resolution, missing callees and repeated calls inside folds.
 - [ ] **Correspondence.** Maintain a Rust-to-Lean feature matrix for maps, bytes, calls, contracts, field bounds and resource limits. Add result construction and matching, nested records and options, mixed bindings, boundary depths and multiple deterministic seeds. Save minimized discrepancies with the seed and both oracle outputs.
 
 **Done when** each new property has a named passing harness or an explicit open limitation, and the differential report lists observed constructor and error coverage. Keep counts of proofs, bounded checks and sampled programs separate.

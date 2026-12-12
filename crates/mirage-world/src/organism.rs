@@ -3,7 +3,7 @@ pub use dependencies::{StateInput, compute_causal_cone};
 
 use crate::cas::{WorldStore, sorted_scar_ids};
 use crate::fuzz::{TraceStep, find_violated_step};
-use crate::eval::{Value, eval_brick_ensures, eval_brick_metered, eval_brick_requires};
+use crate::eval::{Value, eval_slot_metered};
 use mirage_core::error::MirageError;
 use mirage_core::fs_lock::{append_jsonl, atomic_write_json, now_unix_ms};
 use mirage_core::json::{JsonVal, parse_json};
@@ -661,14 +661,7 @@ pub fn eval_slot_args(
     for (jv, ty) in raw_args.iter().zip(brick.param_types.iter()) {
         vals.push(Value::from_json(jv, ty, schema)?);
     }
-    if !eval_brick_requires(brick, &vals, all_bricks)? {
-        return Err(MirageError::new("E012_REQUIRES_FAILED", format!("Precondition failed for '{}'", brick.name)));
-    }
-    let (out, fuel) = eval_brick_metered(brick, vals.clone(), all_bricks)?;
-    if !eval_brick_ensures(brick, &vals, &out, all_bricks)? {
-        return Err(MirageError::new("E013_ENSURES_FAILED", format!("Postcondition failed for '{}'", brick.name)));
-    }
-    Ok((out, fuel))
+    eval_slot_metered(brick, vals, all_bricks)
 }
 
 #[cfg(kani)]

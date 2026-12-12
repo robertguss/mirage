@@ -7,7 +7,7 @@ use mirage_ir::types::{Schema, Ty};
 use mirage_lang::checker::{CheckOptions, CheckedModule, check_source};
 use mirage_world::cas::{WorldManifest, WorldStore, sorted_scar_ids};
 use mirage_world::eval::{
-    Value, eval_brick, eval_brick_ensures, eval_brick_metered, eval_brick_requires,
+    Value, eval_brick, eval_brick_ensures, eval_brick_requires, eval_brick_with_checked_calls,
 };
 use mirage_world::fuzz::{
     SplitMix64, TraceRunOutcome, TraceStep, gen_random_value_for_ty, run_vopr_fuzz_opts,
@@ -395,7 +395,7 @@ fn gen_slot_event(
         if !decoded_ok {
             continue;
         }
-        if eval_brick_requires(brick, &vals, all_bricks).unwrap_or(false) {
+        if !matches!(eval_brick_requires(brick, &vals, all_bricks), Ok(false)) {
             return Some(JsonVal::obj(vec![
                 ("box", JsonVal::Str(slot_id.to_string())),
                 ("args", JsonVal::Arr(raw_args)),
@@ -438,10 +438,12 @@ fn eval_fuzz_trace(
         if vals.len() != brick.param_types.len() {
             return TraceRunOutcome { ok: false, invariant: Some("T011_ARITY".to_string()), causal_trace: trace };
         }
-        if !eval_brick_requires(brick, &vals, all_bricks).unwrap_or(false) {
-            continue;
-        }
-        match eval_brick_metered(brick, vals.clone(), all_bricks) {
+        let result = match eval_brick_requires(brick, &vals, all_bricks) {
+            Ok(false) => continue,
+            Ok(true) => eval_brick_with_checked_calls(brick, vals.clone(), all_bricks),
+            Err(e) => Err(e),
+        };
+        match result {
             Ok((out_val, _)) => {
                 let out_json = out_val.to_json();
                 trace.push(TraceStep {
@@ -450,12 +452,13 @@ fn eval_fuzz_trace(
                     input: JsonVal::Arr(raw_args.to_vec()),
                     output: out_json,
                 });
-                if check_inv && !eval_brick_ensures(brick, &vals, &out_val, all_bricks).unwrap_or(false) {
-                    return TraceRunOutcome {
-                        ok: false,
-                        invariant: Some(format!("INV_ENSURES_{slot_id}")),
-                        causal_trace: trace,
+                if check_inv {
+                    let failure = match eval_brick_ensures(brick, &vals, &out_val, all_bricks) {
+                        Ok(true) => continue,
+                        Ok(false) => format!("INV_ENSURES_{slot_id}"),
+                        Err(e) => e.code,
                     };
+                    return TraceRunOutcome { ok: false, invariant: Some(failure), causal_trace: trace };
                 }
             }
             Err(e) => {

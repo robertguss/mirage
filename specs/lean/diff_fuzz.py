@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Diffo-style differential fuzzer: Lean 4 MirageCore vs. Rust crates/mirage-{lang,world}.
 
-Generates 1,000 seeded programs. Use --z3 to also check UTF-8 and range contracts.
+Generates 1,000 seeded programs. Use --z3 to also check UTF-8, range and division contracts.
   - Checked i64 arithmetic (incl. I64_MIN/-1, negation overflow, div/mod zero, short-circuit &&/||)
   - Strings (len, eq, ==, concat, contains, starts_with, ends_with)
   - Option<T> (Some, None, match, option_is_some, option_unwrap_or)
@@ -480,6 +480,29 @@ def contract_cases():
                 (f"ensures result >= {lo} && result <= {hi}", None),
             ]
 
+    for a, b in [
+        (7, 3), (-7, 3), (7, -3), (-7, -3), (1, -2), (-1, 2),
+        (I64_MIN, -1), (I64_MIN, 1), (I64_MIN, I64_MAX), (I64_MIN, I64_MIN),
+        (I64_MAX, I64_MIN), (I64_MAX, -3), (0, -1), (I64_MIN, 0),
+    ]:
+        req = f"requires a == {expr_str(E_INT(a))} && b == {expr_str(E_INT(b))}"
+        for op in ("div", "mod"):
+            case = make_case(f"{op}_{a}_{b}", [("a", T_INT), ("b", T_INT)], T_INT,
+                             E_BIN(op, E_VAR("a"), E_VAR("b")), [V_INT(a), V_INT(b)])
+            if b == 0 or (a == I64_MIN and b == -1):
+                runtime = "E006_DIV_ZERO" if b == 0 else "E003_OVERFLOW"
+                verifier = "Z002_DIV_ZERO" if b == 0 else "Z001_INT_OVERFLOW"
+                yield case, {"ok": False, "stage": "eval", "code": runtime}, [(req, verifier)]
+                continue
+            q = abs(a) // abs(b)
+            if (a < 0) != (b < 0):
+                q = -q
+            value = q if op == "div" else a - b * q
+            yield case, {"ok": True, "value": value}, [
+                (f"{req} ensures result == {expr_str(E_INT(value))}", None),
+                (f"{req} ensures result != {expr_str(E_INT(value))}", "Z020_POSTCONDITION"),
+            ]
+
 
 def check_contracts(cases, results) -> None:
     count = 0
@@ -509,7 +532,7 @@ def main() -> int:
         return 2
 
     parser = argparse.ArgumentParser()
-    parser.add_argument("--z3", action="store_true", help="check UTF-8 and range contracts with Z3")
+    parser.add_argument("--z3", action="store_true", help="check UTF-8, range and division contracts with Z3")
     args = parser.parse_args()
     corpus = build_corpus()
     contracts = list(contract_cases()) if args.z3 else []

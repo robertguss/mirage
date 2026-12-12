@@ -10,7 +10,12 @@ fn neg(e: IrExpr) -> IrExpr {
 }
 
 fn run(expr: &IrExpr) -> (Result<Value, MirageError>, u64) {
-    let mut ev = Evaluator { bricks_by_hash: &BTreeMap::new(), env: Vec::new(), fuel_used: 0 };
+    let mut ev = Evaluator {
+        contracts: ContractMode::Unchecked,
+        bricks_by_hash: &BTreeMap::new(),
+        env: Vec::new(),
+        fuel_used: 0,
+    };
     let result = ev.eval(expr);
     (result, ev.fuel_used)
 }
@@ -226,6 +231,7 @@ fn check_arithmetic_brick(op: BinOp, local: i64, bits: usize) {
                 bricks_by_hash: &BTreeMap::new(),
                 env: vec![Value::Int(arg)],
                 fuel_used: initial,
+                contracts: ContractMode::Unchecked,
             };
             let result = ev.eval(&decoded.body);
             assert_eq!(result.as_ref().map_err(|e| e.code.as_str()), expected.as_ref().map_err(|e| *e));
@@ -244,6 +250,54 @@ fn scoped_arithmetic_bricks() {
             for bits in 0..32 {
                 check_arithmetic_brick(op, local, bits);
             }
+        }
+    }
+}
+
+#[test]
+fn transitive_calls_charge_failed_bodies_and_restore_the_environment() {
+    use mirage_ir::ir::BrickContract;
+    let var = || IrExpr::synth(Ty::Int, IrKind::Var(0));
+    let make = |name: &str, body, contract| {
+        CanonicalBrick::finalize(name.into(), vec!["x".into()], vec![Ty::Int], Ty::Int, contract, body)
+    };
+    let contract = BrickContract {
+        requires: vec![binary(BinOp::Ge, var(), lit(0))],
+        ensures: vec![binary(BinOp::Gt, var(), lit(0))],
+        spend_limit: None,
+    };
+    let leaf = make("leaf", binary(BinOp::Div, lit(10), var()), contract);
+    let call = |b: &CanonicalBrick| {
+        IrExpr::synth(
+            Ty::Int,
+            IrKind::CallBrick {
+                callee_hash: b.merkle_hash.clone(),
+                callee_name: b.name.clone(),
+                args: vec![var()],
+            },
+        )
+    };
+    let middle = make("middle", call(&leaf), BrickContract::default());
+    let root = make("root", call(&middle), BrickContract::default());
+    let all = BTreeMap::from([(leaf.name.clone(), leaf), (middle.name.clone(), middle)]);
+    let index = index_bricks(&all);
+    for (arg, expected, fuel) in [
+        (-1, Err("E012_REQUIRES_FAILED"), 4),
+        (0, Err("E006_DIV_ZERO"), 7),
+        (11, Err("E013_ENSURES_FAILED"), 7),
+        (2, Ok(Value::Int(5)), 7),
+    ] {
+        for initial in [0, u64::MAX - 5] {
+            let mut ev = Evaluator {
+                bricks_by_hash: &index,
+                env: vec![Value::Int(arg)],
+                fuel_used: initial,
+                contracts: ContractMode::All,
+            };
+            let result = ev.eval_brick_body(&root);
+            assert_eq!(result.as_ref().map_err(|e| e.code.as_str()), expected.as_ref().map_err(|e| *e));
+            assert_eq!(ev.fuel_used, initial.saturating_add(fuel));
+            assert_eq!(ev.env, [Value::Int(arg)]);
         }
     }
 }
