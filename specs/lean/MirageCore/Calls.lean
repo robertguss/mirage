@@ -5,7 +5,7 @@ namespace MirageCore.Calls
 
 open CallFuel
 
-/-- A scalar fragment of decoded brick IR. Variables are de Bruijn indices. -/
+/-- A fragment of decoded brick IR. Variables are de Bruijn indices. -/
 inductive Term where
   | lit (value : Val)
   | var (idx : Nat)
@@ -13,6 +13,11 @@ inductive Term where
   | letE (value body : Term)
   | ifE (cond yes no : Term)
   | fold (lo hi : Term) (cap : Int) (init step : Term)
+  | optionSome (inner : Term)
+  | optionNone
+  | resultOk (inner : Term)
+  | resultErr (inner : Term)
+  | matchE (scrutinee : Term) (arms : List (IrPat × Term))
   | call (hash : String) (args : List Term)
 
 structure Definition where
@@ -87,6 +92,16 @@ def dispatch (go : Go) (table : Table) (env : List Val) (hash : String) (args : 
   | none => failWith "E005_CALLEE_MISSING"
   | some brick => child (invoke go brick values)
 
+def matchArms (go : Go) (env : List Val) (sv : Val) : List (IrPat × Term) → Step Val
+  | [] => failWith "E007_MATCH_FAIL"
+  | (pat, body) :: rest =>
+    match pat, sv with
+    | .enumVariant _ v1, .enum _ v2 => if v1 == v2 then go env body else matchArms go env sv rest
+    | .ok, .resultOk inner | .err, .resultErr inner | .some, .optionSome inner =>
+      go (inner :: env) body
+    | .none, .optionNone => go env body
+    | _, _ => matchArms go env sv rest
+
 def iterations (go : Go) (env : List Val) (step : Term) : Nat → Int → Val → Step Val
   | 0, _, acc => pure acc
   | n+1, i, acc => do
@@ -109,11 +124,20 @@ def eval (table : Table) : Nat → Go
     | .binary op left right =>
       let l ← go env left
       match op with
-      | .and => if !(← liftCore l.asBool) then return .bool false
-      | .or => if ← liftCore l.asBool then return .bool true
-      | _ => pure ()
-      let r ← go env right
-      liftCore (evalIr 2 [r, l] (.binary op (.var 1) (.var 0)))
+      | .and =>
+        if !(← liftCore l.asBool) then pure (.bool false)
+        else pure (.bool (← liftCore (← go env right).asBool))
+      | .or =>
+        if ← liftCore l.asBool then pure (.bool true)
+        else pure (.bool (← liftCore (← go env right).asBool))
+      | _ =>
+        let r ← go env right
+        liftCore (evalIr 2 [r, l] (.binary op (.var 1) (.var 0)))
+    | .optionSome e => pure (.optionSome (← go env e))
+    | .optionNone => pure .optionNone
+    | .resultOk e => pure (.resultOk (← go env e))
+    | .resultErr e => pure (.resultErr (← go env e))
+    | .matchE scr arms => matchArms go env (← go env scr) arms
     | .call hash args => dispatch go table env hash args
     | .fold lo hi cap init step =>
       let start ← liftCore (← go env lo).asInt
@@ -181,5 +205,56 @@ theorem missing_callee (go : Go) (table : Table) (env : List Val) (hash : String
     subst r
     change (exact t).2 = true at ok
     simp [absent, Bind.bind, Step.bind, failWith, finish, exact, ok]
+
+def cost (x : Step α) := (exact x.trace).1
+
+private theorem cost_bind (x : Step α) (k : α → Step β) :
+    cost (x >>= k) = cost x + match x.result with
+      | .ok a => cost (k a)
+      | .error _ => 0 := by
+  cases x with
+  | mk r t h =>
+    cases r with
+    | error => rfl
+    | ok =>
+      change (exact t).2 = true at h
+      simp [cost, Bind.bind, Step.bind, exact, h]
+
+theorem clauses_free (go : Go) (env : List Val) (code : String) (terms : List Term) :
+    cost (clauses go env code terms) = 0 := by
+  induction terms with
+  | nil => rfl
+  | cons t ts ih =>
+    rw [clauses, cost_bind]
+    cases (go env t).result with
+    | error => rfl
+    | ok v =>
+      simp only [cost_bind, liftCore, finish]
+      cases v.asBool with
+      | error => rfl
+      | ok b =>
+        cases b
+        · rfl
+        · simpa [cost, Bind.bind, Step.bind, exact, succeeded, Except.mapError] using ih
+
+/-- Clause calls may abort an invocation. Only a started body contributes fuel. -/
+theorem invoke_cost (go : Go) (brick : Definition) (args : List Val) :
+    cost (invoke go brick args) =
+      if args.length != brick.arity then 0
+      else match (clauses go args.reverse "E012_REQUIRES_FAILED" brick.pre).result with
+        | .error _ => 0
+        | .ok _ => cost (go args.reverse brick.body) := by
+  unfold invoke
+  split
+  · rfl
+  · simp only [cost_bind, clauses_free, Nat.zero_add]
+    cases (clauses go args.reverse "E012_REQUIRES_FAILED" brick.pre).result with
+    | error => rfl
+    | ok =>
+      cases (go args.reverse brick.body).result with
+      | error => rfl
+      | ok v =>
+        simp only
+        cases (clauses go (v :: args.reverse) "E013_ENSURES_FAILED" brick.post).result <;> rfl
 
 end MirageCore.Calls

@@ -1,4 +1,5 @@
 import Lean.Data.Json
+import Std.Data.TreeMap
 import MirageCore.Calls
 
 open Lean MirageCore MirageCore.Calls
@@ -23,6 +24,22 @@ partial def parseTerm (j : Json) : Except String Calls.Term := do
   | [.str "bin", .str op, l, r] => pure (.binary (← operator op) (← parseTerm l) (← parseTerm r))
   | [.str "let", v, b] => pure (.letE (← parseTerm v) (← parseTerm b))
   | [.str "if", c, t, f] => pure (.ifE (← parseTerm c) (← parseTerm t) (← parseTerm f))
+  | [.str "enum", .str name, .str variant] => pure (.lit (.enum name variant))
+  | [.str "none"] => pure .optionNone
+  | [.str "some", e] => pure (.optionSome (← parseTerm e))
+  | [.str "ok", e] => pure (.resultOk (← parseTerm e))
+  | [.str "err", e] => pure (.resultErr (← parseTerm e))
+  | [.str "match", scr, .arr arms] =>
+    let parsed ← arms.toList.mapM fun arm => do
+      let (pat, body) ← match (← arm.getArr?).toList with
+        | [.str "enum", .str name, .str variant, b] => pure (IrPat.enumVariant name variant, b)
+        | [.str "some", b] => pure (IrPat.some, b)
+        | [.str "none", b] => pure (IrPat.none, b)
+        | [.str "ok", b] => pure (IrPat.ok, b)
+        | [.str "err", b] => pure (IrPat.err, b)
+        | _ => throw s!"unsupported arm {arm}"
+      pure (pat, ← parseTerm body)
+    pure (.matchE (← parseTerm scr) parsed)
   | [.str "call", .str h, .arr args] => pure (.call h (← args.toList.mapM parseTerm))
   | [.str "fold", lo, hi, cap, init, step] =>
     pure (.fold (← parseTerm lo) (← parseTerm hi) (← fromJson? cap) (← parseTerm init) (← parseTerm step))
@@ -36,16 +53,36 @@ def parseBrick (j : Json) : Except String (String × Definition) := do
   let post ← (← (← j.getObjVal? "post").getArr?).toList.mapM parseTerm
   pure (hash, ⟨arity, pre, body, post⟩)
 
+def callValue : Val → Except String Json
+  | .int v => pure (toJson v)
+  | .bool v => pure (toJson v)
+  | .str v => pure (toJson v)
+  | .enum _ v => pure (toJson v)
+  | .optionNone => pure .null
+  | .optionSome v => do pure (.mkObj [("some", ← callValue v)])
+  | .resultOk v => do pure (.mkObj [("ok", ← callValue v)])
+  | .resultErr v => do pure (.mkObj [("err", ← callValue v)])
+  | _ => throw "unsupported call result"
+
 def outcome : Except String Val → Except String Json
-  | .ok (.int v) => pure (.mkObj [("value", toJson v)])
-  | .ok (.bool v) => pure (.mkObj [("value", toJson v)])
-  | .ok (.str v) => pure (.mkObj [("value", toJson v)])
-  | .ok _ => throw "unsupported call result"
+  | .ok v => do pure (.mkObj [("value", ← callValue v)])
   | .error "MODEL_DEPTH" => throw "Lean call model depth exhausted"
   | .error e => pure (.mkObj [("error", toJson e)])
 
-def checkCalls (data : Json) : Except String Nat := do
+def resultShape : Val → String
+  | .int _ => "Int"
+  | .bool _ => "Bool"
+  | .str _ => "Str"
+  | .enum name _ => name
+  | .optionNone => "None"
+  | .optionSome v => s!"Some({resultShape v})"
+  | .resultOk v => s!"Ok({resultShape v})"
+  | .resultErr v => s!"Err({resultShape v})"
+  | _ => "unsupported"
+
+def checkCalls (data : Json) : Except String (Nat × Json) := do
   let mut count := 0
+  let mut outcomes : Std.TreeMap String Nat := {}
   for group in ← data.getArr? do
     let name ← group.getObjValAs? String "name"
     let table ← (← (← group.getObjVal? "bricks").getArr?).toList.mapM parseBrick
@@ -59,12 +96,18 @@ def checkCalls (data : Json) : Except String Nat := do
       unless actual == (← test.getObjVal? "outcome") && fuel == (← test.getObjValAs? Nat "fuel") &&
           success == succeeded obs.result do
         throw s!"{name} mismatch, Rust {test.compress}, Lean {actual.compress} fuel {fuel}"
+      let label := match obs.result with
+        | .ok v => resultShape v
+        | .error code => code
+      outcomes := outcomes.insert label (outcomes.getD label 0 + 1)
       count := count + 1
   if count == 0 then throw "empty call corpus"
-  pure count
+  pure (count, .mkObj (outcomes.toList.map fun (key, n) => (key, toJson n)))
 
 def main (args : List String) : IO Unit := do
   let [path] := args | throw (IO.userError "expected a call corpus file")
   match Json.parse (← IO.FS.readFile path) >>= checkCalls with
   | .error e => throw (IO.userError e)
-  | .ok count => IO.println s!"[lean] {count} Rust/Lean call outcomes and fuel totals matched"
+  | .ok (count, outcomes) =>
+    IO.println s!"[lean] {count} Rust/Lean call outcomes and fuel totals matched"
+    IO.println s!"CALL_OUTCOMES {outcomes.compress}"

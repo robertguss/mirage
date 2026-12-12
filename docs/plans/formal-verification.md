@@ -13,7 +13,7 @@ JAVA_TOOL_OPTIONS="-Xmx5g -XX:ActiveProcessorCount=4" bash specs/check.sh
 | Evidence | Result on the updated tree |
 | --- | --- |
 | [Rust workspace](../../crates/mirage-cli/tests/verification_regressions.rs) and [gateway](../../spikes/11-multitenant-rbac-gateway/test_spike11.py) | 81 tests and 7 gateway stages passed with Z3 5.5.0 and 4.15.4. |
-| [Lean](../../specs/lean/check.sh) | Clean build. Checked dependencies of 1,884 imported MirageCore theorems, including generated lemmas. 1,051 core comparisons and 222 decoded call executions agreed with Rust. All 85 contract checks passed on each Z3 version. |
+| [Lean](../../specs/lean/check.sh) | Clean build. Checked 46 required declarations and the dependencies of 1,958 imported MirageCore theorems, including generated lemmas. 1,051 core comparisons and 284 decoded call executions agreed with Rust. All 85 contract checks passed on each Z3 version. |
 | [TLA+](../../specs/tla/check.sh) | Six positive configurations and seventeen expected failures. Twenty independent trace mutations rejected. |
 | Kani | Twelve codec harnesses and twenty runtime harnesses passed. All 55 cover properties were reached. The build warns of unsupported constructs outside the verified paths. |
 
@@ -234,16 +234,39 @@ Harnesses without a stated unwind use the default checks and have no input-depen
 | Ordered, different label, wrong arity, missing | 80 | Two nested argument calls can fail independently. Relinking keeps the original label while the hash selects reversed subtraction or a single-argument brick. Removing the target tests a missing hash. |
 | Mixed bindings | 54 | Integers, Booleans and strings, including a Unicode tag, shadowing, short-circuit logic, conditional calls, preconditions and result-dependent postconditions. |
 | Fold | 88 | Zero-argument initializer, zero through eight iterations, invalid ranges, repeated child calls and errors in a later iteration. |
+| Nested results and matching | 32 | Return `Ok(Some(n))`, `Ok(None)` or `Err("offline")` directly, then match the same values in another entry point. Check shadowing, restoration after a match and skipped failures in unselected arms. |
+| Enum matching | 6 | Three checked executions and three with an arm removed from the IR after checking. The test recalculates the hash and round-trips the altered brick through the codec. Two executions reach the missing arm. |
+| Calls inside clauses | 24 | Both clauses can call a helper that calls a second brick with its own contract. Check short-circuiting, nested failures, division by zero and result binding. Rust independently checks zero or three units of body fuel on each input. |
 
-All 116 values and 106 errors matched. The errors comprised 41 divisions by zero, 22 overflows, 16 loop bounds failures, 12 missing callees, 12 arity failures, two rejected preconditions and one rejected postcondition. For `delta(divide(0), increment(i64::MAX))` with a missing target, both evaluators stopped at division by zero after six units. In temporary copies, the comparison rejected independent changes to fuel, output, target hash, argument order, postconditions and fold cap.
+All 161 values and 123 errors matched. The `CALL_OUTCOMES` report distinguishes 145 integers, seven `Ok(Some(Int))`, one `Ok(None)` and eight `Err(Str)` values from evaluator errors. The errors comprised 44 divisions by zero, 26 overflows, 16 loop bounds failures, 12 missing callees, 12 arity failures, seven rejected preconditions, four rejected postconditions and two missing match arms. For `delta(divide(0), increment(i64::MAX))` with a missing target, both evaluators stopped at division by zero after six units. In temporary copies, the comparison rejected independent changes to fuel, output, target hash, argument order, postconditions and fold cap.
 
-**Boundary.** These comparisons use a hand-written translation of decoded IR, a table of supplied hashes and a Lean depth limit of 128. The model handles scalar literals, variables, binary expressions, lets, branches, folds and checked calls. The existing checker soundness proofs apply to the original core. The tests sample the Rust dispatcher and real hash lookup. They do not prove correspondence for every Rust program, validate hash computation in Lean or cover recursive cycles.
+#### Agreement between the Lean evaluators
+
+[Agreement proofs](../../specs/lean/MirageCore/CallAgreement.lean) · [Core evaluation](../../specs/lean/MirageCore/Eval.lean) · [Call evaluation and cost](../../specs/lean/MirageCore/Calls.lean) · [Required declarations](../../specs/lean/Audit.lean)
+
+- [x] `eval_agrees` proves equal values or error codes for any environment and brick table when the two syntax trees satisfy `Shared`. This relation preserves operators, binders and ordered match arms. Its depth index must cover every syntax path, including unselected branches. The induction handles arbitrary fold iterations and arm lists, including a failed match. The theorem compares results. The core evaluator has no additive fuel meter.
+- [x] `entry_agrees` specializes the result to the core brick runner at depth 2,048 and a matching-arity entry with empty contracts. Both evaluators reverse the argument list before evaluating the body.
+- [x] `invoke_success` proves that a successful invocation returns exactly its body's value. Even when clauses call other bricks, `invoke_typed`, `invoke_pii_noninterference` and `invoke_camel_integrity` transfer the [core type](../../specs/lean/MirageCore/TypeSafety.lean#L133) and [two-run](../../specs/lean/MirageCore/Noninterference.lean#L124) guarantees to successful invocations with a checked, shared body at depth 2,048. The type result requires typed arguments. The two-run results require two successes, the corresponding input agreement and output conditions, and the CaMeL theorem retains the restriction on sanitizers.
+- [x] `clauses_free` and `invoke_cost` prove that evaluating clauses contributes zero body fuel even when a clause calls another brick. An arity or precondition failure consumes zero. Once the body starts, its executed work counts even if it or a postcondition fails. In the nested clause fixture, division by zero in the precondition costs zero at input 0 and the same error in the postcondition costs three at input 2.
+
+| Feature | Lean agreement proof | Decoded Rust comparison |
+| --- | --- | --- |
+| Integer, Boolean, string and enum literals, variables, binary operators, lets and branches | All related terms, including short-circuit logic | Selected inputs and branches |
+| Options, results and matches | Both constructors of each type and all five pattern forms | Nested returned values, shadowing, enum branches and a missing arm |
+| Folds | Initializer, range limit, iteration and accumulator bindings | Repeated calls and invalid spans |
+| Calls and contracts | Separate dispatch and cost theorems. The core has no calls or contract execution. | Hash resolution, error order, preconditions, postconditions and exact body fuel |
+| Unary operators, builtins, records and fields | Core only | Outside this comparison |
+| Maps, bytes and field bounds | Outside the shared fragment | Outside this comparison |
+
+**Negative controls.** In temporary copies, Lean rejected wrapping a value in `Ok` in place of `Some`, omitting the payload binding, charging for clauses and replacing the body value with zero after a successful postcondition. The decoded comparison independently rejected six changes to a nested result, a binder index, an enum pattern, a precondition, a postcondition and a failed call's fuel.
+
+**Boundary.** The 284 executions use scalar entry arguments, a hand-written translation of decoded IR, supplied hashes and a Lean recursion limit of 128. The runner rejects depth exhaustion. The proof does not verify this translation, the Rust dispatcher or hash computation. The transferred guarantees exclude calls inside the body. They do not establish that two runs both succeed, fail identically or consume equal fuel. Contract rejection can depend on inputs. Cyclic call graphs remain outside these checks.
 
 #### Remaining verification work
 
 - [ ] **Kani.** Extend the fixed layouts to variable tree shapes and owned mixed values. Connect the proofs to full type and expression dispatch, multiple records, contracts, hash checks and label restoration.
-- [ ] **Evaluator.** Extend the call model and comparisons to option and result construction, matching and calls inside contract clauses. Prove agreement with the core evaluator on the shared call-free fragment under sufficient recursion depth.
-- [ ] **Correspondence.** Maintain a Rust-to-Lean feature matrix for maps, bytes, calls, contracts, field bounds and resource limits. Add result construction and matching, nested records and options, mixed bindings, boundary depths and multiple deterministic seeds. Save minimized discrepancies with the seed and both oracle outputs.
+- [ ] **Evaluator.** Extend the shared relation, call model and comparisons to unary operators, record construction and field access. Test nested records containing options, missing fields and failed field expressions.
+- [ ] **Correspondence.** Extend the feature matrix to resource limits and individual builtins. Add structured entry arguments, boundary depths and multiple deterministic seeds. Save minimized discrepancies with the seed and both oracle outputs.
 
 **Done when** each new property has a named passing harness or an explicit open limitation, and the differential report lists observed constructor and error coverage. Keep counts of proofs, bounded checks and sampled programs separate.
 
