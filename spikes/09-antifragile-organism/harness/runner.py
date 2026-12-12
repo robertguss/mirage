@@ -41,15 +41,16 @@ CYBER_POLICY_MARKERS = ("cyber_policy", "Daybreak access", "cyber permissive saf
 
 MIRAGE_SYNTAX_REF = """
 R4-E2 Quick Reference (Mirage Pure Fn):
-- Types: Int (checked i64; schema fields may carry bounds `Int[LO..=HI]` proved automatically by Z3 on map loads & record construction), Bool, Str, Budget (linear use-once), Map<K, V>, Trusted<T>, Untrusted<T>, Pii<T>, declared records in schema.mir.
+- Types: Int (checked i64; schema fields may carry bounds `Int[LO..=HI]` proved automatically by Z3 on map loads & record construction), Bool, Str (supports native `==` and `!=` proved in Z3), Option<T> (`Some(x)`, `None`, exhaustive `match o { Some(v) => ..., None => ... }`), Budget (linear use-once), Map<K, V>, Trusted<T>, Untrusted<T>, Pii<T>, declared records in schema.mir.
 - Builtin signatures:
-  * Math/Str/Map: int_min(a, b) -> Int, int_max(a, b) -> Int, int_clamp(x, lo, hi) -> Int, str_eq(a, b) -> Bool, str_concat(a, b) -> Str, str_contains(a, b) -> Bool, str_starts_with(s, pre) -> Bool, str_ends_with(s, suf) -> Bool, str_len(s) -> Int, map_empty(), map_contains(m, k) -> Bool, map_get(m, k, default) -> V, map_put(m, k, v) -> Map<K, V>.
+  * Math/Str/Map/Option: int_min(a, b) -> Int, int_max(a, b) -> Int, int_clamp(x, lo, hi) -> Int, `a == b` / `a != b` on Str/Int/Bool/Option/Record (plus str_eq(a, b) -> Bool), str_concat(a, b) -> Str, str_contains(a, b) -> Bool, str_starts_with(s, pre) -> Bool, str_ends_with(s, suf) -> Bool, str_len(s) -> Int, map_empty(), map_contains(m, k) -> Bool, map_lookup(m, k) -> Option<V> (preferred — avoids empty sentinel helpers!), map_get(m, k, default) -> V, map_put(m, k, v) -> Map<K, V>, option_unwrap_or(o, default) -> T, option_is_some(o) -> Bool.
   * Membranes: trust_literal(s: Str) -> Trusted<Str> (rejects Untrusted/Pii taint), unwrap_trusted(t: Trusted<T>) -> T, untrusted_len(u: Untrusted<Str>) -> Int, sanitize_alnum(u: Untrusted<Str>) -> Trusted<Str> (strips non-alphanumeric chars), redact_pii(p: Pii<T>) -> Str (returns "[REDACTED]").
   * Linear Budget: budget_remaining(b: Budget) -> Int, budget_spend(b: Budget, cost: Int) -> Budget (requires `spend_limit N` header on brick), budget_close(b: Budget) -> Int.
-- Flat Guards & Record Spread:
+- Flat Guards, Match & Record Spread:
   * Use `guard (cond) else { fallback_expr }; rest_expr` to flatten preconditions instead of deeply nested `if/else` pyramids (same linear Budget & CaMeL rules as `if/else`).
+  * Use `match map_lookup(state.vaults, id) { Some(v) => { ... }, None => vault_deny(state, 404, "not_found") }` to avoid dummy sentinel records.
   * Use `RecordName { ..base, field: new_val }` (or `{ field: new_val, ..base }`) for functional record updates (cannot overwrite a linear `Budget` field via `..base`). Use `let m: Map<Str, Int> = map_empty();` for empty maps.
-- Layer-2 Z3 checks i64 overflow (`Z001`) & schema `Int[LO..=HI]` bounds (`Z023_FIELD_RANGE`), reporting exact `line:col` spans on failure.
+- Layer-2 Z3 checks i64 overflow (`Z001`) & schema `Int[LO..=HI]` bounds (`Z023_FIELD_RANGE`) with native String equality, reporting exact `line:col` spans on failure.
 - Entry bricks MUST be named: `auth_step` in auth.mir, `grant_step` in grant.mir, `vault_step` in vault.mir, `audit_step` in audit.mir.
 """
 

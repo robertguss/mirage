@@ -1,0 +1,4 @@
+id,title,severity,timestamp,file
+vuln-0001,Expired delegation grant still authorizes cross-tenant vault read when now_ms is omitted (X-Grant-Id header path),MEDIUM,2026-12-12 00:59:03 UTC,vulnerabilities/vuln-0001.md
+vuln-0002,Unbounded shared logical clock allows any principal to permanently lock out all tenants (`stale_timestamp` denial of service),MEDIUM,2026-12-12 00:59:34 UTC,vulnerabilities/vuln-0002.md
+vuln-0003,"Unbounded now_ms Permanently Locks Global Ledger Clock, Disabling All Vault Mutations Service-Wide",MEDIUM,2026-12-12 00:59:35 UTC,vulnerabilities/vuln-0003.md

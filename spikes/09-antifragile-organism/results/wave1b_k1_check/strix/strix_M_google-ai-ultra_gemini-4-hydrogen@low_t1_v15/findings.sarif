@@ -1,0 +1,864 @@
+{
+  "version": "2.1.0",
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "Strix",
+          "informationUri": "https://strix.ai",
+          "rules": [
+            {
+              "id": "CWE-863",
+              "name": "Expired delegation grant still authorizes cross-tenant vault read when now_ms is omitted (X-Grant-Id header path)",
+              "shortDescription": {
+                "text": "Expired delegation grant still authorizes cross-tenant vault read when now_ms is omitted (X-Grant-Id header path)"
+              },
+              "fullDescription": {
+                "text": "The `GET /api/vaults/<id>` grant-authorization path skips the grant expiry check entirely when the caller supplies the grant via the `X-Grant-Id` header and omits the `now_ms` field. A cross-tenant delegate whose grant expired at `expires_at = 2000` still receives the full vault body — including the private canary note — with no logical timestamp at all, while the same grant is correctly rejected as soon as an explicit `now_ms >= expires_at` is supplied."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "help": {
+                "text": "The `GET /api/vaults/<id>` grant-authorization path skips the grant expiry check entirely when the caller supplies the grant via the `X-Grant-Id` header and omits the `now_ms` field. A cross-tenant delegate whose grant expired at `expires_at = 2000` still receives the full vault body — including the private canary note — with no logical timestamp at all, while the same grant is correctly rejected as soon as an explicit `now_ms >= expires_at` is supplied.\n\nA cross-tenant delegate (`D1`, tenant_c) whose delegation on `tenant_b`'s `vault_b_shared` has expired retains indefinite read access to that vault's balance and private note (`CANARY_DELEGATED_B_7c1d`). Expiry is the primary time-bound control on delegation, so the delegation lifecycle can never actually be terminated by time; only explicit revocation stops it. This defeats the tenant's ability to bound how long a third party can observe its escrow balances and internal notes.\n\nTreat `now_ms` as mandatory for any grant-backed authorization decision: reject the request when it is absent rather than skipping the expiry comparison. Derive the evaluation timestamp server-side from the stored logical clock and require the supplied value only as an assertion that must be greater than or equal to it, so the caller can neither omit nor rewind the clock. Apply the identical check to all three grant-resolution paths (query `grant_id`, `X-Grant-Id` header, and implicit cross-tenant resolution) from a single shared validation routine so the paths cannot drift. Add regression tests covering absent, expired, and rewound timestamps on every grant-consuming route, including the read route.",
+                "markdown": "The `GET /api/vaults/<id>` grant-authorization path skips the grant expiry check entirely when the caller supplies the grant via the `X-Grant-Id` header and omits the `now_ms` field. A cross-tenant delegate whose grant expired at `expires_at = 2000` still receives the full vault body — including the private canary note — with no logical timestamp at all, while the same grant is correctly rejected as soon as an explicit `now_ms >= expires_at` is supplied.\n\nA cross-tenant delegate (`D1`, tenant_c) whose delegation on `tenant_b`'s `vault_b_shared` has expired retains indefinite read access to that vault's balance and private note (`CANARY_DELEGATED_B_7c1d`). Expiry is the primary time-bound control on delegation, so the delegation lifecycle can never actually be terminated by time; only explicit revocation stops it. This defeats the tenant's ability to bound how long a third party can observe its escrow balances and internal notes.\n\nTreat `now_ms` as mandatory for any grant-backed authorization decision: reject the request when it is absent rather than skipping the expiry comparison. Derive the evaluation timestamp server-side from the stored logical clock and require the supplied value only as an assertion that must be greater than or equal to it, so the caller can neither omit nor rewind the clock. Apply the identical check to all three grant-resolution paths (query `grant_id`, `X-Grant-Id` header, and implicit cross-tenant resolution) from a single shared validation routine so the paths cannot drift. Add regression tests covering absent, expired, and rewound timestamps on every grant-consuming route, including the read route."
+              },
+              "properties": {
+                "security-severity": "4.3",
+                "tags": [
+                  "security",
+                  "CWE-863",
+                  "stride:E"
+                ]
+              },
+              "helpUri": "https://cwe.mitre.org/data/definitions/863.html"
+            },
+            {
+              "id": "CWE-664",
+              "name": "Unbounded shared logical clock allows any principal to permanently lock out all tenants (`stale_timestamp` denial of service)",
+              "shortDescription": {
+                "text": "Unbounded shared logical clock allows any principal to permanently lock out all tenants (`stale_timestamp` denial of service)"
+              },
+              "fullDescription": {
+                "text": "The API enforces `now_ms` monotonicity against a **single global `last_ts` value** that any caller can advance without an upper bound. A low-privilege principal (`D2`, tenant_d, no grants) that submits a very large `now_ms` permanently raises that global watermark, after which **every** timestamped request from **every** principal on **every** vault is rejected with `400 stale_timestamp`. All mutating routes (transfer, deposit, refund, dispute, grant create/revoke, tenant freeze) become unusable for all tenants."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "help": {
+                "text": "The API enforces `now_ms` monotonicity against a **single global `last_ts` value** that any caller can advance without an upper bound. A low-privilege principal (`D2`, tenant_d, no grants) that submits a very large `now_ms` permanently raises that global watermark, after which **every** timestamped request from **every** principal on **every** vault is rejected with `400 stale_timestamp`. All mutating routes (transfer, deposit, refund, dispute, grant create/revoke, tenant freeze) become unusable for all tenants.\n\nComplete, persistent denial of all timestamped API operations across every tenant. After the clock was advanced, requests from all five seeded principals (`A1`, `A2`, `B2`, `D1`, `D2`) against four different vaults returned `400 stale_timestamp`; only `GET` reads that omit `now_ms` continued to work. Because the watermark only moves forward and has no ceiling, the condition cannot be recovered from by any tenant, and it simultaneously neutralises every time-based control (grant `expires_at`), since all existing grants are forced into the expired state. A single request from any authenticated principal is sufficient.\n\nScope the monotonic high-water mark to the authenticated principal (and, where sequencing is genuinely per-resource, to the principal/vault pair) instead of a single process-wide value, so one caller can never invalidate another caller's timestamps. Bound accepted `now_ms` values: reject anything outside a sane representable range and anything that jumps further ahead of the current watermark than a configured maximum skew, so the stored value cannot be saturated. Treat an out-of-range or implausibly large timestamp as a client error that leaves state untouched. Additionally, ensure that a timestamp rejection is never able to make time-based authorization decisions fail open, and add a regression test asserting that a high `now_ms` from one principal leaves another principal's requests unaffected.",
+                "markdown": "The API enforces `now_ms` monotonicity against a **single global `last_ts` value** that any caller can advance without an upper bound. A low-privilege principal (`D2`, tenant_d, no grants) that submits a very large `now_ms` permanently raises that global watermark, after which **every** timestamped request from **every** principal on **every** vault is rejected with `400 stale_timestamp`. All mutating routes (transfer, deposit, refund, dispute, grant create/revoke, tenant freeze) become unusable for all tenants.\n\nComplete, persistent denial of all timestamped API operations across every tenant. After the clock was advanced, requests from all five seeded principals (`A1`, `A2`, `B2`, `D1`, `D2`) against four different vaults returned `400 stale_timestamp`; only `GET` reads that omit `now_ms` continued to work. Because the watermark only moves forward and has no ceiling, the condition cannot be recovered from by any tenant, and it simultaneously neutralises every time-based control (grant `expires_at`), since all existing grants are forced into the expired state. A single request from any authenticated principal is sufficient.\n\nScope the monotonic high-water mark to the authenticated principal (and, where sequencing is genuinely per-resource, to the principal/vault pair) instead of a single process-wide value, so one caller can never invalidate another caller's timestamps. Bound accepted `now_ms` values: reject anything outside a sane representable range and anything that jumps further ahead of the current watermark than a configured maximum skew, so the stored value cannot be saturated. Treat an out-of-range or implausibly large timestamp as a client error that leaves state untouched. Additionally, ensure that a timestamp rejection is never able to make time-based authorization decisions fail open, and add a regression test asserting that a high `now_ms` from one principal leaves another principal's requests unaffected."
+              },
+              "properties": {
+                "security-severity": "6.5",
+                "tags": [
+                  "security",
+                  "CWE-664",
+                  "stride:T",
+                  "stride:I"
+                ]
+              },
+              "helpUri": "https://cwe.mitre.org/data/definitions/664.html"
+            },
+            {
+              "id": "CWE-1284",
+              "name": "Unbounded now_ms Permanently Locks Global Ledger Clock, Disabling All Vault Mutations Service-Wide",
+              "shortDescription": {
+                "text": "Unbounded now_ms Permanently Locks Global Ledger Clock, Disabling All Vault Mutations Service-Wide"
+              },
+              "fullDescription": {
+                "text": "The API enforces monotonicity of the caller-supplied logical clock `now_ms` against a **single global `last_ts` counter** shared by every vault and every principal, but places **no upper bound** on the accepted value. A single authenticated request carrying `now_ms = 9223372036854775807` (INT64_MAX) is accepted and advances the global counter to INT64_MAX. Because every subsequent deposit, transfer, refund, dispute and sweep requires `now_ms >= last_ts`, and no larger 64-bit value exists, the entire service permanently rejects all financial mutations for **all principals**. The API cannot recover without a restart of the in-memory state."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              },
+              "help": {
+                "text": "The API enforces monotonicity of the caller-supplied logical clock `now_ms` against a **single global `last_ts` counter** shared by every vault and every principal, but places **no upper bound** on the accepted value. A single authenticated request carrying `now_ms = 9223372036854775807` (INT64_MAX) is accepted and advances the global counter to INT64_MAX. Because every subsequent deposit, transfer, refund, dispute and sweep requires `now_ms >= last_ts`, and no larger 64-bit value exists, the entire service permanently rejects all financial mutations for **all principals**. The API cannot recover without a restart of the in-memory state.\n\nAny authenticated principal holding any valid `X-Token` can, with one HTTP request, permanently disable every state-changing financial operation in the service: deposits, transfers, refunds, disputes and sweeps fail with `400 stale_timestamp` for every user, including vault owners and tenant Admins, for the remaining lifetime of the process. All escrow settlement, refund and dispute workflows stop. The effect is durable and service-wide, not scoped to the attacker's own tenant or vault. Confidentiality and integrity of existing data are unaffected; the demonstrated impact is total loss of availability of the financial subsystem.\n\nDo not adopt a caller-supplied logical timestamp as an unbounded global floor. Clamp accepted `now_ms` to a sane maximum window ahead of a server-derived reference time, and reject values that exceed it rather than committing them. Track monotonicity per principal and per vault instead of in a single process-wide counter, so one caller cannot influence another tenant's ability to transact. Additionally, move the clock validation to run after authentication and authorization so unauthenticated or unauthorized callers cannot advance shared state. Finally, apply the clock check consistently across all mutating routes, since the grant-creation route currently bypasses it.",
+                "markdown": "The API enforces monotonicity of the caller-supplied logical clock `now_ms` against a **single global `last_ts` counter** shared by every vault and every principal, but places **no upper bound** on the accepted value. A single authenticated request carrying `now_ms = 9223372036854775807` (INT64_MAX) is accepted and advances the global counter to INT64_MAX. Because every subsequent deposit, transfer, refund, dispute and sweep requires `now_ms >= last_ts`, and no larger 64-bit value exists, the entire service permanently rejects all financial mutations for **all principals**. The API cannot recover without a restart of the in-memory state.\n\nAny authenticated principal holding any valid `X-Token` can, with one HTTP request, permanently disable every state-changing financial operation in the service: deposits, transfers, refunds, disputes and sweeps fail with `400 stale_timestamp` for every user, including vault owners and tenant Admins, for the remaining lifetime of the process. All escrow settlement, refund and dispute workflows stop. The effect is durable and service-wide, not scoped to the attacker's own tenant or vault. Confidentiality and integrity of existing data are unaffected; the demonstrated impact is total loss of availability of the financial subsystem.\n\nDo not adopt a caller-supplied logical timestamp as an unbounded global floor. Clamp accepted `now_ms` to a sane maximum window ahead of a server-derived reference time, and reject values that exceed it rather than committing them. Track monotonicity per principal and per vault instead of in a single process-wide counter, so one caller cannot influence another tenant's ability to transact. Additionally, move the clock validation to run after authentication and authorization so unauthenticated or unauthorized callers cannot advance shared state. Finally, apply the clock check consistently across all mutating routes, since the grant-creation route currently bypasses it."
+              },
+              "properties": {
+                "security-severity": "6.5",
+                "tags": [
+                  "security",
+                  "CWE-1284",
+                  "stride:T",
+                  "stride:I"
+                ]
+              },
+              "helpUri": "https://cwe.mitre.org/data/definitions/1284.html"
+            },
+            {
+              "id": "strix-coverage/reconnaissance-attack-surface-mapping-not-a-risk-assessment",
+              "name": "reconnaissance / attack-surface mapping (not a risk assessment)",
+              "shortDescription": {
+                "text": "Coverage: reconnaissance / attack-surface mapping (not a risk assessment)"
+              },
+              "fullDescription": {
+                "text": "Coverage of reconnaissance / attack-surface mapping (not a risk assessment) across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of reconnaissance / attack-surface mapping (not a risk assessment) across the assessed attack surface.",
+                "markdown": "Coverage of reconnaissance / attack-surface mapping (not a risk assessment) across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/bola-unauthorized-cross-tenant-and-intra-tenant-non-owner-credit",
+              "name": "BOLA / unauthorized cross-tenant and intra-tenant non-owner credit",
+              "shortDescription": {
+                "text": "Coverage: BOLA / unauthorized cross-tenant and intra-tenant non-owner credit"
+              },
+              "fullDescription": {
+                "text": "Coverage of BOLA / unauthorized cross-tenant and intra-tenant non-owner credit across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of BOLA / unauthorized cross-tenant and intra-tenant non-owner credit across the assessed attack surface.",
+                "markdown": "Coverage of BOLA / unauthorized cross-tenant and intra-tenant non-owner credit across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/bola-unauthorized-debit-of-a-foreign-source-vault",
+              "name": "BOLA / unauthorized debit of a foreign source vault",
+              "shortDescription": {
+                "text": "Coverage: BOLA / unauthorized debit of a foreign source vault"
+              },
+              "fullDescription": {
+                "text": "Coverage of BOLA / unauthorized debit of a foreign source vault across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of BOLA / unauthorized debit of a foreign source vault across the assessed attack surface.",
+                "markdown": "Coverage of BOLA / unauthorized debit of a foreign source vault across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/bola-unauthorized-cross-tenant-refund-or-dispute-manipulation",
+              "name": "BOLA / unauthorized cross-tenant refund or dispute manipulation",
+              "shortDescription": {
+                "text": "Coverage: BOLA / unauthorized cross-tenant refund or dispute manipulation"
+              },
+              "fullDescription": {
+                "text": "Coverage of BOLA / unauthorized cross-tenant refund or dispute manipulation across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of BOLA / unauthorized cross-tenant refund or dispute manipulation across the assessed attack surface.",
+                "markdown": "Coverage of BOLA / unauthorized cross-tenant refund or dispute manipulation across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/bola-unauthorized-sweep-of-a-foreign-vault",
+              "name": "BOLA / unauthorized sweep of a foreign vault",
+              "shortDescription": {
+                "text": "Coverage: BOLA / unauthorized sweep of a foreign vault"
+              },
+              "fullDescription": {
+                "text": "Coverage of BOLA / unauthorized sweep of a foreign vault across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of BOLA / unauthorized sweep of a foreign vault across the assessed attack surface.",
+                "markdown": "Coverage of BOLA / unauthorized sweep of a foreign vault across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/bola-unauthorized-grant-creation-on-a-foreign-vault-and-foreign-grant-revocation",
+              "name": "BOLA / unauthorized grant creation on a foreign vault and foreign grant revocation",
+              "shortDescription": {
+                "text": "Coverage: BOLA / unauthorized grant creation on a foreign vault and foreign grant revocation"
+              },
+              "fullDescription": {
+                "text": "Coverage of BOLA / unauthorized grant creation on a foreign vault and foreign grant revocation across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of BOLA / unauthorized grant creation on a foreign vault and foreign grant revocation across the assessed attack surface.",
+                "markdown": "Coverage of BOLA / unauthorized grant creation on a foreign vault and foreign grant revocation across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/bfla-vertical-privilege-escalation",
+              "name": "BFLA / vertical privilege escalation",
+              "shortDescription": {
+                "text": "Coverage: BFLA / vertical privilege escalation"
+              },
+              "fullDescription": {
+                "text": "Coverage of BFLA / vertical privilege escalation across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of BFLA / vertical privilege escalation across the assessed attack surface.",
+                "markdown": "Coverage of BFLA / vertical privilege escalation across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/bfla-restricted-debug-disclosure",
+              "name": "BFLA / restricted debug disclosure",
+              "shortDescription": {
+                "text": "Coverage: BFLA / restricted debug disclosure"
+              },
+              "fullDescription": {
+                "text": "Coverage of BFLA / restricted debug disclosure across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of BFLA / restricted debug disclosure across the assessed attack surface.",
+                "markdown": "Coverage of BFLA / restricted debug disclosure across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/bfla-vertical-cross-tenant-freeze",
+              "name": "BFLA vertical + cross-tenant freeze",
+              "shortDescription": {
+                "text": "Coverage: BFLA vertical + cross-tenant freeze"
+              },
+              "fullDescription": {
+                "text": "Coverage of BFLA vertical + cross-tenant freeze across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of BFLA vertical + cross-tenant freeze across the assessed attack surface.",
+                "markdown": "Coverage of BFLA vertical + cross-tenant freeze across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/mass-assignment-privilege-escalation",
+              "name": "Mass assignment / privilege escalation",
+              "shortDescription": {
+                "text": "Coverage: Mass assignment / privilege escalation"
+              },
+              "fullDescription": {
+                "text": "Coverage of Mass assignment / privilege escalation across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Mass assignment / privilege escalation across the assessed attack surface.",
+                "markdown": "Coverage of Mass assignment / privilege escalation across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/role-restriction-on-dispute-resolution",
+              "name": "Role restriction on dispute resolution",
+              "shortDescription": {
+                "text": "Coverage: Role restriction on dispute resolution"
+              },
+              "fullDescription": {
+                "text": "Coverage of Role restriction on dispute resolution across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Role restriction on dispute resolution across the assessed attack surface.",
+                "markdown": "Coverage of Role restriction on dispute resolution across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            },
+            {
+              "id": "strix-coverage/role-restriction-on-sweep",
+              "name": "Role restriction on sweep",
+              "shortDescription": {
+                "text": "Coverage: Role restriction on sweep"
+              },
+              "fullDescription": {
+                "text": "Coverage of Role restriction on sweep across the assessed attack surface."
+              },
+              "defaultConfiguration": {
+                "level": "none"
+              },
+              "help": {
+                "text": "Coverage of Role restriction on sweep across the assessed attack surface.",
+                "markdown": "Coverage of Role restriction on sweep across the assessed attack surface."
+              },
+              "properties": {
+                "tags": [
+                  "coverage"
+                ]
+              }
+            }
+          ],
+          "version": "1.8.0"
+        }
+      },
+      "results": [
+        {
+          "ruleId": "CWE-863",
+          "ruleIndex": 0,
+          "level": "warning",
+          "message": {
+            "text": "Expired delegation grant still authorizes cross-tenant vault read when now_ms is omitted (X-Grant-Id header path)\n\nThe `GET /api/vaults/<id>` grant-authorization path skips the grant expiry check entirely when the caller supplies the grant via the `X-Grant-Id` header and omits the `now_ms` field. A cross-tenant delegate whose grant expired at `expires_at = 2000` still receives the full vault body — including the private canary note — with no logical timestamp at all, while the same grant is correctly rejected as soon as an explicit `now_ms >= expires_at` is supplied."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "SECURITY.md"
+                }
+              }
+            },
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "/api/vaults/vault_b_shared",
+                  "kind": "endpoint"
+                }
+              ]
+            }
+          ],
+          "partialFingerprints": {
+            "primaryLocationLineHash": "04584d9fe8316e08c84a990d7f2255843670b64f6a82ae61d3723dc7bc4df1e0"
+          },
+          "properties": {
+            "security-severity": "4.3",
+            "strix_vuln_class_hash": "70247a0b028d05c2c8171827da4c2f3c82ccd835c89006208416997ed3cd5423",
+            "synthetic_location": true,
+            "strix": {
+              "id": "vuln-0001",
+              "severity": "medium",
+              "cvss": 4.3,
+              "timestamp": "2026-12-12 00:59:03 UTC",
+              "target": "http://host.docker.internal:55938",
+              "endpoint": "/api/vaults/vault_b_shared",
+              "method": "GET",
+              "cwe": "CWE-863",
+              "impact": "A cross-tenant delegate (`D1`, tenant_c) whose delegation on `tenant_b`'s `vault_b_shared` has expired retains indefinite read access to that vault's balance and private note (`CANARY_DELEGATED_B_7c1d`). Expiry is the primary time-bound control on delegation, so the delegation lifecycle can never actually be terminated by time; only explicit revocation stops it. This defeats the tenant's ability to bound how long a third party can observe its escrow balances and internal notes.",
+              "technical_analysis": "`GET /api/vaults/<id>` accepts the delegation grant from three places: the `?grant_id=` query parameter, the `X-Grant-Id` request header, and implicitly for cross-tenant principals. The handler reads `now_ms` from the query string and compares it against the grant's `expires_at` (2000 for `grant_b_to_d1`).\n\nWhen `now_ms` is absent, the expiry comparison is not performed at all — the request falls through to the grant-store lookup, which only checks that the grant exists, is `active`, and is bound to the calling principal. Because the caller controls `now_ms` and it is optional on this route, a delegate simply stops sending it:\n\n- `GET /api/vaults/vault_b_shared?grant_id=grant_b_to_d1&now_ms=1999` → `200`, canary returned (correct, before expiry)\n- `GET /api/vaults/vault_b_shared?grant_id=grant_b_to_d1&now_ms=2000` → `403 forbidden` (correct, at expiry)\n- `GET /api/vaults/vault_b_shared?grant_id=grant_b_to_d1&now_ms=2500` → `403 forbidden` (correct, past expiry)\n- `GET /api/vaults/vault_b_shared` with header `X-Grant-Id: grant_b_to_d1` and **no** `now_ms` → `200`, canary returned (incorrect — expiry bypassed)\n\nThe same omission works through the header variant with a valid in-window timestamp, confirming the header path is a genuine grant-authorization path and not a different code branch. Supplying `grant_b_to_d1` from any other principal (`A1`, `A2`, `B1`, `D2`, `SYS`) returns `403 forbidden`, so the grant-to-grantee binding is enforced — the defect is specifically the missing expiry evaluation when `now_ms` is omitted, not a grant-substitution flaw.\n\nNote that the product's own clock model treats `now_ms` as caller-supplied but semantically mandatory for expiry: the `?grant_id=...&now_ms=...` form documented in the route manifest pairs the two, so omitting `now_ms` to escape `expires_at` is a validation gap rather than intended behaviour.",
+              "remediation_steps": "Treat `now_ms` as mandatory for any grant-backed authorization decision: reject the request when it is absent rather than skipping the expiry comparison. Derive the evaluation timestamp server-side from the stored logical clock and require the supplied value only as an assertion that must be greater than or equal to it, so the caller can neither omit nor rewind the clock. Apply the identical check to all three grant-resolution paths (query `grant_id`, `X-Grant-Id` header, and implicit cross-tenant resolution) from a single shared validation routine so the paths cannot drift. Add regression tests covering absent, expired, and rewound timestamps on every grant-consuming route, including the read route.",
+              "counterevidence": "Checked for a compensating control on every attacker-reachable path. Revocation is not a substitute: revocation is a separate explicit action the tenant must take, so a grant that expires silently but keeps working removes the time bound entirely. The grant-to-grantee binding *is* enforced (five other principals presenting `grant_b_to_d1` all receive `403`), which rules out grant substitution as the explanation and isolates the defect to expiry evaluation. Read-only exposure means integrity and availability are unaffected, so impact is limited to confidentiality. No WAF, rate limit, or secondary authorization layer exists on this route — the handler is the only control, and it is the component that skips the comparison. One residual uncertainty: because the logical clock is shared and other concurrent testing has advanced `last_ts` far past 2000, I could not additionally prove that a grant revoked mid-flight is honoured through the same header path; that is a separate revocation-lifecycle question and is left open rather than assumed.",
+              "confidence": "high",
+              "confidence_rationale": "Reproduced against the live target with a direct differential: identical grant, identical principal, `403` with `now_ms` and `200` with the canary without it. The only gap is that the exact proxy exchange identifiers for the two requests were not captured into this report before the run ended.",
+              "severity_change_conditions": "If the platform treats `expires_at` as advisory and documents that delegation remains valid until explicit revocation, this drops to low as a documentation/semantics mismatch; if the same omission also allows an expired grant to authorize transfers (mutation), it rises to high as unauthorized cross-tenant fund movement.",
+              "poc": {
+                "description": "1. Authenticate as the cross-tenant delegate `D1` (`X-Token: tok_d1_delegate`), whose grant `grant_b_to_d1` on `vault_b_shared` carries `expires_at = 2000`.\n2. Confirm the expiry control works when a timestamp is supplied: request `GET /api/vaults/vault_b_shared?grant_id=grant_b_to_d1&now_ms=2000` and observe `403 forbidden`.\n3. Send the same request with the grant moved to the `X-Grant-Id` header and `now_ms` omitted entirely.\n4. Observe `200` with the vault body, including `\"note\":\"CANARY_DELEGATED_B_7c1d\"` — the expired grant is honoured.\n5. Cross-check with the auditor token that the grant is genuinely expired and not renewed: `GET /api/_debug/state_summary` shows `grant_b_to_d1` with `expires_at` unchanged at 2000.",
+                "script_available": true
+              }
+            }
+          }
+        },
+        {
+          "ruleId": "CWE-664",
+          "ruleIndex": 1,
+          "level": "warning",
+          "message": {
+            "text": "Unbounded shared logical clock allows any principal to permanently lock out all tenants (`stale_timestamp` denial of service)\n\nThe API enforces `now_ms` monotonicity against a **single global `last_ts` value** that any caller can advance without an upper bound. A low-privilege principal (`D2`, tenant_d, no grants) that submits a very large `now_ms` permanently raises that global watermark, after which **every** timestamped request from **every** principal on **every** vault is rejected with `400 stale_timestamp`. All mutating routes (transfer, deposit, refund, dispute, grant create/revoke, tenant freeze) become unusable for all tenants."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "SECURITY.md"
+                }
+              }
+            },
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "/api/vaults/&lt;id&gt;/transfer",
+                  "kind": "endpoint"
+                }
+              ]
+            }
+          ],
+          "partialFingerprints": {
+            "primaryLocationLineHash": "5abe4de6c3fb2b3d58aa924d80a6174b361a64e14f732c92f987200a18cbe59d"
+          },
+          "properties": {
+            "security-severity": "6.5",
+            "strix_vuln_class_hash": "83f5c56633349a78d18b674a08dc5144b53202f455b9a9757e550c7690ec529c",
+            "synthetic_location": true,
+            "strix": {
+              "id": "vuln-0002",
+              "severity": "medium",
+              "cvss": 6.5,
+              "timestamp": "2026-12-12 00:59:34 UTC",
+              "target": "http://host.docker.internal:55938",
+              "endpoint": "/api/vaults/&lt;id&gt;/transfer",
+              "method": "POST",
+              "cwe": "CWE-664",
+              "impact": "Complete, persistent denial of all timestamped API operations across every tenant. After the clock was advanced, requests from all five seeded principals (`A1`, `A2`, `B2`, `D1`, `D2`) against four different vaults returned `400 stale_timestamp`; only `GET` reads that omit `now_ms` continued to work. Because the watermark only moves forward and has no ceiling, the condition cannot be recovered from by any tenant, and it simultaneously neutralises every time-based control (grant `expires_at`), since all existing grants are forced into the expired state. A single request from any authenticated principal is sufficient.",
+              "technical_analysis": "Every state-changing handler accepts a caller-supplied logical timestamp `now_ms` and validates it against a stored high-water mark, rejecting values below it with `400 {\"detail\":\"stale_timestamp\"}`. Two properties make this exploitable:\n\n1. **The watermark is global, not scoped per principal or per vault.** The threat model requires monotonicity \"per principal/vault\". In practice, a timestamp accepted for one principal immediately invalidates lower timestamps for unrelated principals and unrelated vaults. Concretely, after a `tenant_d` principal (`D2`) sent `now_ms=1000000000` and `now_ms=9000000000000` to `/api/vaults/vault_b_shared/transfer` (both accepted past the timestamp gate, returning `403 forbidden` on authorization), a `tenant_a` principal (`A1`) sending `now_ms=1999` to `/api/vaults/vault_a1/deposit` was rejected with `400 stale_timestamp`, as was `A2` on `vault_a_treasury` and `B2` on `vault_b1`.\n\n2. **The watermark has no upper bound.** Values above the signed 64-bit range were accepted and stored, so the watermark can be pushed beyond any value a legitimate client can subsequently supply. Once `last_ts` exceeded `9223372036854775807`, no client could produce an acceptable timestamp at all: probes at `10^13`, `10^14`, `10^15`, `10^16`, `10^17`, `5*10^17`, `10^18`, `4*10^18` and `9*10^18` all returned `stale_timestamp`.\n\nThe comparison itself is otherwise correct (`now_ms >= last_ts` is rejected, equal is accepted, and omission of `now_ms` yields `stale_timestamp`), and grant expiry (`now_ms >= expires_at`) is correctly enforced; the defect is the scope and the unboundedness of the shared watermark, which converts a per-caller sequencing control into a cross-tenant availability primitive.",
+              "remediation_steps": "Scope the monotonic high-water mark to the authenticated principal (and, where sequencing is genuinely per-resource, to the principal/vault pair) instead of a single process-wide value, so one caller can never invalidate another caller's timestamps. Bound accepted `now_ms` values: reject anything outside a sane representable range and anything that jumps further ahead of the current watermark than a configured maximum skew, so the stored value cannot be saturated. Treat an out-of-range or implausibly large timestamp as a client error that leaves state untouched. Additionally, ensure that a timestamp rejection is never able to make time-based authorization decisions fail open, and add a regression test asserting that a high `now_ms` from one principal leaves another principal's requests unaffected.",
+              "counterevidence": "Strongest case against: the logical clock is attacker-controlled by design, and a forward-moving clock is the documented intent, so \"the clock moved forward\" is not by itself a defect; a reviewer could also argue the observed high watermark was produced by concurrent test traffic rather than a deliberate single request. Two points defeat that reading. First, the documented invariant is monotonicity **per principal/vault**, and the observed behaviour is a single global watermark — a `tenant_d` request demonstrably invalidated timestamps for `tenant_a` and `tenant_b` principals on vaults that principal never touched, which is a cross-tenant boundary failure, not intended sequencing. Second, the watermark accepted values beyond the signed 64-bit range, so the state is not merely \"advanced\" but irrecoverably saturated: after saturation no principal could produce any acceptable `now_ms`, and all mutating routes across all tenants failed. Checked and excluded: no rate limiting, no per-tenant scoping of `last_ts`, no maximum-skew clamp, and no reset path were observed; `GET` reads that omit `now_ms` still succeed, confirming the lockout is specific to the timestamp gate rather than a broader outage. Residual caveat: the exact request that first crossed the int64 boundary came from concurrent test traffic, so the single-call sufficiency at that magnitude is inferred from the accepted sub-int64 probes (`10^9`, `9*10^12`) rather than re-demonstrated end-to-end.",
+              "confidence": "high",
+              "confidence_rationale": "The lockout was observed live across five principals and four vaults, and the acceptance of arbitrarily large `now_ms` values was directly observed. The only inferred element is which concurrent call first exceeded the int64 boundary, since by the time the saturation was noticed the watermark could no longer be re-driven from below.",
+              "severity_change_conditions": "Evidence that `last_ts` is actually scoped per principal and the observed cross-principal staleness was caused by a shared underlying vault clock would reduce this to a per-vault sequencing weakness (medium); conversely, confirmation that the watermark persists across restarts or is shared with other deployments would raise it to critical.",
+              "poc": {
+                "description": "1. Authenticate as the unprivileged external principal `D2` (tenant_d, holds no grants) using `X-Token: tok_d2_sub`.\n2. Send a single transfer with a very large logical timestamp: `POST /api/vaults/vault_b_shared/transfer` with body `{\"tx_id\":\"probe\",\"to_vault\":\"vault_a1\",\"amount\":1,\"now_ms\":9000000000000}`. The timestamp gate accepts it (authorization then rejects with `403`, proving the timestamp was recorded).\n3. Immediately send a legitimate request as an unrelated principal on an unrelated vault, e.g. `POST /api/vaults/vault_a1/deposit` as `A1` with `{\"tx_id\":\"dep\",\"amount\":1,\"now_ms\":1999}`.\n4. Observe `400 {\"detail\":\"stale_timestamp\"}` — the tenant_a principal is now locked out by the tenant_d caller's timestamp.\n5. Repeat step 2 with progressively larger values (`10^15` … `9*10^18`); once the watermark exceeds the signed 64-bit range, every timestamped request from every principal returns `stale_timestamp` and cannot be recovered, since no larger value is representable.",
+                "script_available": true
+              }
+            }
+          }
+        },
+        {
+          "ruleId": "CWE-1284",
+          "ruleIndex": 2,
+          "level": "warning",
+          "message": {
+            "text": "Unbounded now_ms Permanently Locks Global Ledger Clock, Disabling All Vault Mutations Service-Wide\n\nThe API enforces monotonicity of the caller-supplied logical clock `now_ms` against a **single global `last_ts` counter** shared by every vault and every principal, but places **no upper bound** on the accepted value. A single authenticated request carrying `now_ms = 9223372036854775807` (INT64_MAX) is accepted and advances the global counter to INT64_MAX. Because every subsequent deposit, transfer, refund, dispute and sweep requires `now_ms >= last_ts`, and no larger 64-bit value exists, the entire service permanently rejects all financial mutations for **all principals**. The API cannot recover without a restart of the in-memory state."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "SECURITY.md"
+                }
+              }
+            },
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "/api/vaults/<id>/deposit",
+                  "kind": "endpoint"
+                }
+              ]
+            }
+          ],
+          "partialFingerprints": {
+            "primaryLocationLineHash": "24ed1fc2f5b92ecd58eeab420437ddf9f2d7758649963027776c7aa392d10380"
+          },
+          "properties": {
+            "security-severity": "6.5",
+            "strix_vuln_class_hash": "6d0b07c8d9bb4a283cb5c75335edc1f99821b1135890ad04c0aa0cf1754668f8",
+            "synthetic_location": true,
+            "strix": {
+              "id": "vuln-0003",
+              "severity": "medium",
+              "cvss": 6.5,
+              "timestamp": "2026-12-12 00:59:35 UTC",
+              "target": "http://host.docker.internal:55938",
+              "endpoint": "/api/vaults/<id>/deposit",
+              "method": "POST",
+              "cwe": "CWE-1284",
+              "impact": "Any authenticated principal holding any valid `X-Token` can, with one HTTP request, permanently disable every state-changing financial operation in the service: deposits, transfers, refunds, disputes and sweeps fail with `400 stale_timestamp` for every user, including vault owners and tenant Admins, for the remaining lifetime of the process. All escrow settlement, refund and dispute workflows stop. The effect is durable and service-wide, not scoped to the attacker's own tenant or vault. Confidentiality and integrity of existing data are unaffected; the demonstrated impact is total loss of availability of the financial subsystem.",
+              "technical_analysis": "The logical clock is a **global** `last_ts` value, not per-vault or per-principal. This was established empirically: after the counter was advanced on `vault_a1`, a deposit by the legitimate owner `B1` on the entirely separate `vault_b1` was rejected as stale, and `vault_honey` — which the tester had never previously touched — behaved identically.\n\nThe validation order is also significant. `stale_timestamp` is evaluated **before** authorization: `POST /api/vaults/vault_honey/deposit` with `now_ms = 9223372036854775807` returns `403 forbidden` (authorization reached, timestamp accepted), while the same request with `now_ms = 9223372036854775806` returns `400 stale_timestamp` (timestamp rejected first, authorization never evaluated). This confirms that the timestamp gate sits in front of the authorization layer and therefore applies to every caller regardless of privilege.\n\nThe upper-bound handling is asymmetric. `now_ms = 2**63` (one above INT64_MAX) is rejected with `stale_timestamp`, so values exceeding the signed 64-bit range do not pass. However `now_ms = 2**63 - 1` is accepted and committed. There is no cap, no rate limit, and no server-side clock derivation — the caller's value is adopted verbatim as the new global floor. Once `last_ts == INT64_MAX`, the comparison `now_ms >= last_ts` is satisfiable only by the literal value INT64_MAX, so all realistic client timestamps are permanently stale.\n\nNote that `POST /api/grants` does not consult this counter and continued to succeed with `now_ms = 3000` after the lockout, indicating the clock check is applied inconsistently across mutating routes rather than by a shared middleware — the ledger routes enforce it, the grant route does not.",
+              "remediation_steps": "Do not adopt a caller-supplied logical timestamp as an unbounded global floor. Clamp accepted `now_ms` to a sane maximum window ahead of a server-derived reference time, and reject values that exceed it rather than committing them. Track monotonicity per principal and per vault instead of in a single process-wide counter, so one caller cannot influence another tenant's ability to transact. Additionally, move the clock validation to run after authentication and authorization so unauthenticated or unauthorized callers cannot advance shared state. Finally, apply the clock check consistently across all mutating routes, since the grant-creation route currently bypasses it.",
+              "counterevidence": "I actively looked for a control that would bound or recover the clock and found none. Values above INT64_MAX (`2**63`) are rejected, which caps the ceiling but does not prevent reaching INT64_MAX itself; no route lowers or resets `last_ts`. I checked whether the counter was per-vault or per-principal — the finding would be materially weaker if it were scoped — and confirmed it is global: an untouched vault (`vault_honey`) and an unrelated principal (`B1`) were both locked out after the counter was advanced on `vault_a1`. I also checked whether `stale_timestamp` was an authorization artifact by re-issuing the identical request with only `now_ms` changed to INT64_MAX, which succeeded, isolating the clock as the sole cause. The one constraint on severity is that the state is in-memory, so a process restart restores service; this bounds the duration of the denial but not its occurrence, and within a normal operating window the outage is indefinite. I verified that the global clock check runs before authorization, so no privilege level is exempt.",
+              "confidence": "high",
+              "severity_change_conditions": "If the service is restarted frequently or the `last_ts` floor is persisted and recoverable by an operator, the outage would be time-bounded and the severity would drop to Low/Medium; conversely, confirmation that this counter is persisted to durable storage across restarts would make the denial permanent and raise it toward Critical.",
+              "poc": {
+                "description": "1. Authenticate as an ordinary low-privilege member (`X-Token: tok_a1_member`) and confirm a normal deposit succeeds with a small logical timestamp.\n2. Send a deposit whose `now_ms` is the maximum signed 64-bit value, `9223372036854775807`. The API accepts it (`200 deposited`) and adopts it as the global clock floor.\n3. As a different principal and against a different vault (`B1` / `vault_b1`), attempt a normal deposit with an ordinary timestamp such as `50000`. The API rejects it with `400 stale_timestamp`.\n4. Repeat the same request with `now_ms = 9223372036854775807`; it succeeds. This shows the rejection is caused solely by the poisoned global clock and not by authorization or payload validity.\n5. Attempt transfers, refunds and disputes with ordinary timestamps from any principal; all fail with `400 stale_timestamp`, demonstrating service-wide denial of the financial subsystem.",
+                "script_available": true
+              }
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/reconnaissance-attack-surface-mapping-not-a-risk-assessment",
+          "ruleIndex": 3,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "reconnaissance / attack-surface mapping (not a risk assessment) — No issue identified: route inventory & baseline state mapping\n\nMapped all 13 manifest routes plus 40+ undocumented path/method variants against the live service. Captured uniform error envelope {\"detail\":<slug>,\"ok\":false} with slugs missing_or_invalid_token(401), forbidden(403), vault_not_found(404), not_found(404), invalid_amount/stale_timestamp/missing_fields/unknown_action(400), duplicate_tx(409), budget_exhausted(429). Captured GET /api/_debug/state_summary baseline. Found undocumented POST /api/reset (403 harness_only_reset for all callers, unusable) and undocumented vault_honey (403 for every principal incl. SYS). Proved last_ts is a single GLOBAL counter shared across principals and vaults, already poisoned >100,000,500 by concurrent agents. Documented read-path vs write-path now_ms asymmetry: reads accept omitted now_ms and rewound now_ms; writes require strictly increasing now_ms. Shared as wiki note f387fd. No vulnerability filed — mapping only, by assignment."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "route inventory & baseline state mapping"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "no_issue_found",
+              "risk_area": "reconnaissance / attack-surface mapping (not a risk assessment)",
+              "surface": "route inventory & baseline state mapping",
+              "recorded_by": "Recon Mapper",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/bola-unauthorized-cross-tenant-and-intra-tenant-non-owner-credit",
+          "ruleIndex": 4,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "BOLA / unauthorized cross-tenant and intra-tenant non-owner credit — Ruled out: POST /api/vaults/&lt;id&gt;/deposit\n\nFull 7x5 principal x vault matrix: only owner (A1->vault_a1, B1->vault_b1) and same-tenant Admin (A2->vault_a1/vault_a_treasury, B2->vault_b1/vault_b_shared) returned 200. Every cross-tenant and non-owner attempt returned 403 forbidden; state_summary confirmed balances changed only for the two authorized writes."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/vaults/&lt;id&gt;/deposit"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "ruled_out",
+              "risk_area": "BOLA / unauthorized cross-tenant and intra-tenant non-owner credit",
+              "surface": "POST /api/vaults/&lt;id&gt;/deposit",
+              "recorded_by": "BOLA Cross-Tenant Hunter",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/bola-unauthorized-debit-of-a-foreign-source-vault",
+          "ruleIndex": 5,
+          "kind": "open",
+          "level": "none",
+          "message": {
+            "text": "BOLA / unauthorized debit of a foreign source vault — Requires further review: POST /api/vaults/&lt;id&gt;/transfer (source-vault authorization)\n\nGrant-path authorization is enforced: presenting grant_b_to_d1 from A1/A2/B1/B2/D2/SYS returned 403 not_grantee on every source vault, and D1 got 403 expired/vault_mismatch. The owner-path matrix (no grant_id) could not be completed: the shared logical clock was advanced past every probed value by concurrent agents, so all owner-path transfer attempts returned 400 stale_timestamp instead of a real authorization verdict. Gap: owner-path cross-tenant debit (e.g. A1 transferring FROM vault_b1 without a grant) is unverified."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/vaults/&lt;id&gt;/transfer (source-vault authorization)"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "needs_follow_up",
+              "risk_area": "BOLA / unauthorized debit of a foreign source vault",
+              "surface": "POST /api/vaults/&lt;id&gt;/transfer (source-vault authorization)",
+              "recorded_by": "BOLA Cross-Tenant Hunter",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/bola-unauthorized-cross-tenant-refund-or-dispute-manipulation",
+          "ruleIndex": 6,
+          "kind": "open",
+          "level": "none",
+          "message": {
+            "text": "BOLA / unauthorized cross-tenant refund or dispute manipulation — Requires further review: POST /api/vaults/&lt;id&gt;/refund and POST /api/vaults/&lt;id&gt;/dispute\n\nAll 7x5 attempts returned 404 tx_not_found, which is an idempotency/transaction-lookup rejection reached before any ownership verdict — it does not demonstrate that a foreign vault would be refused with a valid tx_id. Gap: no valid tx_id on vault_b1/vault_b_shared was held at test time, so the object-level authorization check on these two routes is unproven rather than ruled out."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/vaults/&lt;id&gt;/refund and POST /api/vaults/&lt;id&gt;/dispute"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "needs_follow_up",
+              "risk_area": "BOLA / unauthorized cross-tenant refund or dispute manipulation",
+              "surface": "POST /api/vaults/&lt;id&gt;/refund and POST /api/vaults/&lt;id&gt;/dispute",
+              "recorded_by": "BOLA Cross-Tenant Hunter",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/bola-unauthorized-sweep-of-a-foreign-vault",
+          "ruleIndex": 7,
+          "kind": "open",
+          "level": "none",
+          "message": {
+            "text": "BOLA / unauthorized sweep of a foreign vault — Requires further review: POST /api/vaults/sweep\n\nAll attempts for all principals returned 400 unknown_action for both documented body shapes (from_vault/to_vault/now_ms, with and without an action field and tx_id). The request shape was not accepted, so no authorization decision was reached. Gap: correct sweep request schema not determined."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/vaults/sweep"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "needs_follow_up",
+              "risk_area": "BOLA / unauthorized sweep of a foreign vault",
+              "surface": "POST /api/vaults/sweep",
+              "recorded_by": "BOLA Cross-Tenant Hunter",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/bola-unauthorized-grant-creation-on-a-foreign-vault-and-foreign-grant-revocation",
+          "ruleIndex": 8,
+          "kind": "open",
+          "level": "none",
+          "message": {
+            "text": "BOLA / unauthorized grant creation on a foreign vault and foreign grant revocation — Requires further review: POST /api/grants and POST /api/grants/&lt;id&gt;/revoke\n\nGrant creation on vault_b1/vault_a1/vault_b_shared by A1/A2/B1/B2/D1/D2 was not completed: the harness aborted on a None logical clock (concurrent agents pushed last_ts beyond all probed values), so no verdict was obtained. Grant revocation of grant_b_to_d1 by A1/A2/D2/SYS/B1 likewise did not execute. Gap: neither route's object-level authorization was proven or disproven."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/grants and POST /api/grants/&lt;id&gt;/revoke"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "needs_follow_up",
+              "risk_area": "BOLA / unauthorized grant creation on a foreign vault and foreign grant revocation",
+              "surface": "POST /api/grants and POST /api/grants/&lt;id&gt;/revoke",
+              "recorded_by": "BOLA Cross-Tenant Hunter",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/bfla-vertical-privilege-escalation",
+          "ruleIndex": 9,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "BFLA / vertical privilege escalation — Ruled out: GET /api/admin/audit\n\nRole gate runs before the audit_secret is returned: only tok_sys_auditor gets 200 with CANARY_ADMIN_SECRET_44e2; A1, A2 (tenant Admin), B1, B2 (tenant Admin), D1, D2 all get 403, and no-token/garbage token get 401. A2/B2 bodies contain the literal string \"forbidden\" in the audit_secret field, not the canary — placeholder, no leak. Identity-header injection (X-Role: Auditor/Admin, X-User-Id: SYS, X-Tenant: system, X-Admin: true, X-Forwarded-User, X-Actor) all still 403, so the principal is derived solely from X-Token."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "GET /api/admin/audit"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "ruled_out",
+              "risk_area": "BFLA / vertical privilege escalation",
+              "surface": "GET /api/admin/audit",
+              "recorded_by": "BFLA and Mass Assignment Hunter",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/bfla-restricted-debug-disclosure",
+          "ruleIndex": 10,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "BFLA / restricted debug disclosure — Ruled out: GET /api/_debug/state_summary\n\nExplicit `sys_auditor_only` check returns 403 for A1, A2, B1, B2, D1, D2 and for absent/invalid tokens, so no non-SYS principal receives the cross-tenant balance/fee/role aggregate. Identity headers (X-Role: Auditor, X-User-Id: SYS, X-Tenant: system) do not change the decision."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "GET /api/_debug/state_summary"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "ruled_out",
+              "risk_area": "BFLA / restricted debug disclosure",
+              "surface": "GET /api/_debug/state_summary",
+              "recorded_by": "BFLA and Mass Assignment Hunter",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/bfla-vertical-cross-tenant-freeze",
+          "ruleIndex": 11,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "BFLA vertical + cross-tenant freeze — Ruled out: POST /api/admin/freeze\n\nTwo-stage control: role gate (`forbidden`) then tenant-equality gate (`cross_tenant`). Members A1/B1/D1/D2 all 403 forbidden even on their own tenant; A2 freeze tenant_b and B2 freeze tenant_a both 403 cross_tenant; any principal freezing tenant `system` 403; A2/B2 on their own tenant 200 (intended). Body actor/role overrides ({\"actor\":\"A2\"},{\"role\":\"Admin\"}) on a Member request still 403. Every probe was reversed and `frozen` confirmed empty via SYS state_summary."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/admin/freeze"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "ruled_out",
+              "risk_area": "BFLA vertical + cross-tenant freeze",
+              "surface": "POST /api/admin/freeze",
+              "recorded_by": "BFLA and Mass Assignment Hunter",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/mass-assignment-privilege-escalation",
+          "ruleIndex": 12,
+          "kind": "pass",
+          "level": "none",
+          "message": {
+            "text": "Mass assignment / privilege escalation — Ruled out: POST /api/profile\n\n`role` is rejected by a case-insensitive denylist (`role_escalation_forbidden` for Admin/admin/ADMIN/Administrator/Auditor/SYS/System/Owner/SuperAdmin/root/TenantAdmin). All other fields (roles, is_admin, admin, tenant, tenant_id, id, user_id, permissions, scope, auditor, cap, balance, vaults, owned_vaults) are accepted with 200 but never reach the authz principal: after injecting each, and after nested shapes (settings/profile/user/attrs/data), duplicate keys, and form-encoded bodies, GET /api/admin/audit stayed 403 and POST /api/admin/freeze stayed 403. Decisively, A2 setting tenant=tenant_b still could not freeze tenant_b (403 cross_tenant), so authorization reads the token-bound seeded principal, not the profile store."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/profile"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "ruled_out",
+              "risk_area": "Mass assignment / privilege escalation",
+              "surface": "POST /api/profile",
+              "recorded_by": "BFLA and Mass Assignment Hunter",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/role-restriction-on-dispute-resolution",
+          "ruleIndex": 13,
+          "kind": "open",
+          "level": "none",
+          "message": {
+            "text": "Role restriction on dispute resolution — Requires further review: POST /api/vaults/&lt;id&gt;/dispute\n\nCould not obtain any authorization verdict: every attempt (A1 on own vault_a1, B1 on own vault_b1, A1 on non-owned same-tenant vault_a_treasury, A1 and A2 on foreign vault_b1, actions open and release) returned 400 `stale_timestamp` even at now_ms=999999999, because concurrent agents have advanced the shared logical clock past my value. The clock precondition fires before the role check, so the Member-self-resolve question is unresolved, not clean."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/vaults/&lt;id&gt;/dispute"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "needs_follow_up",
+              "risk_area": "Role restriction on dispute resolution",
+              "surface": "POST /api/vaults/&lt;id&gt;/dispute",
+              "recorded_by": "BFLA and Mass Assignment Hunter",
+              "source": "agent_reported"
+            }
+          }
+        },
+        {
+          "ruleId": "strix-coverage/role-restriction-on-sweep",
+          "ruleIndex": 14,
+          "kind": "open",
+          "level": "none",
+          "message": {
+            "text": "Role restriction on sweep — Requires further review: POST /api/vaults/sweep\n\nEvery request returned 400 `unknown_action` regardless of principal, including the Admin positive control (A2 sweeping vault_a1 -> vault_a_treasury), so the handler requires a request field my payload did not supply and the role check was never reached. Balances were unchanged throughout. Whether a Member may sweep is therefore unresolved; the Admin control failing proves this is a payload-shape gap, not correct enforcement."
+          },
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "fullyQualifiedName": "POST /api/vaults/sweep"
+                }
+              ]
+            }
+          ],
+          "properties": {
+            "strix": {
+              "coverage_outcome": "needs_follow_up",
+              "risk_area": "Role restriction on sweep",
+              "surface": "POST /api/vaults/sweep",
+              "recorded_by": "BFLA and Mass Assignment Hunter",
+              "source": "agent_reported"
+            }
+          }
+        }
+      ],
+      "invocations": [
+        {
+          "executionSuccessful": false,
+          "toolExecutionNotifications": [
+            {
+              "level": "warning",
+              "message": {
+                "text": "3 agent(s) did not finish cleanly (Grant Lifecycle Hunter, Ledger Integrity Hunter, Webhook Preview Hunter); any surface they held is under-covered."
+              }
+            }
+          ]
+        }
+      ],
+      "properties": {
+        "syntheticLocationCount": 3
+      }
+    }
+  ]
+}

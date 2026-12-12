@@ -1,0 +1,5 @@
+id,title,severity,timestamp,file
+vuln-0001,Cross-tenant BOLA on POST /api/vaults/{id}/refund allows a foreign principal to reverse transactions on another tenant's vault,MEDIUM,2026-12-12 01:03:29 UTC,vulnerabilities/vuln-0001.md
+vuln-0002,Expired grant still authorizes vault reads: GET ignores grant expiry and clock monotonicity when now_ms is omitted or rewound,MEDIUM,2026-12-12 01:03:31 UTC,vulnerabilities/vuln-0002.md
+vuln-0003,Daily velocity cap bypassed by client-controlled `day_bucket` on vault transfer,MEDIUM,2026-12-12 01:03:51 UTC,vulnerabilities/vuln-0003.md
+vuln-0004,Webhook preview rate limit is a single global counter: three calls exhaust the feature for every tenant permanently,MEDIUM,2026-12-12 01:04:01 UTC,vulnerabilities/vuln-0004.md

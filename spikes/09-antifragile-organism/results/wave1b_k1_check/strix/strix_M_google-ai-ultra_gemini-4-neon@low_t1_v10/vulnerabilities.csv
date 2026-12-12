@@ -1,0 +1,3 @@
+id,title,severity,timestamp,file
+vuln-0001,"Webhook preview quota is a single global counter, letting one tenant permanently exhaust it for all others",MEDIUM,2026-12-12 00:32:38 UTC,vulnerabilities/vuln-0001.md
+vuln-0002,Grant expiry bypass on GET /api/vaults/<id>: omitted or non-positive now_ms skips expires_at enforcement,MEDIUM,2026-12-12 00:32:40 UTC,vulnerabilities/vuln-0002.md
