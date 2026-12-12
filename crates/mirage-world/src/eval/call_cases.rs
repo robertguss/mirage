@@ -4,6 +4,8 @@ use mirage_ir::ir::BrickLabels;
 use mirage_lang::checker::{CheckOptions, check_source};
 use JsonVal::{Arr, Int, Str};
 
+mod builtins;
+
 type Program = BTreeMap<String, CanonicalBrick>;
 
 fn terms(xs: &[IrExpr]) -> JsonVal {
@@ -45,6 +47,7 @@ fn term(expr: &IrExpr) -> JsonVal {
         IrKind::ResultOk(v) => vec![tag("ok"), term(v)],
         IrKind::ResultErr(v) => vec![tag("err"), term(v)],
         IrKind::Match { scrutinee, arms } => vec![tag("match"), term(scrutinee), Arr(arms.iter().map(arm).collect())],
+        IrKind::Builtin { op, args } => vec![tag("builtin"), tag(op.name()), terms(args)],
         IrKind::CallBrick { callee_hash, args, .. } => vec![tag("call"), Str(callee_hash.clone()), terms(args)],
         IrKind::ForFold { start, end, fuel_max, init, step } => {
             vec![tag("fold"), term(start), term(end), Int(*fuel_max), term(init), term(step)]
@@ -71,6 +74,8 @@ fn decode(brick: &CanonicalBrick) -> CanonicalBrick {
 
 fn observed_value(v: &Value) -> JsonVal {
     match v {
+        Value::Budget(n) => JsonVal::obj(vec![("budget", Int(*n))]),
+        Value::List(xs) => Arr(xs.iter().map(observed_value).collect()),
         Value::Record { name, fields } => {
             let values = fields.iter().map(|(k, v)| (k.clone(), observed_value(v))).collect();
             JsonVal::obj(vec![("record", Str(name.clone())), ("fields", JsonVal::Obj(values))])
@@ -88,7 +93,7 @@ fn cases(name: &str, program: &Program, inputs: Vec<Vec<Value>>) -> JsonVal {
     let entry = &decoded["entry"];
     let mut runs = Vec::new();
     for args in inputs {
-        let input = Arr(args.iter().map(Value::to_json).collect());
+        let input = Arr(args.iter().map(observed_value).collect());
         let mut ev = Evaluator { bricks_by_hash: &index, env: args.clone(), fuel_used: 0, contracts: ContractMode::All };
         let outcome = match ev.eval_brick_body(entry) {
             Ok(v) => JsonVal::obj(vec![("value", observed_value(&v))]),
@@ -389,6 +394,7 @@ fn decoded_call_cases() {
     groups.push(clause_cases());
     groups.extend(nested_record_cases());
     groups.extend(field_cases());
+    groups.extend(builtins::groups());
     let mut outcomes = BTreeMap::new();
     for group in &groups {
         for run in group.get("runs").unwrap().as_arr().unwrap() {
@@ -398,14 +404,16 @@ fn decoded_call_cases() {
         }
     }
     assert_eq!(outcomes, BTreeMap::from([
-        ("value", 187),
+        ("value", 433),
         ("E001_RUNTIME_TYPE", 9),
-        ("E003_OVERFLOW", 36),
+        ("E003_OVERFLOW", 41),
         ("E004_FIELD", 4),
         ("E005_CALLEE_MISSING", 12),
-        ("E006_DIV_ZERO", 50),
+        ("E006_DIV_ZERO", 62),
         ("E007_MATCH_FAIL", 2),
         ("E008_FUEL_EXCEEDED", 16),
+        ("E009_BOUNDS", 47),
+        ("E010_BUDGET_EXHAUSTED", 13),
         ("E012_REQUIRES_FAILED", 7),
         ("E013_ENSURES_FAILED", 4),
         ("T011_ARITY", 12),

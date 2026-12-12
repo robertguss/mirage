@@ -1,10 +1,12 @@
 import MirageCore.Syntax
+import MirageCore.BuiltinNames
 import MirageCore.Checker
 import MirageCore.Eval
 import MirageCore.Division
 import MirageCore.CallFuel
 import MirageCore.Calls
 import MirageCore.CallAgreement
+import MirageCore.Embed
 import MirageCore.Theorems
 import MirageCore.TypeSafety
 import MirageCore.Noninterference

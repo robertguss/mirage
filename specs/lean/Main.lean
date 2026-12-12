@@ -34,21 +34,6 @@ def parseBinOp (s : String) : Except String BinOp :=
   | "and" => pure .and | "or" => pure .or
   | other => throw s!"unknown binop: {other}"
 
-def parseBuiltinOp (s : String) : Except String BuiltinOp :=
-  match s with
-  | "str_len" => pure .strLen | "str_eq" => pure .strEq | "str_concat" => pure .strConcat
-  | "str_contains" => pure .strContains | "str_starts_with" => pure .strStartsWith | "str_ends_with" => pure .strEndsWith
-  | "int_min" => pure .intMin | "int_max" => pure .intMax | "int_clamp" => pure .intClamp
-  | "option_is_some" => pure .optionIsSome | "option_unwrap_or" => pure .optionUnwrapOr
-  | "list_empty" => pure .listEmpty | "list_len" => pure .listLen | "list_get" => pure .listGet
-  | "list_get_opt" => pure .listGetOpt | "list_push" => pure .listPush | "list_contains" => pure .listContains
-  | "trust_literal" => pure .trustLiteral | "unwrap_trusted" => pure .unwrapTrusted
-  | "untrusted_len" => pure .untrustedLen | "sanitize_alnum" => pure .sanitizeAlnum
-  | "sanitize_int_range" => pure .sanitizeIntRange
-  | "redact_pii" => pure .redactPii | "pii_wrap" => pure .piiWrap | "pii_len" => pure .piiLen | "pii_eq" => pure .piiEq
-  | "budget_remaining" => pure .budgetRemaining | "budget_spend" => pure .budgetSpend | "budget_close" => pure .budgetClose
-  | other => throw s!"unknown builtin: {other}"
-
 def parsePat (j : Json) : Except String MatchPat := do
   let kind ← j.getObjValAs? String "kind"
   match kind with

@@ -13,6 +13,8 @@ mutual
     | str : Shared (d+1) (.lit (.str s)) (.strLit s)
     | enumLit : Shared (d+1) (.lit (.enum name v)) (.enumLit name v)
     | var : Shared (d+1) (.var i) (.var i)
+    | builtin (op : BuiltinOp) : SharedArgs d xs xs' →
+        Shared (d+1) (.builtin op xs) (.builtin op xs')
     | unary (op : UnOp) : Shared d x x' → Shared (d+1) (.unary op x) (.unary op x')
     | recordLit (name : String) : SharedFields d xs xs' →
         Shared (d+1) (.recordLit name xs) (.recordLit name xs')
@@ -32,6 +34,10 @@ mutual
     | resultErr : Shared d x x' → Shared (d+1) (.resultErr x) (.resultErr x')
     | matchE : Shared d x x' → SharedArms d arms arms' →
         Shared (d+1) (.matchE x arms) (.matchE x' arms')
+
+  inductive SharedArgs : Nat → List Term → List IrExpr → Prop where
+    | nil : SharedArgs d [] []
+    | cons : Shared d x x' → SharedArgs d xs xs' → SharedArgs d (x :: xs) (x' :: xs')
 
   inductive SharedFields : Nat → List (String × Term) → List (String × IrExpr) → Prop where
     | nil : SharedFields d [] []
@@ -57,6 +63,20 @@ private theorem loop_agrees (table : Table) (d : Nat) (step : Term) (ir : IrExpr
   induction n generalizing i acc with
   | zero => rfl
   | succ n h => simp only [iterations, evalForLoopAux, bind_result, bind_core, ih, h]
+
+private theorem args_agree (table : Table) (d : Nat)
+    (ih : ∀ {t ir}, Shared d t ir → ∀ env, (eval table d env t).result =
+      (evalIr d env ir).mapError ErrCode.toString)
+    (env : List Val) {xs ys} (args : SharedArgs d xs ys) :
+    (arguments (eval table d) env xs).result =
+      (evalArgsAux (evalIr d) env ys).mapError ErrCode.toString := by
+  induction xs generalizing ys with
+  | nil => cases args; rfl
+  | cons a xs rest =>
+    cases args with
+    | cons x tail =>
+      simp only [arguments, evalArgsAux, bind_result, bind_core, ih x, rest tail]
+      rfl
 
 private theorem fields_agree (table : Table) (d : Nat)
     (ih : ∀ {t ir}, Shared d t ir → ∀ env, (eval table d env t).result =
@@ -95,6 +115,9 @@ theorem eval_agrees (table : Table) {d : Nat} {t : Term} {ir : IrExpr}
   | succ d ih =>
     cases h with
     | int | bool | str | enumLit | var | optionNone => rfl
+    | builtin op args =>
+      simp only [eval, evalIr, bind_result, bind_core, args_agree table d ih _ args]
+      rfl
     | unary op x =>
       cases op <;> simp only [eval, evalIr, bind_result, bind_core, ih x, liftCore] <;> rfl
     | recordLit name fields =>

@@ -27,12 +27,18 @@ import Lean
 #check MirageCore.Calls.meter_agrees
 #check MirageCore.Calls.eval_agrees
 #check MirageCore.Calls.entry_agrees
+#check MirageCore.Calls.embed_agrees
+#check MirageCore.Calls.embed_entry_agrees
 #check MirageCore.Calls.clauses_free
 #check MirageCore.Calls.invoke_cost
 #check MirageCore.Calls.invoke_success
 #check MirageCore.Calls.invoke_typed
 #check MirageCore.Calls.invoke_pii_noninterference
 #check MirageCore.Calls.invoke_camel_integrity
+#check MirageCore.Calls.builtin_argument_failure
+#check MirageCore.Calls.builtin_cost
+#check MirageCore.builtinNames_complete
+#check MirageCore.builtinNames_unique
 #check MirageCore.Calls.arguments_stop
 #check MirageCore.Calls.fields_stop
 #check MirageCore.Calls.fields_complete
@@ -68,3 +74,15 @@ run_cmd do
         throwError "{name} depends on unapproved axiom {ax}"
     count := count + 1
   logInfo m!"Checked axiom dependencies of {count} MirageCore theorems (including generated lemmas)"
+
+-- Check that sibling arguments, fields and arms reuse the same depth budget.
+open MirageCore MirageCore.Calls in
+#guard
+  let ir := IrExpr.matchE (.optionSome (.intLit 5)) [
+    (.none, .intLit 0),
+    (.some, .fieldAccess (.recordLit "Range" [
+      ("first", .intLit 0), ("last", .builtin .intClamp [.var 0, .intLit 1, .intLit 4])]) "last")]
+  let body := embed ir
+  body.depth == 5 &&
+    (match (eval [] 4 [] body.term).result with | .error "MODEL_DEPTH" => true | _ => false) &&
+    (match (eval [] 5 [] body.term).result with | .ok (.int 4) => true | _ => false)

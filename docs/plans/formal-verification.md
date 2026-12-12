@@ -13,7 +13,7 @@ JAVA_TOOL_OPTIONS="-Xmx5g -XX:ActiveProcessorCount=4" bash specs/check.sh
 | Evidence | Result on the updated tree |
 | --- | --- |
 | [Rust workspace](../../crates/mirage-cli/tests/verification_regressions.rs) and [gateway](../../spikes/11-multitenant-rbac-gateway/test_spike11.py) | 82 tests and 7 gateway stages passed with Z3 5.5.0 and 4.15.4. |
-| [Lean](../../specs/lean/check.sh) | Clean build. Checked 51 required declarations and the dependencies of 1,983 imported MirageCore theorems, including generated lemmas. 1,067 core comparisons and 339 decoded call executions agreed with Rust. All 85 contract checks passed on each Z3 version. |
+| [Lean](../../specs/lean/check.sh) | Clean build. Checked 57 required declarations and the dependencies of 2,038 imported MirageCore theorems, including generated lemmas. 1,067 core comparisons and 662 decoded call executions agreed with Rust. All 85 contract checks passed on each Z3 version. |
 | [TLA+](../../specs/tla/check.sh) | Six positive configurations and seventeen expected failures. Twenty independent trace mutations rejected. |
 | Kani | Twelve codec harnesses and twenty runtime harnesses passed. All 55 cover properties were reached. The build warns of unsupported constructs outside the verified paths. |
 
@@ -239,15 +239,21 @@ Harnesses without a stated unwind use the default checks and have no input-depen
 | Calls inside clauses | 24 | Both clauses can call a helper that calls a second brick with its own contract. Check short-circuiting, nested failures, division by zero and result binding. Rust independently checks zero or three units of body fuel on each input. |
 | Nested records and unary operators | 28 | Return a packet containing a detail record and an optional second detail, then project through both levels. Check Boolean negation, signed negation, minimum integer overflow and failures inside field expressions. |
 | Field order and invalid projections | 27 | Evaluate the same two fields with a valid projection, an unknown field and a non-record base. The latter two variants modify the checked IR before encoding and decoding. |
+| Strings and data labels | 84 | Twelve string pairs across seven programs, including an argument supplied by another brick. Compare UTF-8 lengths, concatenation, equality, substring and prefix or suffix tests, sanitizing, trusted values, PII equality and redaction. |
+| Integer bounds | 70 | Seven signed values and five intervals, including both extrema, singleton and reversed intervals. Check min, max, clamp and range sanitizing. |
+| Calls in builtin arguments | 18 | Divide, negate and increment in order as arguments to a clamp. Earlier errors mask later errors. |
+| Lists and options | 127 | Empty construction and length, push, contains, direct and optional indexing, presence and eager fallback evaluation. Three list lengths and seven indices include both signed extrema. |
+| Budgets | 24 | Compare remaining and closing balances after spending across four initial balances and six costs, including negative costs and overspending. |
 
-All 187 values and 152 errors matched. The `CALL_OUTCOMES` report distinguishes 159 integers, twelve packets, seven `Ok(Some(Int))`, one `Ok(None)` and eight `Err(Str)` values from evaluator errors. The errors comprised 50 divisions by zero, 36 overflows, 16 loop bounds failures, 12 missing callees, 12 arity failures, nine runtime type errors, seven rejected preconditions, four missing fields, four rejected postconditions and two missing match arms. For `delta(divide(0), increment(i64::MAX))` with a missing target, both evaluators stopped at division by zero after six units. In temporary copies, the comparison rejected independent changes to fuel, output, target hash, argument order, postconditions and fold cap.
+All 433 values and 229 errors matched. The `CALL_OUTCOMES` report separates successful result shapes, including eight `Err(Str)` values, from evaluator errors. The latter comprised 62 divisions by zero, 47 bounds errors, 41 overflows, 16 loop limit failures, 13 budget failures, 12 missing callees, 12 arity failures, nine runtime type errors, seven rejected preconditions, four missing fields, four rejected postconditions and two missing match arms. For `delta(divide(0), increment(i64::MAX))` with a missing target, both evaluators stopped at division by zero after six units. In temporary copies, the comparison rejected independent changes to fuel, output, target hash, argument order, postconditions and fold cap.
 
 #### Agreement between the Lean evaluators
 
 [Agreement proofs](../../specs/lean/MirageCore/CallAgreement.lean) · [Core evaluation](../../specs/lean/MirageCore/Eval.lean) · [Call evaluation and cost](../../specs/lean/MirageCore/Calls.lean) · [Required declarations](../../specs/lean/Audit.lean)
 
 - [x] `eval_agrees` proves equal values or error codes for any environment and brick table when the two syntax trees satisfy `Shared`. This relation preserves operators, binders and ordered match arms. Its depth index must cover every syntax path, including unselected branches. The induction handles arbitrary fold iterations and arm lists, including a failed match. The theorem compares results. The core evaluator has no additive fuel meter.
-- [x] `entry_agrees` specializes the result to the core brick runner at depth 2,048 and a matching-arity entry with empty contracts. Both evaluators reverse the argument list before evaluating the body.
+- [x] [`embed`](../../specs/lean/MirageCore/Embed.lean) translates every Lean core `IrExpr` to a call-model term and constructs the `Shared` proof for any depth at least the computed height. `embed_agrees` therefore needs only a depth bound. The height counts one level per node and takes the maximum across siblings. The audit checks a nested match, projection, record and clamp at depth five and observes depth exhaustion at four.
+- [x] `embed_entry_agrees` applies the translation to a brick body. `entry_agrees` specializes the result to the core brick runner at depth 2,048 and a matching-arity entry with empty contracts. Both evaluators reverse the argument list before evaluating the body.
 - [x] `invoke_success` proves that a successful invocation returns exactly its body's value. Even when clauses call other bricks, `invoke_typed`, `invoke_pii_noninterference` and `invoke_camel_integrity` transfer the [core type](../../specs/lean/MirageCore/TypeSafety.lean#L133) and [two-run](../../specs/lean/MirageCore/Noninterference.lean#L124) guarantees to successful invocations with a checked, shared body at depth 2,048. The type result requires typed arguments. The two-run results require two successes, the corresponding input agreement and output conditions, and the CaMeL theorem retains the restriction on sanitizers.
 - [x] `clauses_free` and `invoke_cost` prove that evaluating clauses contributes zero body fuel even when a clause calls another brick. An arity or precondition failure consumes zero. Once the body starts, its executed work counts even if it or a postcondition fails. In the nested clause fixture, division by zero in the precondition costs zero at input 0 and the same error in the postcondition costs three at input 2.
 
@@ -259,16 +265,16 @@ All 187 values and 152 errors matched. The `CALL_OUTCOMES` report distinguishes 
 | Calls and contracts | Separate dispatch and cost theorems. The core has no calls or contract execution. | Hash resolution, error order, preconditions, postconditions and exact body fuel |
 | Unary operators | Negation and Boolean complement | Signed minimum, successful negation and Boolean fields |
 | Record construction and access | Ordered fields, arbitrary nested expressions, projections and errors | Nested calls, options, record names, first error and exact costs |
-| Builtins | Core only | Outside this comparison |
+| Builtins | All 29 Lean operators, arbitrary argument lists and first errors | Each operator occurs on a successful path. Tests compare values, first errors and fuel. |
 | Maps, bytes and field bounds | Outside the shared fragment | Outside this comparison |
 
 **Negative controls.** In temporary copies, Lean rejected wrapping a value in `Ok` in place of `Some`, omitting the payload binding, charging for clauses and replacing the body value with zero after a successful postcondition. The decoded comparison independently rejected six changes to a nested result, a binder index, an enum pattern, a precondition, a postcondition and a failed call's fuel.
 
-**Boundary.** The 339 executions use scalar entry arguments, a hand-written translation of decoded IR, supplied hashes and a Lean recursion limit of 128. The runner rejects depth exhaustion. The proof does not verify this translation, the Rust dispatcher or hash computation. The transferred guarantees exclude calls inside the body. They do not establish that two runs both succeed, fail identically or consume equal fuel. Contract rejection can depend on inputs. Cyclic call graphs remain outside these checks.
+**Boundary.** The 662 executions use scalar, scalar-list and budget entry arguments, a hand-written translation of decoded Rust IR, supplied hashes and a Lean recursion limit of 128. The runner rejects depth exhaustion. The proof does not verify this translation, the Rust dispatcher or hash computation. The transferred guarantees exclude calls inside the body. They do not establish that two runs both succeed, fail identically or consume equal fuel. Contract rejection can depend on inputs. Cyclic call graphs remain outside these checks.
 
 #### Record order and input decoding
 
-[Lean agreement](../../specs/lean/MirageCore/CallAgreement.lean#L90) · [Metering](../../specs/lean/MirageCore/Calls.lean#L262) · [Rust cases](../../crates/mirage-world/src/eval/call_cases.rs#L287) · [Core input reader](../../specs/lean/Main.lean#L121) · [Source regressions](../../specs/lean/diff_fuzz.py#L526)
+[Lean agreement](../../specs/lean/MirageCore/CallAgreement.lean#L110) · [Metering](../../specs/lean/MirageCore/Calls.lean#L296) · [Rust cases](../../crates/mirage-world/src/eval/call_cases.rs#L292) · [Core input reader](../../specs/lean/Main.lean#L106) · [Source regressions](../../specs/lean/diff_fuzz.py#L526)
 
 - [x] **Expression order.** The [Rust checker](../../crates/mirage-lang/src/checker.rs#L614) emits record fields in declaration order. The decoded comparison preserves this order using an array. For `record Pair { z: Int, a: Int }`, the literal `Pair { a: -x, z: 12 / y }` evaluates `z` first. With the minimum signed integer and zero, both evaluators stop at division by zero after eight fuel units. With a nonzero divisor the unused field can still overflow after ten units. A missing projection reports `E004_FIELD` only after its base succeeds.
 - [x] **Lean proofs.** `SharedFields` relates field names and bodies in order. The agreement theorem now includes nested records and both unary operators. `fields_stop` proves that the suffix after a failing field changes neither result nor trace. `fields_complete` preserves the sequence of names and sums field costs on success. `record_cost`, `unary_cost` and `field_access_cost` each account for one additional node, including on failure.
@@ -277,11 +283,22 @@ All 187 values and 152 errors matched. The `CALL_OUTCOMES` report distinguishes 
 
 **Boundary.** Both source checkers reject duplicate fields. For unchecked duplicate keys the Rust map keeps the last value while Lean lookup finds the first. The decoded comparison excludes such records explicitly. Record outputs include their names and all nested values. The proof covers the Lean evaluators. Schema-based input decoding and Rust agreement have executable regression coverage.
 
+#### Builtin agreement and fuel
+
+[Lean evaluator](../../specs/lean/MirageCore/Calls.lean) · [Builtin names](../../specs/lean/MirageCore/BuiltinNames.lean) · [Decoded fixtures](../../crates/mirage-world/src/eval/call_cases/builtins.rs) · [Rust evaluator](../../crates/mirage-world/src/eval.rs#L454)
+
+- [x] **Agreement.** Both Lean evaluators use the same primitive implementation. The proof covers the order and results of argument evaluation, including the first error. The two Lean runners share a table of wire names. Lean checks distinct keys and coverage of every operator. The decoded runner requires a successful entry for every builtin and counts only unconditional positions in builtin arguments, lets and record fields.
+- [x] **Metering.** `builtin_argument_failure` preserves the first error and charges one unit plus the visited arguments. `builtin_cost` adds work only for successful list operations. Empty, length, get and optional get add one unit. Push and contains add one plus the original length, including an early match. A failed direct get costs three units in the fixture and an out-of-range optional get costs four.
+- [x] **Independent expectations.** Rust checks the fuel and error code of all 323 new runs and computes expected concatenated byte lengths directly from inputs. Cases include an embedded NUL, a multibyte emoji and composed and decomposed accents. For the nested clamp, failure in the first, second or third argument costs 6, 10 or 15 units respectively. An invalid interval also costs 15. The option fallback divides by zero at index zero even when the lookup found a value.
+- [x] **Negative controls.** Lean rejected both a translation that swapped binary operands and an extra charge on primitive failure. Temporary changes to a UTF-8 byte count, argument order, failed lookup fuel and budget error each failed comparison. The coverage check flagged `list_empty` and `list_len` when their program was removed, when the body moved to an untaken branch and when the entry failed after both operations.
+
+**Boundary.** The translation proof starts from Lean IR. The Rust codec, wire names and primitive implementations have sampled comparisons. The three byte operations and seven map operations in Rust remain outside the Lean core.
+
 #### Remaining verification work
 
 - [ ] **Kani.** Extend the fixed layouts to variable tree shapes and owned mixed values. Connect the proofs to full type and expression dispatch, multiple records, contracts, hash checks and label restoration.
-- [ ] **Evaluator.** Extend the shared relation and call model to builtins. Start with ordered argument evaluation, UTF-8 string operations and integer bounds, including calls in arguments and first-error metering.
-- [ ] **Correspondence.** Extend the feature matrix to resource limits and individual builtins. Add structured entry arguments to the decoded call suite, boundary depths and multiple deterministic seeds. Save minimized discrepancies with the seed and both oracle outputs.
+- [ ] **Evaluator.** Extend the checked Lean core to bytes, starting with length, indexing and equality. Include empty inputs, non-UTF-8 bytes and invalid indices. Treat maps separately because key order and replacement affect observations and work.
+- [ ] **Correspondence.** Extend the feature matrix to resource limits. Add nested structured entry arguments to the decoded call suite, boundary depths and multiple deterministic seeds. Save minimized discrepancies with the seed and both oracle outputs.
 
 **Done when** each new property has a named passing harness or an explicit open limitation, and the differential report lists observed constructor and error coverage. Keep counts of proofs, bounded checks and sampled programs separate.
 

@@ -21,6 +21,7 @@ inductive Term where
   | resultOk (inner : Term)
   | resultErr (inner : Term)
   | matchE (scrutinee : Term) (arms : List (IrPat × Term))
+  | builtin (op : BuiltinOp) (args : List Term)
   | call (hash : String) (args : List Term)
 
 structure Definition where
@@ -78,6 +79,16 @@ def arguments (go : Go) (env : List Val) : List Term → Step (List Val)
     let vs ← arguments go env rest
     pure (v :: vs)
 
+/-- Rust charges list work only after the operation returns successfully. -/
+def listWork : BuiltinOp → List Val → Nat
+  | .listPush, .list xs :: _ | .listContains, .list xs :: _ => xs.length + 1
+  | .listEmpty, _ | .listLen, _ | .listGet, _ | .listGetOpt, _ => 1
+  | _, _ => 0
+
+def builtinStep (op : BuiltinOp) (vs : List Val) : Step Val :=
+  let result := (evalBuiltin op vs).mapError ErrCode.toString
+  finish result (if succeeded result then listWork op vs else 0)
+
 def clauses (go : Go) (env : List Val) (error : String) : List Term → Step Unit
   | [] => pure ()
   | term :: rest => do
@@ -123,7 +134,7 @@ def iterations (go : Go) (env : List Val) (step : Term) : Nat → Int → Val �
     let next ← go (acc :: .int i :: env) step
     iterations go env step n (i+1) next
 
-/-- Depth bounds recursion in this model. Only visits to IR nodes charge body fuel. -/
+/-- Depth bounds recursion in this model. Body fuel counts visited nodes and successful list work. -/
 def eval (table : Table) : Nat → Go
   | 0 => fun _ _ => failWith "MODEL_DEPTH"
   | depth+1 => fun env term => do
@@ -160,6 +171,7 @@ def eval (table : Table) : Nat → Go
     | .resultOk e => pure (.resultOk (← go env e))
     | .resultErr e => pure (.resultErr (← go env e))
     | .matchE scr arms => matchArms go env (← go env scr) arms
+    | .builtin op args => builtinStep op (← arguments go env args)
     | .call hash args => dispatch go table env hash args
     | .fold lo hi cap init step =>
       let start ← liftCore (← go env lo).asInt
@@ -257,6 +269,28 @@ private theorem cost_bind (x : Step α) (k : α → Step β) :
     | ok =>
       change (exact t).2 = true at h
       simp [cost, Bind.bind, Step.bind, exact, h]
+
+theorem builtin_argument_failure (table : Table) (d : Nat) (env : List Val)
+    (op : BuiltinOp) (args : List Term) (e : String)
+    (h : (arguments (eval table d) env args).result = .error e) :
+    (eval table (d+1) env (.builtin op args)).result = .error e ∧
+    cost (eval table (d+1) env (.builtin op args)) =
+      1 + cost (arguments (eval table d) env args) := by
+  rw [eval]
+  simp only [bind_result, cost_bind, h]
+  exact ⟨rfl, rfl⟩
+
+theorem builtin_cost (table : Table) (d : Nat) (env : List Val)
+    (op : BuiltinOp) (args : List Term) (vs : List Val)
+    (h : (arguments (eval table d) env args).result = .ok vs) :
+    cost (eval table (d+1) env (.builtin op args)) =
+      1 + (cost (arguments (eval table d) env args) +
+        match evalBuiltin op vs with
+        | .ok _ => listWork op vs
+        | .error _ => 0) := by
+  rw [eval]
+  simp only [cost_bind, h, builtinStep]
+  cases evalBuiltin op vs <;> rfl
 
 /-- A successful construction preserves all names in order and pays for every field. -/
 theorem fields_complete (go : Go) (env : List Val) (xs : List (String × Term))
