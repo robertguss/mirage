@@ -1,7 +1,7 @@
 use crate::commands::{
-    cmd_check, cmd_eval, cmd_spec_probe, cmd_world_admit_scar, cmd_world_commit, cmd_world_fuzz,
-    cmd_world_init, cmd_world_rewind, cmd_world_rollback, cmd_world_scope, cmd_world_status,
-    cmd_world_swap,
+    cmd_check, cmd_eval, cmd_spec_probe, cmd_world_admit_scar, cmd_world_clone, cmd_world_commit,
+    cmd_world_diff_reality, cmd_world_fuzz, cmd_world_init, cmd_world_rewind, cmd_world_rollback,
+    cmd_world_scope, cmd_world_status, cmd_world_swap, cmd_world_why_not,
 };
 use mirage_core::error::MirageError;
 use mirage_core::json::{JsonVal, parse_json};
@@ -142,9 +142,52 @@ fn world_tool_defs() -> Vec<JsonVal> {
     ]
 }
 
+fn reality_tool_defs() -> Vec<JsonVal> {
+    vec![
+        tool_def(
+            "mirage_why_not",
+            "Trace causal branches and solve Z3 Weighted MaxSMT minimal counterfactual input deltas to flip a rejection",
+            schema_obj(
+                vec![
+                    ("world_dir", prop("string", "World directory path")),
+                    ("box", prop("string", "Box or Cell.action slot identifier")),
+                    ("args_json", prop("string", "JSON array string of concrete arguments")),
+                    ("want_json", prop("string", "Optional JSON target value (defaults to Result::Ok / Option::Some / true)")),
+                ],
+                &["world_dir", "box", "args_json"],
+            ),
+        ),
+        tool_def(
+            "mirage_diff_reality",
+            "Replay recorded runtime WAL traffic against active vs candidate slots and optionally prove Z3 frame equivalence",
+            schema_obj(
+                vec![
+                    ("world_dir", prop("string", "World directory path")),
+                    ("box", prop("string", "Optional single slot identifier")),
+                    ("z3_frame", prop("boolean", "Run Z3 frame-equivalence / divergence-witness proof (default true)")),
+                ],
+                &["world_dir"],
+            ),
+        ),
+        tool_def(
+            "mirage_world_clone",
+            "Create a zero-mock clone of a Mirage World, optionally scrubbing all schema-declared Pii fields",
+            schema_obj(
+                vec![
+                    ("src_dir", prop("string", "Source World directory path")),
+                    ("dst_dir", prop("string", "Destination World directory path")),
+                    ("scrub_pii", prop("boolean", "Deterministically scrub all schema Pii fields (default true)")),
+                ],
+                &["src_dir", "dst_dir"],
+            ),
+        ),
+    ]
+}
+
 fn tool_defs() -> JsonVal {
     let mut defs = core_tool_defs();
     defs.extend(world_tool_defs());
+    defs.extend(reality_tool_defs());
     JsonVal::Arr(defs)
 }
 
@@ -198,6 +241,22 @@ fn dispatch_tool(name: &str, args: &JsonVal) -> Result<JsonVal, MirageError> {
         "mirage_world_rollback" => cmd_world_rollback(Path::new(gs("world_dir")?)),
         "mirage_world_rewind" => cmd_world_rewind(Path::new(gs("world_dir")?)),
         "mirage_world_admit_scar" => cmd_world_admit_scar(Path::new(gs("world_dir")?), gs("scar_json")?),
+        "mirage_why_not" => cmd_world_why_not(
+            Path::new(gs("world_dir")?),
+            gs("box")?,
+            gs("args_json")?,
+            args.get("want_json").and_then(|v| v.as_str()),
+        ),
+        "mirage_diff_reality" => cmd_world_diff_reality(
+            Path::new(gs("world_dir")?),
+            args.get("box").and_then(|v| v.as_str()),
+            args.get("z3_frame").and_then(|v| v.as_bool()).unwrap_or(true),
+        ),
+        "mirage_world_clone" => cmd_world_clone(
+            Path::new(gs("src_dir")?),
+            Path::new(gs("dst_dir")?),
+            args.get("scrub_pii").and_then(|v| v.as_bool()).unwrap_or(true),
+        ),
         _ => Err(MirageError::new("MCP002_TOOL", format!("Unknown MCP tool '{name}'"))),
     }
 }

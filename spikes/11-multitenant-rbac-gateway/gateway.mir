@@ -1,0 +1,86 @@
+brick can_read(p: Principal, r: ResourceMeta, grant: Option<Grant>) -> Bool
+    ensures !(p.role == Role::Suspended) || result == false
+    ensures !(p.clearance < r.min_clearance) || result == false
+{
+    guard (p.role != Role::Suspended) else { false };
+    guard (p.clearance >= r.min_clearance) else { false };
+    if (p.tenant_id == r.tenant_id) {
+        true
+    } else {
+        match grant {
+            Some(g) => g.allow_read && g.grantee_tenant == p.tenant_id && g.resource_id == r.id,
+            None => false
+        }
+    }
+}
+
+brick read_resource(
+    store: TenantStore,
+    payload: SecretPayload,
+    p: Principal,
+    res_id: Str
+) -> Result<ReadOutcome, RouteErr>
+{
+    guard (p.role != Role::Suspended) else { Err(RouteErr::SuspendedPrincipal) };
+    guard (store.call_count < 100000) else { Err(RouteErr::RateLimited) };
+    match map_lookup(store.resources, res_id) {
+        None => Err(RouteErr::ResourceNotFound),
+        Some(res) => {
+            let grant = map_lookup(store.grants, res_id);
+            guard (can_read(p, res, grant)) else { Err(RouteErr::CrossTenantDenied) };
+            let next_store = TenantStore { ..store, call_count: store.call_count + 1 };
+            Ok(ReadOutcome {
+                state: next_store,
+                title: res.public_title,
+                redacted_note: redact_pii(payload.secret_note)
+            })
+        }
+    }
+}
+
+brick route_tool(
+    p: Principal,
+    tool: ToolKind,
+    res_id: Untrusted<Str>,
+    user_prompt: Untrusted<Str>,
+    cur_calls: Int
+) -> Result<RouteDecision, RouteErr>
+    requires cur_calls >= 0 && cur_calls <= 100000
+{
+    guard (p.role != Role::Suspended) else { Err(RouteErr::SuspendedPrincipal) };
+    guard (cur_calls < 1000) else { Err(RouteErr::RateLimited) };
+    let clean_target = sanitize_alnum(res_id);
+    let _prompt_len = untrusted_len(user_prompt);
+    match tool {
+        ToolKind::SearchDocs => Ok(RouteDecision {
+            allowed_tool: trust_literal("search_docs"),
+            target_resource: clean_target,
+            next_count: cur_calls + 1
+        }),
+        ToolKind::ReadTicket => Ok(RouteDecision {
+            allowed_tool: trust_literal("read_ticket"),
+            target_resource: clean_target,
+            next_count: cur_calls + 1
+        }),
+        ToolKind::ExportAudit => {
+            guard ((p.role == Role::Owner || p.role == Role::Operator) && p.clearance >= 2) else {
+                Err(RouteErr::ToolForbidden)
+            };
+            Ok(RouteDecision {
+                allowed_tool: trust_literal("export_audit"),
+                target_resource: clean_target,
+                next_count: cur_calls + 1
+            })
+        },
+        ToolKind::ExecShell => {
+            guard (p.role == Role::Owner && p.clearance == 3) else {
+                Err(RouteErr::ToolForbidden)
+            };
+            Ok(RouteDecision {
+                allowed_tool: trust_literal("exec_shell"),
+                target_resource: clean_target,
+                next_count: cur_calls + 1
+            })
+        }
+    }
+}

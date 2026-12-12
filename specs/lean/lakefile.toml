@@ -1,0 +1,10 @@
+name = "mirage_core"
+version = "0.1.0"
+defaultTargets = ["MirageCore", "mirage-lean-oracle"]
+
+[[lean_lib]]
+name = "MirageCore"
+
+[[lean_exe]]
+name = "mirage-lean-oracle"
+root = "Main"

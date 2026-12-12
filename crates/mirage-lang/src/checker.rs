@@ -581,6 +581,14 @@ impl<'a> BrickChecker<'a> {
         if self.consumed_budgets != saved {
             return Err(Self::err("L001_BUDGET_USE_AFTER_MOVE", "Loop body cannot consume outer linear Budget tokens", span));
         }
+        let privileged = init_out.ir.ty.contains_trusted(self.schema)
+            || init_out.did_spend
+            || step_out.did_spend
+            || init_out.used_privileged_sink
+            || step_out.used_privileged_sink;
+        if (s.untrusted_taint || e.untrusted_taint) && privileged {
+            return Err(Self::err("S001_UNTRUSTED_CONTROL", "Untrusted loop bounds cannot control Trusted output or privileged sink", span));
+        }
         if (s.pii_taint || e.pii_taint) && !init_out.ir.ty.contains_pii(self.schema) {
             return Err(Self::err("S003_PII_LEAK", "Pii-derived loop bounds cannot control non-Pii output", span));
         }
@@ -1161,24 +1169,47 @@ impl<'a> BrickChecker<'a> {
                 check_arity(args, 1, span)?;
                 let sub = self.check_expr(&args[0], Some(&Ty::Untrusted(Box::new(Ty::Str))))?;
                 self.check_assignable(&sub.ir.ty, &Ty::Untrusted(Box::new(Ty::Str)), args[0].span)?;
-                Ok(CheckOutcome::pure(IrExpr::new(Ty::Trusted(Box::new(Ty::Str)), IrKind::Builtin { op, args: vec![sub.ir] }, span)))
+                if sub.pii_taint {
+                    return Err(Self::err("S003_PII_LEAK", "sanitize_alnum rejects Pii-tainted input", span));
+                }
+                Ok(CheckOutcome {
+                    ir: IrExpr::new(Ty::Trusted(Box::new(Ty::Str)), IrKind::Builtin { op, args: vec![sub.ir] }, span),
+                    untrusted_taint: false,
+                    pii_taint: false,
+                    did_spend: sub.did_spend,
+                    used_privileged_sink: sub.used_privileged_sink,
+                })
             }
-            BuiltinOp::SanitizeIntRange => {
-                check_arity(args, 3, span)?;
-                let sub = self.check_expr(&args[0], Some(&Ty::Untrusted(Box::new(Ty::Int))))?;
-                self.check_assignable(&sub.ir.ty, &Ty::Untrusted(Box::new(Ty::Int)), args[0].span)?;
-                let lo = self.check_expr(&args[1], Some(&Ty::Int))?;
-                let hi = self.check_expr(&args[2], Some(&Ty::Int))?;
-                self.check_assignable(&lo.ir.ty, &Ty::Int, args[1].span)?;
-                self.check_assignable(&hi.ir.ty, &Ty::Int, args[2].span)?;
-                Ok(CheckOutcome::pure(IrExpr::new(
-                    Ty::Trusted(Box::new(Ty::Int)),
-                    IrKind::Builtin { op, args: vec![sub.ir, lo.ir, hi.ir] },
-                    span,
-                )))
-            }
+            BuiltinOp::SanitizeIntRange => self.check_sanitize_int_range(args, span),
             _ => unreachable!(),
         }
+    }
+
+    fn check_sanitize_int_range(&mut self, args: &[ExprAst], span: Span) -> Result<CheckOutcome, MirageError> {
+        check_arity(args, 3, span)?;
+        let sub = self.check_expr(&args[0], Some(&Ty::Untrusted(Box::new(Ty::Int))))?;
+        self.check_assignable(&sub.ir.ty, &Ty::Untrusted(Box::new(Ty::Int)), args[0].span)?;
+        let lo = self.check_expr(&args[1], Some(&Ty::Int))?;
+        let hi = self.check_expr(&args[2], Some(&Ty::Int))?;
+        self.check_assignable(&lo.ir.ty, &Ty::Int, args[1].span)?;
+        self.check_assignable(&hi.ir.ty, &Ty::Int, args[2].span)?;
+        if lo.untrusted_taint || hi.untrusted_taint {
+            return Err(Self::err("S001_UNTRUSTED_CONTROL", "sanitize_int_range bounds cannot be Untrusted-tainted", span));
+        }
+        if sub.pii_taint || lo.pii_taint || hi.pii_taint {
+            return Err(Self::err("S003_PII_LEAK", "sanitize_int_range rejects Pii-tainted input or bounds", span));
+        }
+        Ok(CheckOutcome {
+            ir: IrExpr::new(
+                Ty::Trusted(Box::new(Ty::Int)),
+                IrKind::Builtin { op: BuiltinOp::SanitizeIntRange, args: vec![sub.ir, lo.ir, hi.ir] },
+                span,
+            ),
+            untrusted_taint: false,
+            pii_taint: false,
+            did_spend: sub.did_spend || lo.did_spend || hi.did_spend,
+            used_privileged_sink: sub.used_privileged_sink || lo.used_privileged_sink || hi.used_privileged_sink,
+        })
     }
 
     fn unary_bi(&mut self, op: BuiltinOp, args: &[ExprAst], arg_ty: &Ty, ret_ty: Ty, span: Span) -> Result<CheckOutcome, MirageError> {

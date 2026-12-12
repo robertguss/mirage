@@ -347,7 +347,7 @@ brick Vault.fee(amt: Int) -> Int
 
     let list_resp = handle_mcp_request(r#"{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}"#);
     let tools = list_resp.get("result").and_then(|r| r.get("tools")).and_then(|t| t.as_arr()).expect("tools list");
-    assert_eq!(tools.len(), 12);
+    assert_eq!(tools.len(), 15);
     for t in tools {
         let schema = t.get("inputSchema").expect("inputSchema");
         assert!(schema.get("properties").and_then(|p| p.as_obj()).is_some_and(|m| !m.is_empty()));

@@ -12,9 +12,12 @@ use mirage_world::eval::{
 use mirage_world::fuzz::{
     SplitMix64, TraceRunOutcome, TraceStep, gen_random_value_for_ty, run_vopr_fuzz_opts,
 };
+use mirage_world::reality::{clone_world, diff_reality_wal, trace_brick_branches};
+use mirage_z3::frame_proof::prove_frame_equivalence_z3;
 use mirage_z3::loose_spec::{merge_loose_specs, probe_loose_spec};
 use mirage_z3::rule_audit::audit_brick_rules;
 use mirage_z3::verify::verify_brick_z3;
+use mirage_z3::why_not::analyze_why_not_z3;
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
@@ -564,6 +567,146 @@ pub fn cmd_world_admit_scar(dir: &Path, scar_raw: &str) -> Result<JsonVal, Mirag
         ("scar_id", JsonVal::Str(scar_id)),
         ("scars_count", JsonVal::Int(total as i64)),
     ]))
+}
+
+fn eval_one_oracle_case(item: &JsonVal) -> JsonVal {
+    let src = item.get("source").and_then(|v| v.as_str()).unwrap_or("");
+    let brick_name = item.get("brick").and_then(|v| v.as_str()).unwrap_or("");
+    let checked = match check_source(src, None, None, &CheckOptions { allow_holes: false }) {
+        Ok(c) => c,
+        Err(e) => {
+            return JsonVal::obj(vec![
+                ("ok", JsonVal::Bool(false)),
+                ("stage", JsonVal::Str("check".to_string())),
+                ("code", JsonVal::Str(e.code)),
+            ]);
+        }
+    };
+    let Some(brick) = checked.bricks.get(brick_name) else {
+        return JsonVal::obj(vec![
+            ("ok", JsonVal::Bool(false)),
+            ("stage", JsonVal::Str("check".to_string())),
+            ("code", JsonVal::Str("E011_UNKNOWN_BRICK".to_string())),
+        ]);
+    };
+    let empty = Vec::new();
+    let raw_args = item.get("args").and_then(|v| v.as_arr()).unwrap_or(&empty);
+    let mut vals = Vec::with_capacity(brick.param_types.len());
+    for (jv, ty) in raw_args.iter().zip(brick.param_types.iter()) {
+        match Value::from_json(jv, ty, &checked.schema) {
+            Ok(v) => vals.push(v),
+            Err(e) => {
+                return JsonVal::obj(vec![
+                    ("ok", JsonVal::Bool(false)),
+                    ("stage", JsonVal::Str("eval".to_string())),
+                    ("code", JsonVal::Str(e.code)),
+                ]);
+            }
+        }
+    }
+    match eval_brick(brick, vals, &checked.bricks) {
+        Ok(val) => JsonVal::obj(vec![("ok", JsonVal::Bool(true)), ("value", val.to_json())]),
+        Err(e) => JsonVal::obj(vec![
+            ("ok", JsonVal::Bool(false)),
+            ("stage", JsonVal::Str("eval".to_string())),
+            ("code", JsonVal::Str(e.code)),
+        ]),
+    }
+}
+
+pub fn cmd_diff_oracle(batch_json: &str) -> Result<JsonVal, MirageError> {
+    let parsed = parse_json(batch_json)?;
+    let arr = parsed
+        .as_arr()
+        .ok_or_else(|| MirageError::new("E002_JSON_DECODE", "diff-oracle expects a JSON array"))?;
+    let out: Vec<JsonVal> = arr.iter().map(eval_one_oracle_case).collect();
+    Ok(JsonVal::Arr(out))
+}
+
+pub fn cmd_world_why_not(
+    dir: &Path,
+    box_id: &str,
+    args_json: &str,
+    want_json: Option<&str>,
+) -> Result<JsonVal, MirageError> {
+    let store = WorldStore::open(dir);
+    let m = store.load_manifest()?;
+    let hash = m
+        .candidate_hashes
+        .get(box_id)
+        .ok_or_else(|| MirageError::new("W007_UNKNOWN_BOX", format!("Unknown box '{box_id}'")))?;
+    let schema = store.load_schema(&m.schema_hash)?;
+    let brick = store.load_brick(hash)?;
+    let all_bricks = store.load_bricks_map(&m.candidate_hashes)?;
+    let parsed_args = parse_json(args_json)?;
+    let raw_args = parsed_args
+        .as_arr()
+        .ok_or_else(|| MirageError::new("E002_JSON_DECODE", "why-not args must be a JSON array"))?;
+    let mut vals = Vec::with_capacity(brick.param_types.len());
+    for (jv, ty) in raw_args.iter().zip(brick.param_types.iter()) {
+        vals.push(Value::from_json(jv, ty, &schema)?);
+    }
+    let req_ok = eval_brick_requires(&brick, &vals, &all_bricks).unwrap_or(false);
+    let branches = trace_brick_branches(&brick, &vals, &all_bricks);
+    let actual_out = if !req_ok {
+        JsonVal::obj(vec![("requires_failed", JsonVal::Bool(true))])
+    } else {
+        match eval_brick(&brick, vals, &all_bricks) {
+            Ok(v) => v.to_json(),
+            Err(e) => e.to_json(),
+        }
+    };
+    let want_val = match want_json {
+        Some(w) => Some(parse_json(w)?),
+        None => None,
+    };
+    let cf = analyze_why_not_z3(&brick, raw_args, want_val.as_ref(), &schema, &all_bricks, None)?;
+    Ok(JsonVal::obj(vec![
+        ("ok", JsonVal::Bool(true)),
+        ("box", JsonVal::Str(box_id.to_string())),
+        ("requires_ok", JsonVal::Bool(req_ok)),
+        ("actual_output", actual_out),
+        ("causal_branches", JsonVal::Arr(branches.iter().map(|b| b.to_json()).collect())),
+        ("why_not", cf.to_json()),
+    ]))
+}
+
+pub fn cmd_world_diff_reality(
+    dir: &Path,
+    box_filter: Option<&str>,
+    run_z3_frame: bool,
+) -> Result<JsonVal, MirageError> {
+    let wal_diff = diff_reality_wal(dir, box_filter)?;
+    let mut frame_proofs = BTreeMap::new();
+    if run_z3_frame {
+        let store = WorldStore::open(dir);
+        let m = store.load_manifest()?;
+        let schema = store.load_schema(&m.schema_hash)?;
+        let mut all_bricks = store.load_bricks_map(&m.active_hashes)?;
+        for (k, v) in store.load_bricks_map(&m.candidate_hashes)? {
+            all_bricks.insert(k, v);
+        }
+        for (slot_id, cand_h) in &m.candidate_hashes {
+            if let Some(bf) = box_filter {
+                if slot_id != bf { continue; }
+            }
+            let Some(act_h) = m.active_hashes.get(slot_id) else { continue };
+            if box_filter.is_none() && act_h == cand_h { continue; }
+            let old_b = store.load_brick(act_h)?;
+            let new_b = store.load_brick(cand_h)?;
+            let rep = prove_frame_equivalence_z3(&old_b, &new_b, &schema, &all_bricks, None)?;
+            frame_proofs.insert(slot_id.clone(), rep.to_json());
+        }
+    }
+    Ok(JsonVal::obj(vec![
+        ("ok", JsonVal::Bool(true)),
+        ("wal_diff", wal_diff),
+        ("z3_frame_proofs", JsonVal::Obj(frame_proofs)),
+    ]))
+}
+
+pub fn cmd_world_clone(src_dir: &Path, dst_dir: &Path, scrub_pii: bool) -> Result<JsonVal, MirageError> {
+    clone_world(src_dir, dst_dir, scrub_pii)
 }
 
 pub fn read_text_file(path: &str) -> Result<String, MirageError> {

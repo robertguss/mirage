@@ -410,6 +410,65 @@ fn check_fn_lengths(src: &str, path: &Path) {
 }
 
 #[test]
+fn test_wave2_lean_caught_camel_and_ax_direct_reality_mcp() {
+    let bad_for = r#"
+brick loop_hijack(u: Untrusted<Str>) -> Trusted<Int> {
+  for k in 0..untrusted_len(u) max 8 with acc = trust_literal(0) { acc }
+}
+"#;
+    let err = mirage_cli::commands::cmd_check(bad_for, false, false, false).unwrap_err();
+    assert_eq!(err.code, "S001_UNTRUSTED_CONTROL");
+
+    let bad_san = r#"
+brick san_hijack(u: Untrusted<Int>, s: Untrusted<Str>) -> Trusted<Int> {
+  sanitize_int_range(u, 0, untrusted_len(s))
+}
+"#;
+    let err2 = mirage_cli::commands::cmd_check(bad_san, false, false, false).unwrap_err();
+    assert_eq!(err2.code, "S001_UNTRUSTED_CONTROL");
+
+    let dir = std::env::temp_dir().join(format!("mirage_wave2_ax_{}", std::process::id()));
+    let clone_dir = std::env::temp_dir().join(format!("mirage_wave2_clone_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let _ = fs::remove_dir_all(&clone_dir);
+    let schema = "record User { id: Int, email: Pii<Str> }\nenum ErrKind { TooHigh }\n";
+    let box_v1 = r#"
+brick policy(amount: Int, is_vip: Bool) -> Result<Int, ErrKind>
+  requires amount >= 0 && amount <= 100000
+{
+  guard (amount <= 500 || is_vip) else { Err(ErrKind::TooHigh) };
+  Ok(amount)
+}
+"#;
+    mirage_cli::commands::cmd_world_init(&dir, schema, &[("policy".to_string(), box_v1.to_string())]).unwrap();
+    let box_v1_equiv = r#"
+brick policy(amount: Int, is_vip: Bool) -> Result<Int, ErrKind>
+  requires amount >= 0 && amount <= 100000
+{
+  if (is_vip || amount <= 500) { Ok(amount) } else { Err(ErrKind::TooHigh) }
+}
+"#;
+    mirage_cli::commands::cmd_world_swap(&dir, "policy", box_v1_equiv, true).unwrap();
+    let diff_eq = mirage_cli::commands::cmd_world_diff_reality(&dir, Some("policy"), true).unwrap();
+    assert_eq!(
+        diff_eq.get("z3_frame_proofs").unwrap().get("policy").unwrap().get("status").unwrap().as_str(),
+        Some("PROVEN_EQUIVALENT")
+    );
+
+    let wn = mirage_cli::commands::cmd_world_why_not(&dir, "policy", "[800, false]", None).unwrap();
+    assert_eq!(wn.get("why_not").unwrap().get("counterfactual_found").unwrap().as_bool(), Some(true));
+    let deltas = wn.get("why_not").unwrap().get("minimal_deltas").unwrap().as_arr().unwrap();
+    assert_eq!(deltas.len(), 1);
+
+    let tools = mirage_cli::mcp::handle_mcp_request(r#"{"jsonrpc":"2.0","id":9,"method":"tools/list"}"#);
+    let tarr = tools.get("result").unwrap().get("tools").unwrap().as_arr().unwrap();
+    assert_eq!(tarr.len(), 15);
+
+    let _ = fs::remove_dir_all(&dir);
+    let _ = fs::remove_dir_all(&clone_dir);
+}
+
+#[test]
 fn test_tigerstyle_zero_comments_and_70_line_cap() {
     let crates_root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("crates dir");
     let mut files = Vec::new();

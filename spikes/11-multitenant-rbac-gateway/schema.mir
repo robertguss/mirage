@@ -1,0 +1,55 @@
+enum Role { Owner, Operator, Viewer, Suspended }
+
+enum ToolKind { SearchDocs, ReadTicket, ExecShell, ExportAudit }
+
+enum RouteErr {
+    Unauthorized,
+    CrossTenantDenied,
+    SuspendedPrincipal,
+    ToolForbidden,
+    RateLimited,
+    ResourceNotFound
+}
+
+record Principal {
+    id: Str,
+    tenant_id: Str,
+    role: Role,
+    clearance: Int[0..=3]
+}
+
+record ResourceMeta {
+    id: Str,
+    tenant_id: Str,
+    min_clearance: Int[0..=3],
+    public_title: Str
+}
+
+record SecretPayload {
+    secret_note: Pii<Str>
+}
+
+record Grant {
+    resource_id: Str,
+    grantee_tenant: Str,
+    allow_read: Bool
+}
+
+record TenantStore {
+    tenant_id: Str,
+    resources: Map<Str, ResourceMeta>,
+    grants: Map<Str, Grant>,
+    call_count: Int[0..=100000]
+}
+
+record ReadOutcome {
+    state: TenantStore,
+    title: Str,
+    redacted_note: Str
+}
+
+record RouteDecision {
+    allowed_tool: Trusted<Str>,
+    target_resource: Trusted<Str>,
+    next_count: Int
+}

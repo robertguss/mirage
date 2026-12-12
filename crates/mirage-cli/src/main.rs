@@ -1,13 +1,15 @@
 use mirage_cli::commands::{
-    cmd_check, cmd_eval, cmd_spec_probe, cmd_world_admit_scar, cmd_world_commit, cmd_world_fuzz,
-    cmd_world_init, cmd_world_rewind, cmd_world_rollback, cmd_world_scope, cmd_world_status,
-    cmd_world_swap, read_text_file,
+    cmd_check, cmd_diff_oracle, cmd_eval, cmd_spec_probe, cmd_world_admit_scar, cmd_world_clone,
+    cmd_world_commit, cmd_world_diff_reality, cmd_world_fuzz, cmd_world_init, cmd_world_rewind,
+    cmd_world_rollback, cmd_world_scope, cmd_world_status, cmd_world_swap, cmd_world_why_not,
+    read_text_file,
 };
 use mirage_cli::mcp::run_mcp_stdio;
+use mirage_cli::serve::run_serve;
 use mirage_core::error::MirageError;
 use mirage_core::json::JsonVal;
 use std::io::{self, Read};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 fn read_stdin() -> Result<String, MirageError> {
@@ -84,15 +86,44 @@ fn dispatch_world(cmd: &str, args: &[String]) -> Result<JsonVal, MirageError> {
         "rollback" => cmd_world_rollback(Path::new(dir)),
         "rewind" => cmd_world_rewind(Path::new(dir)),
         "admit-scar" => cmd_world_admit_scar(Path::new(dir), &read_source_arg(args)?),
+        "why-not" => {
+            let box_id = args.get(2).ok_or_else(|| MirageError::new("CLI001_USAGE", "Missing box name"))?;
+            let ajson = args.get(3).ok_or_else(|| MirageError::new("CLI001_USAGE", "Missing JSON args array"))?;
+            let want = flag_val(args, "--want");
+            cmd_world_why_not(Path::new(dir), box_id, ajson, want)
+        }
+        "diff-reality" => {
+            let bf = flag_val(args, "--box");
+            let z3_frame = args.iter().any(|a| a == "--z3-frame");
+            cmd_world_diff_reality(Path::new(dir), bf, z3_frame)
+        }
+        "clone" => {
+            let dst = args.get(2).ok_or_else(|| MirageError::new("CLI001_USAGE", "mirage clone <src> <dst> [--scrub-pii]"))?;
+            let scrub = args.iter().any(|a| a == "--scrub-pii");
+            cmd_world_clone(Path::new(dir), Path::new(dst), scrub)
+        }
         _ => unreachable!(),
     }
+}
+
+fn flag_val<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
+    args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).map(String::as_str)
+}
+
+fn dispatch_serve(args: &[String]) -> Result<(), MirageError> {
+    let dir = args.get(1).ok_or_else(|| MirageError::new("CLI001_USAGE", "mirage serve <world_dir> [--port N]"))?;
+    let host = flag_val(args, "--host").unwrap_or("127.0.0.1");
+    let port: u16 = flag_val(args, "--port").and_then(|s| s.parse().ok()).unwrap_or(18901);
+    let max_budget: i64 = flag_val(args, "--max-budget").and_then(|s| s.parse().ok()).unwrap_or(100_000);
+    let trace_path = flag_val(args, "--trace").map(PathBuf::from);
+    run_serve(Path::new(dir), host, port, max_budget, trace_path)
 }
 
 fn dispatch(args: &[String]) -> Result<JsonVal, MirageError> {
     let Some(cmd) = args.first().map(String::as_str) else {
         return Err(MirageError::new(
             "CLI001_USAGE",
-            "Usage: mirage <check|eval|spec-probe|init|status|scope|swap|fuzz|commit|rollback|rewind|admit-scar|mcp>",
+            "Usage: mirage <check|eval|spec-probe|init|status|scope|swap|fuzz|commit|rollback|rewind|admit-scar|why-not|diff-reality|clone|serve|mcp>",
         ));
     };
     match cmd {
@@ -118,7 +149,8 @@ fn dispatch(args: &[String]) -> Result<JsonVal, MirageError> {
             };
             cmd_spec_probe(&read_text_file(fa)?, sb.as_deref())
         }
-        "init" | "status" | "scope" | "swap" | "fuzz" | "commit" | "rollback" | "rewind" | "admit-scar" => {
+        "diff-oracle" => cmd_diff_oracle(&read_stdin()?),
+        "init" | "status" | "scope" | "swap" | "fuzz" | "commit" | "rollback" | "rewind" | "admit-scar" | "why-not" | "diff-reality" | "clone" => {
             dispatch_world(cmd, args)
         }
         _ => Err(MirageError::new("CLI001_USAGE", format!("Unknown subcommand '{cmd}'"))),
@@ -129,6 +161,15 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some("mcp") {
         return ExitCode::from(run_mcp_stdio() as u8);
+    }
+    if args.first().map(String::as_str) == Some("serve") {
+        return match dispatch_serve(&args) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("{}", e.to_json().to_compact_string());
+                ExitCode::from(1)
+            }
+        };
     }
     match dispatch(&args) {
         Ok(jv) => {

@@ -71,7 +71,7 @@ impl VerifyReport {
 }
 
 #[derive(Debug, Clone)]
-enum SmtVal {
+pub(crate) enum SmtVal {
     Atom(String),
     Str(String),
     Seq { len_sym: String },
@@ -82,7 +82,7 @@ enum SmtVal {
 }
 
 impl SmtVal {
-    fn as_atom(&self) -> Option<&str> {
+    pub(crate) fn as_atom(&self) -> Option<&str> {
         match self {
             Self::Atom(s) => Some(s.as_str()),
             _ => None,
@@ -105,20 +105,20 @@ impl SmtVal {
     }
 }
 
-struct SmtCtx<'a> {
-    schema: &'a Schema,
-    bricks_by_hash: BTreeMap<String, &'a CanonicalBrick>,
-    decls: Vec<String>,
-    assumes: Vec<String>,
-    obligations: Vec<Obligation>,
-    env: Vec<SmtVal>,
+pub(crate) struct SmtCtx<'a> {
+    pub(crate) schema: &'a Schema,
+    pub(crate) bricks_by_hash: BTreeMap<String, &'a CanonicalBrick>,
+    pub(crate) decls: Vec<String>,
+    pub(crate) assumes: Vec<String>,
+    pub(crate) obligations: Vec<Obligation>,
+    pub(crate) env: Vec<SmtVal>,
     fresh_id: usize,
     spend_terms: Vec<String>,
-    mangled_to_orig: BTreeMap<String, String>,
+    pub(crate) mangled_to_orig: BTreeMap<String, String>,
 }
 
 impl<'a> SmtCtx<'a> {
-    fn new(schema: &'a Schema, all_bricks: &'a BTreeMap<String, CanonicalBrick>) -> Self {
+    pub(crate) fn new(schema: &'a Schema, all_bricks: &'a BTreeMap<String, CanonicalBrick>) -> Self {
         let mut by_hash = BTreeMap::new();
         for b in all_bricks.values() {
             by_hash.insert(b.merkle_hash.clone(), b);
@@ -150,7 +150,7 @@ impl<'a> SmtCtx<'a> {
         }
     }
 
-    fn declare_ty(&mut self, name: &str, ty: &Ty, pc: &str) -> SmtVal {
+    pub(crate) fn declare_ty(&mut self, name: &str, ty: &Ty, pc: &str) -> SmtVal {
         match ty {
             Ty::Int => {
                 self.decls.push(format!("(declare-const {name} Int)"));
@@ -239,7 +239,7 @@ impl<'a> SmtCtx<'a> {
             .unwrap_or(0)
     }
 
-    fn encode(&mut self, expr: &IrExpr, pc: &str) -> SmtVal {
+    pub(crate) fn encode(&mut self, expr: &IrExpr, pc: &str) -> SmtVal {
         match &expr.kind {
             IrKind::IntLit(n) => SmtVal::Atom(smt_int(*n)),
             IrKind::BoolLit(b) => SmtVal::Atom(if *b { "true" } else { "false" }.to_string()),
@@ -779,7 +779,7 @@ impl<'a> SmtCtx<'a> {
     }
 }
 
-fn smt_int(n: i64) -> String {
+pub(crate) fn smt_int(n: i64) -> String {
     if n < 0 {
         format!("(- {})", -(n as i128))
     } else {
@@ -787,7 +787,7 @@ fn smt_int(n: i64) -> String {
     }
 }
 
-fn smt_str_lit(s: &str) -> String {
+pub(crate) fn smt_str_lit(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
     out.push('"');
     for ch in s.chars() {
@@ -803,7 +803,7 @@ fn smt_str_lit(s: &str) -> String {
     out
 }
 
-fn mangle_param(idx: usize, name: &str) -> String {
+pub(crate) fn mangle_param(idx: usize, name: &str) -> String {
     let clean: String = name
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' })
@@ -846,7 +846,7 @@ fn ite_smt(cond: &str, a: &SmtVal, b: &SmtVal) -> SmtVal {
     }
 }
 
-fn remap_model(raw: BTreeMap<String, JsonVal>, map: &BTreeMap<String, String>) -> BTreeMap<String, JsonVal> {
+pub(crate) fn remap_model(raw: BTreeMap<String, JsonVal>, map: &BTreeMap<String, String>) -> BTreeMap<String, JsonVal> {
     let mut out = BTreeMap::new();
     for (k, v) in raw {
         let mut renamed = k.clone();
@@ -923,7 +923,7 @@ pub fn verify_brick_z3(
     solve_obligations(&ctx, t0, timeout_ms)
 }
 
-fn build_base_smt(ctx: &SmtCtx<'_>) -> String {
+pub(crate) fn build_base_smt(ctx: &SmtCtx<'_>) -> String {
     let mut script = String::from(SMT_PRELUDE);
     for d in &ctx.decls {
         script.push_str(d);
