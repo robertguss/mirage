@@ -34,6 +34,11 @@ import Lean
 #check MirageCore.Calls.invoke_pii_noninterference
 #check MirageCore.Calls.invoke_camel_integrity
 #check MirageCore.Calls.arguments_stop
+#check MirageCore.Calls.fields_stop
+#check MirageCore.Calls.fields_complete
+#check MirageCore.Calls.record_cost
+#check MirageCore.Calls.unary_cost
+#check MirageCore.Calls.field_access_cost
 #check MirageCore.Calls.argument_failure
 #check MirageCore.Calls.resolved_callee
 #check MirageCore.Calls.missing_callee

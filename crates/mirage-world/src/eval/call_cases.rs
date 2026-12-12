@@ -30,6 +30,12 @@ fn term(expr: &IrExpr) -> JsonVal {
         IrKind::BoolLit(x) => vec![tag("lit"), JsonVal::Bool(*x)],
         IrKind::StrLit(s) => vec![tag("lit"), Str(s.clone())],
         IrKind::Var(i) => vec![tag("var"), Int(*i as i64)],
+        IrKind::Unary { op, expr } => vec![tag(match op { UnOp::Neg => "neg", UnOp::Not => "not" }), term(expr)],
+        IrKind::RecordLit { name, fields } => {
+            let ordered = fields.iter().map(|(k, v)| Arr(vec![tag(k), term(v)])).collect();
+            vec![tag("record"), tag(name), Arr(ordered)]
+        }
+        IrKind::FieldAccess { base, field } => vec![tag("field"), term(base), tag(field)],
         IrKind::Binary { op, left, right } => vec![tag("bin"), tag(op.symbol()), term(left), term(right)],
         IrKind::Let { value, body } => vec![tag("let"), term(value), term(body)],
         IrKind::If { cond, then_br, else_br } => vec![tag("if"), term(cond), term(then_br), term(else_br)],
@@ -63,6 +69,19 @@ fn decode(brick: &CanonicalBrick) -> CanonicalBrick {
     decode_canonical_brick(&bytes, &brick.merkle_hash, &labels).unwrap()
 }
 
+fn observed_value(v: &Value) -> JsonVal {
+    match v {
+        Value::Record { name, fields } => {
+            let values = fields.iter().map(|(k, v)| (k.clone(), observed_value(v))).collect();
+            JsonVal::obj(vec![("record", Str(name.clone())), ("fields", JsonVal::Obj(values))])
+        }
+        Value::OptionSome(v) => JsonVal::obj(vec![("some", observed_value(v))]),
+        Value::ResultOk(v) => JsonVal::obj(vec![("ok", observed_value(v))]),
+        Value::ResultErr(v) => JsonVal::obj(vec![("err", observed_value(v))]),
+        _ => v.to_json(),
+    }
+}
+
 fn cases(name: &str, program: &Program, inputs: Vec<Vec<Value>>) -> JsonVal {
     let decoded: Program = program.iter().map(|(k, b)| (k.clone(), decode(b))).collect();
     let index = index_bricks(&decoded);
@@ -72,7 +91,7 @@ fn cases(name: &str, program: &Program, inputs: Vec<Vec<Value>>) -> JsonVal {
         let input = Arr(args.iter().map(Value::to_json).collect());
         let mut ev = Evaluator { bricks_by_hash: &index, env: args.clone(), fuel_used: 0, contracts: ContractMode::All };
         let outcome = match ev.eval_brick_body(entry) {
-            Ok(v) => JsonVal::obj(vec![("value", v.to_json())]),
+            Ok(v) => JsonVal::obj(vec![("value", observed_value(&v))]),
             Err(e) => JsonVal::obj(vec![("error", Str(e.code))]),
         };
         assert_eq!(ev.env, args);
@@ -203,6 +222,13 @@ brick entry(x: Int, enabled: Bool) -> Int {
     vec![cases("variants", &direct, inputs.clone()), cases("match", &matched, inputs)]
 }
 
+fn replace_entry(program: &mut Program, entry: CanonicalBrick) {
+    let updated = CanonicalBrick::finalize(
+        entry.name, entry.param_names, entry.param_types, entry.return_ty, entry.contract, entry.body,
+    ).with_local_names(entry.local_names).with_privileged_sink(entry.uses_privileged_sink);
+    program.insert("entry".into(), updated);
+}
+
 fn enum_cases() -> Vec<JsonVal> {
     let mut program = compile(r#"
 enum Status { Active, Frozen }
@@ -225,10 +251,7 @@ brick entry(flag: Bool, x: Int) -> Int {
     let mut entry = program.remove("entry").unwrap();
     let IrKind::Match { arms, .. } = &mut entry.body.kind else { panic!("expected a match") };
     arms.pop().unwrap();
-    let partial = CanonicalBrick::finalize(
-        entry.name, entry.param_names, entry.param_types, entry.return_ty, entry.contract, entry.body,
-    );
-    program.insert("entry".into(), partial);
+    replace_entry(&mut program, entry);
     vec![complete, cases("missing-arm", &program, inputs)]
 }
 
@@ -261,6 +284,102 @@ brick entry(x: Int, skip: Bool) -> Int
     group
 }
 
+fn nested_record_cases() -> Vec<JsonVal> {
+    let source = r#"
+record Detail { amount: Int, active: Bool }
+record Packet { detail: Detail, original: Option<Detail> }
+brick make(x: Int, flag: Bool) -> Detail {
+    Detail { active: !flag, amount: -x }
+}
+brick pack(x: Int, flag: Bool) -> Packet {
+    Packet {
+        original: if (flag) { Some(Detail { amount: x, active: flag }) } else { None },
+        detail: make(x, flag)
+    }
+}
+"#;
+    let with_entry = |entry: &str| compile(&[source, entry].concat());
+    let direct = with_entry(r#"
+brick entry(x: Int, flag: Bool) -> Packet { pack(x, flag) }
+"#);
+    let access = with_entry(r#"
+brick entry(x: Int, flag: Bool) -> Int {
+    let p = pack(x, flag);
+    match p.original {
+        None => if (p.detail.active) { p.detail.amount } else { 1 / 0 },
+        Some(d) => d.amount - p.detail.amount
+    }
+}
+"#);
+    let mut inputs = Vec::new();
+    for x in [i64::MIN, i64::MIN + 1, -1, 0, 1, 10, i64::MAX] {
+        for flag in [false, true] {
+            inputs.push(vec![Value::Int(x), Value::Bool(flag)]);
+        }
+    }
+    vec![cases("nested-record", &direct, inputs.clone()), cases("nested-field", &access, inputs)]
+}
+
+fn field_cases() -> Vec<JsonVal> {
+    let mut program = compile(r#"
+record Pair { z: Int, a: Int }
+brick pair(x: Int, y: Int) -> Pair { Pair { a: -x, z: 12 / y } }
+brick entry(x: Int, y: Int) -> Int { pair(x, y).z }
+"#);
+    let mut inputs = Vec::new();
+    for x in [i64::MIN, 0, i64::MAX] {
+        for y in [-1, 0, 2] {
+            inputs.push(vec![Value::Int(x), Value::Int(y)]);
+        }
+    }
+    let mut groups = vec![cases("field-order", &program, inputs.clone())];
+    let original = program["entry"].clone();
+    for name in ["absent-field", "non-record"] {
+        let mut entry = original.clone();
+        let IrKind::FieldAccess { field, base } = &mut entry.body.kind else { panic!("expected field access") };
+        if name == "absent-field" {
+            *field = "missing".into();
+        } else {
+            **base = IrExpr::synth(Ty::Int, IrKind::Var(0));
+        }
+        replace_entry(&mut program, entry);
+        groups.push(cases(name, &program, inputs.clone()));
+    }
+    for group in &groups {
+        let name = group.get("name").unwrap().as_str().unwrap();
+        for run in group.get("runs").unwrap().as_arr().unwrap() {
+            let args = run.get("args").unwrap().as_arr().unwrap();
+            let x = args[0].as_i64().unwrap();
+            let y = args[1].as_i64().unwrap();
+            let (cost, error) = match (name, x, y) {
+                ("non-record", _, _) => (2, Some("E001_RUNTIME_TYPE")),
+                (_, _, 0) => (8, Some("E006_DIV_ZERO")),
+                (_, i64::MIN, _) => (10, Some("E003_OVERFLOW")),
+                ("absent-field", _, _) => (10, Some("E004_FIELD")),
+                _ => (10, None),
+            };
+            let result = run.get("outcome").unwrap();
+            assert_eq!(result.get("error").and_then(JsonVal::as_str), error, "{name} {args:?}");
+            assert_eq!(run.get("fuel"), Some(&Int(cost)), "{name} {args:?}");
+        }
+    }
+    groups
+}
+
+#[test]
+fn rejected_record_sources() {
+    for (ty, body, code) in [
+        ("Pair", "Pair { z: 1 }", "T009_MISSING_FIELD"),
+        ("Pair", "Pair { a: 2, z: 3, a: 4 }", "T008_DUP_FIELD"),
+        ("Int", "Pair { z: 1, a: 2 }.missing", "T007_UNKNOWN_FIELD"),
+        ("Int", "x.z", "T007_UNKNOWN_FIELD"),
+    ] {
+        let src = format!("record Pair {{ z: Int, a: Int }} brick entry(x: Int) -> {ty} {{ {body} }}");
+        let err = check_source(&src, None, None, &CheckOptions::default()).unwrap_err();
+        assert_eq!(err.code, code, "{body}");
+    }
+}
+
 #[test]
 fn decoded_call_cases() {
     let mut groups = dispatch_cases();
@@ -268,6 +387,8 @@ fn decoded_call_cases() {
     groups.extend(variant_cases());
     groups.extend(enum_cases());
     groups.push(clause_cases());
+    groups.extend(nested_record_cases());
+    groups.extend(field_cases());
     let mut outcomes = BTreeMap::new();
     for group in &groups {
         for run in group.get("runs").unwrap().as_arr().unwrap() {
@@ -277,10 +398,12 @@ fn decoded_call_cases() {
         }
     }
     assert_eq!(outcomes, BTreeMap::from([
-        ("value", 161),
-        ("E003_OVERFLOW", 26),
+        ("value", 187),
+        ("E001_RUNTIME_TYPE", 9),
+        ("E003_OVERFLOW", 36),
+        ("E004_FIELD", 4),
         ("E005_CALLEE_MISSING", 12),
-        ("E006_DIV_ZERO", 44),
+        ("E006_DIV_ZERO", 50),
         ("E007_MATCH_FAIL", 2),
         ("E008_FUEL_EXCEEDED", 16),
         ("E012_REQUIRES_FAILED", 7),

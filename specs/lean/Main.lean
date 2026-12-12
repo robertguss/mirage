@@ -116,30 +116,33 @@ partial def parseExpr (j : Json) : Except String Expr := do
     pure (.builtin op args)
   | other => throw s!"unknown expr kind: {other}"
 
-partial def parseVal (j : Json) : Except String Val := do
+/-- The input transport tags values. The declared type determines the decoded
+    record name, field order and nested field types, just as in the Rust oracle. -/
+partial def parseVal (schema : Schema) (ty : Ty) (j : Json) : Except String Val := do
   let kind ← j.getObjValAs? String "kind"
-  match kind with
-  | "int" => pure (.int (← j.getObjValAs? Int "v"))
-  | "bool" => pure (.bool (← j.getObjValAs? Bool "v"))
-  | "str" => pure (.str (← j.getObjValAs? String "v"))
-  | "budget" => pure (.budget (← j.getObjValAs? Int "v"))
-  | "list" =>
+  match ty, kind with
+  | .trusted t, _ | .untrusted t, _ | .pii t, _ => parseVal schema t j
+  | .int, "int" | .int, "budget" => pure (.int (← j.getObjValAs? Int "v"))
+  | .budget, "budget" | .budget, "int" => pure (.budget (← j.getObjValAs? Int "v"))
+  | .bool, "bool" => pure (.bool (← j.getObjValAs? Bool "v"))
+  | .str, "str" => pure (.str (← j.getObjValAs? String "v"))
+  | .list t, "list" =>
     let arr ← (← j.getObjVal? "items").getArr?
-    let mut xs : List Val := []
-    for item in arr do xs := xs ++ [← parseVal item]
-    pure (.list xs)
-  | "record" =>
-    let rname ← j.getObjValAs? String "name"
-    let arr ← (← j.getObjVal? "fields").getArr?
-    let mut fs : List (String × Val) := []
-    for item in arr do fs := fs ++ [(← item.getObjValAs? String "k", ← parseVal (← item.getObjVal? "v"))]
-    pure (.record rname fs)
-  | "enum" => pure (.enum (← j.getObjValAs? String "enum") (← j.getObjValAs? String "variant"))
-  | "some" => pure (.optionSome (← parseVal (← j.getObjVal? "v")))
-  | "none" => pure .optionNone
-  | "ok" => pure (.resultOk (← parseVal (← j.getObjVal? "v")))
-  | "err" => pure (.resultErr (← parseVal (← j.getObjVal? "v")))
-  | other => throw s!"unknown val kind: {other}"
+    pure (.list (← arr.toList.mapM (parseVal schema t)))
+  | .record name, "record" =>
+    let some decl := schema.findRecord name | throw s!"unknown record {name}"
+    let mut supplied := Json.mkObj []
+    for field in ← (← j.getObjVal? "fields").getArr? do
+      supplied := supplied.setObjVal! (← field.getObjValAs? String "k") (← field.getObjVal? "v")
+    let fields ← decl.fields.mapM fun (key, fieldTy) => do
+      pure (key, ← parseVal schema fieldTy (← supplied.getObjVal? key))
+    pure (.record name fields)
+  | .enum name, "enum" => pure (.enum name (← j.getObjValAs? String "variant"))
+  | .option t, "some" => pure (.optionSome (← parseVal schema t (← j.getObjVal? "v")))
+  | .option _, "none" => pure .optionNone
+  | .result t _, "ok" => pure (.resultOk (← parseVal schema t (← j.getObjVal? "v")))
+  | .result _ t, "err" => pure (.resultErr (← parseVal schema t (← j.getObjVal? "v")))
+  | _, _ => throw s!"unexpected value kind {kind}"
 
 partial def valToJson : Val → Json
   | .int n | .budget n => Json.num n
@@ -184,20 +187,22 @@ def runCase (j : Json) : Json :=
     let retTy ← parseTy (← j.getObjVal? "return_ty")
     let body ← parseExpr (← j.getObjVal? "body")
     let argsArr ← match j.getObjVal? "args" with | .ok aj => aj.getArr? | .error _ => pure #[]
-    let mut args : List Val := []
-    for av in argsArr do args := args ++ [← parseVal av]
-    pure (schema, ({ name, params, returnTy := retTy, body } : Brick), args)) with
+    pure (schema, ({ name, params, returnTy := retTy, body } : Brick), argsArr.toList)) with
   | .error msg => Json.mkObj [("ok", Json.bool false), ("stage", Json.str "parse"), ("error", Json.str msg)]
-  | .ok (schema, brick, args) =>
+  | .ok (schema, brick, rawArgs) =>
     match checkBrick schema brick with
     | .error code =>
       Json.mkObj [("ok", Json.bool false), ("stage", Json.str "check"), ("code", Json.str code.toString)]
     | .ok ir =>
-      match evalBrick ir args with
-      | .error code =>
-        Json.mkObj [("ok", Json.bool false), ("stage", Json.str "eval"), ("code", Json.str code.toString)]
-      | .ok val =>
-        Json.mkObj [("ok", Json.bool true), ("value", valToJson val)]
+      let args := (brick.params.zip rawArgs).mapM fun ((_, ty), j) => parseVal schema ty j
+      let failure := fun code => Json.mkObj [("ok", .bool false), ("stage", .str "eval"), ("code", .str code)]
+      match args with
+      | .error _ => failure "E002_JSON_DECODE"
+      | .ok vs =>
+        if vs.length != brick.params.length then failure "T011_ARITY"
+        else match evalBrick ir vs with
+          | .error code => failure code.toString
+          | .ok val => Json.mkObj [("ok", Json.bool true), ("value", valToJson val)]
 
 def main : IO UInt32 := do
   let stdin ← IO.getStdin

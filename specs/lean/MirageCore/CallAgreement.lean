@@ -13,6 +13,11 @@ mutual
     | str : Shared (d+1) (.lit (.str s)) (.strLit s)
     | enumLit : Shared (d+1) (.lit (.enum name v)) (.enumLit name v)
     | var : Shared (d+1) (.var i) (.var i)
+    | unary (op : UnOp) : Shared d x x' → Shared (d+1) (.unary op x) (.unary op x')
+    | recordLit (name : String) : SharedFields d xs xs' →
+        Shared (d+1) (.recordLit name xs) (.recordLit name xs')
+    | fieldAccess (name : String) : Shared d x x' →
+        Shared (d+1) (.fieldAccess x name) (.fieldAccess x' name)
     | binary (op : BinOp) : Shared d l l' → Shared d r r' →
         Shared (d+1) (.binary op l r) (.binary op l' r')
     | letE : Shared d x x' → Shared d b b' → Shared (d+1) (.letE x b) (.letE x' b')
@@ -28,15 +33,16 @@ mutual
     | matchE : Shared d x x' → SharedArms d arms arms' →
         Shared (d+1) (.matchE x arms) (.matchE x' arms')
 
+  inductive SharedFields : Nat → List (String × Term) → List (String × IrExpr) → Prop where
+    | nil : SharedFields d [] []
+    | cons (name : String) : Shared d x x' → SharedFields d xs xs' →
+        SharedFields d ((name, x) :: xs) ((name, x') :: xs')
+
   inductive SharedArms : Nat → List (IrPat × Term) → List (IrPat × IrExpr) → Prop where
     | nil : SharedArms d [] []
     | cons (p : IrPat) : Shared d x x' → SharedArms d xs xs' →
         SharedArms d ((p,x) :: xs) ((p,x') :: xs')
 end
-
-private theorem bind_result (x : Step α) (k : α → Step β) :
-    (x >>= k).result = (x.result >>= fun a => (k a).result) := by
-  cases x with | mk r _ _ => cases r <;> rfl
 
 private theorem bind_core (x : Except ErrCode α) (k : α → Except ErrCode β) :
     (x >>= k).mapError ErrCode.toString =
@@ -51,6 +57,20 @@ private theorem loop_agrees (table : Table) (d : Nat) (step : Term) (ir : IrExpr
   induction n generalizing i acc with
   | zero => rfl
   | succ n h => simp only [iterations, evalForLoopAux, bind_result, bind_core, ih, h]
+
+private theorem fields_agree (table : Table) (d : Nat)
+    (ih : ∀ {t ir}, Shared d t ir → ∀ env, (eval table d env t).result =
+      (evalIr d env ir).mapError ErrCode.toString)
+    (env : List Val) {xs ys} (fields : SharedFields d xs ys) :
+    (evalFields (eval table d) env xs).result =
+      (evalFieldsAux (evalIr d) env ys).mapError ErrCode.toString := by
+  induction xs generalizing ys with
+  | nil => cases fields; rfl
+  | cons a xs rest =>
+    cases fields with
+    | cons name x tail =>
+      simp only [evalFields, evalFieldsAux, bind_result, bind_core, ih x, rest tail]
+      rfl
 
 private theorem arms_agree (table : Table) (d : Nat)
     (ih : ∀ {t ir}, Shared d t ir → ∀ env, (eval table d env t).result =
@@ -75,6 +95,14 @@ theorem eval_agrees (table : Table) {d : Nat} {t : Term} {ir : IrExpr}
   | succ d ih =>
     cases h with
     | int | bool | str | enumLit | var | optionNone => rfl
+    | unary op x =>
+      cases op <;> simp only [eval, evalIr, bind_result, bind_core, ih x, liftCore] <;> rfl
+    | recordLit name fields =>
+      simp only [eval, evalIr, bind_result, bind_core, fields_agree table d ih _ fields]
+      rfl
+    | fieldAccess name x =>
+      simp only [eval, evalIr, bind_result, bind_core, ih x]
+      rfl
     | optionSome x | resultOk x | resultErr x =>
       simp only [eval, evalIr, bind_result, bind_core, ih x]
       rfl

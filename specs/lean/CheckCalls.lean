@@ -21,6 +21,15 @@ partial def parseTerm (j : Json) : Except String Calls.Term := do
   match (← j.getArr?).toList with
   | [.str "lit", v] => pure (.lit (← scalar v))
   | [.str "var", i] => pure (.var (← fromJson? i))
+  | [.str "neg", e] => pure (.unary .neg (← parseTerm e))
+  | [.str "not", e] => pure (.unary .not (← parseTerm e))
+  | [.str "record", .str name, .arr fields] =>
+    let parsed ← fields.toList.mapM fun field => do
+      let [.str key, value] := (← field.getArr?).toList | throw s!"invalid field {field}"
+      pure (key, ← parseTerm value)
+    unless (parsed.map Prod.fst).Nodup do throw s!"duplicate field in {name}"
+    pure (.recordLit name parsed)
+  | [.str "field", base, .str name] => pure (.fieldAccess (← parseTerm base) name)
   | [.str "bin", .str op, l, r] => pure (.binary (← operator op) (← parseTerm l) (← parseTerm r))
   | [.str "let", v, b] => pure (.letE (← parseTerm v) (← parseTerm b))
   | [.str "if", c, t, f] => pure (.ifE (← parseTerm c) (← parseTerm t) (← parseTerm f))
@@ -53,16 +62,25 @@ def parseBrick (j : Json) : Except String (String × Definition) := do
   let post ← (← (← j.getObjVal? "post").getArr?).toList.mapM parseTerm
   pure (hash, ⟨arity, pre, body, post⟩)
 
-def callValue : Val → Except String Json
-  | .int v => pure (toJson v)
-  | .bool v => pure (toJson v)
-  | .str v => pure (toJson v)
-  | .enum _ v => pure (toJson v)
-  | .optionNone => pure .null
-  | .optionSome v => do pure (.mkObj [("some", ← callValue v)])
-  | .resultOk v => do pure (.mkObj [("ok", ← callValue v)])
-  | .resultErr v => do pure (.mkObj [("err", ← callValue v)])
-  | _ => throw "unsupported call result"
+mutual
+  def callValue : Val → Except String Json
+    | .int v => pure (toJson v)
+    | .bool v => pure (toJson v)
+    | .str v => pure (toJson v)
+    | .enum _ v => pure (toJson v)
+    | .record name fields => do
+      let values ← callFields fields
+      pure (.mkObj [("record", toJson name), ("fields", .mkObj values)])
+    | .optionNone => pure .null
+    | .optionSome v => do pure (.mkObj [("some", ← callValue v)])
+    | .resultOk v => do pure (.mkObj [("ok", ← callValue v)])
+    | .resultErr v => do pure (.mkObj [("err", ← callValue v)])
+    | _ => throw "unsupported call result"
+
+  def callFields : List (String × Val) → Except String (List (String × Json))
+    | [] => pure []
+    | (key, value) :: rest => do pure ((key, ← callValue value) :: (← callFields rest))
+end
 
 def outcome : Except String Val → Except String Json
   | .ok v => do pure (.mkObj [("value", ← callValue v)])
@@ -74,6 +92,7 @@ def resultShape : Val → String
   | .bool _ => "Bool"
   | .str _ => "Str"
   | .enum name _ => name
+  | .record name _ => s!"Record({name})"
   | .optionNone => "None"
   | .optionSome v => s!"Some({resultShape v})"
   | .resultOk v => s!"Ok({resultShape v})"

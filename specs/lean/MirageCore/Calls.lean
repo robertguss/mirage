@@ -9,6 +9,9 @@ open CallFuel
 inductive Term where
   | lit (value : Val)
   | var (idx : Nat)
+  | unary (op : UnOp) (operand : Term)
+  | recordLit (name : String) (fields : List (String × Term))
+  | fieldAccess (base : Term) (field : String)
   | binary (op : BinOp) (left right : Term)
   | letE (value body : Term)
   | ifE (cond yes no : Term)
@@ -54,6 +57,10 @@ instance : Monad Step where
   pure v := finish (.ok v)
   bind := Step.bind
 
+theorem bind_result (x : Step α) (k : α → Step β) :
+    (x >>= k).result = (x.result >>= fun a => (k a).result) := by
+  cases x with | mk r _ _ => cases r <;> rfl
+
 def liftCore (r : Except ErrCode α) : Step α :=
   finish (r.mapError ErrCode.toString)
 
@@ -92,6 +99,14 @@ def dispatch (go : Go) (table : Table) (env : List Val) (hash : String) (args : 
   | none => failWith "E005_CALLEE_MISSING"
   | some brick => child (invoke go brick values)
 
+/-- Evaluate in decoded field order, stopping at the first error. -/
+def evalFields (go : Go) (env : List Val) : List (String × Term) → Step (List (String × Val))
+  | [] => pure []
+  | (name, term) :: rest => do
+    let v ← go env term
+    let fields ← evalFields go env rest
+    pure ((name, v) :: fields)
+
 def matchArms (go : Go) (env : List Val) (sv : Val) : List (IrPat × Term) → Step Val
   | [] => failWith "E007_MATCH_FAIL"
   | (pat, body) :: rest =>
@@ -117,6 +132,13 @@ def eval (table : Table) : Nat → Go
     match term with
     | .lit v => pure v
     | .var i => liftCore (evalIr 1 env (.var i))
+    | .unary op operand =>
+      let v ← go env operand
+      liftCore (evalIr 2 [v] (.unary op (.var 0)))
+    | .recordLit name fields => pure (.record name (← evalFields go env fields))
+    | .fieldAccess base field =>
+      let v ← go env base
+      liftCore (evalIr 2 [v] (.fieldAccess (.var 0) field))
     | .letE value body => go ((← go env value) :: env) body
     | .ifE cond yes no =>
       let b ← liftCore (← go env cond).asBool
@@ -164,6 +186,22 @@ theorem arguments_stop (go : Go) (env : List Val) (before after : List Term)
       subst r
       rfl
   | cons b rest ih => simp only [List.cons_append, arguments, ih]
+
+theorem fields_stop (go : Go) (env : List Val) (before after : List (String × Term))
+    (name : String) (x : Term) (e : String) (h : (go env x).result = .error e) :
+    evalFields go env (before ++ (name, x) :: after) = evalFields go env (before ++ [(name, x)]) := by
+  induction before with
+  | nil =>
+    simp only [List.nil_append, evalFields]
+    cases hx : go env x with
+    | mk r t ok =>
+      rw [hx] at h
+      change r = _ at h
+      subst r
+      rfl
+  | cons field rest ih =>
+    cases field
+    simp only [List.cons_append, evalFields, ih]
 
 theorem argument_failure (go : Go) (table : Table) (env : List Val) (hash : String)
     (args : List Term) (e : String) (h : (arguments go env args).result = .error e) :
@@ -219,6 +257,56 @@ private theorem cost_bind (x : Step α) (k : α → Step β) :
     | ok =>
       change (exact t).2 = true at h
       simp [cost, Bind.bind, Step.bind, exact, h]
+
+/-- A successful construction preserves all names in order and pays for every field. -/
+theorem fields_complete (go : Go) (env : List Val) (xs : List (String × Term))
+    (ys : List (String × Val)) (h : (evalFields go env xs).result = .ok ys) :
+    ys.map Prod.fst = xs.map Prod.fst ∧
+    cost (evalFields go env xs) = (xs.map fun p => cost (go env p.2)).sum := by
+  induction xs generalizing ys with
+  | nil =>
+    change Except.ok [] = Except.ok ys at h
+    cases h
+    exact ⟨rfl, rfl⟩
+  | cons field rest ih =>
+    obtain ⟨name, x⟩ := field
+    rw [evalFields] at h ⊢
+    simp only [bind_result] at h
+    simp only [cost_bind]
+    cases hx : (go env x).result with
+    | error => rw [hx] at h; contradiction
+    | ok v =>
+      rw [hx] at h
+      cases hr : (evalFields go env rest).result with
+      | error => rw [hr] at h; contradiction
+      | ok vs =>
+        rw [hr] at h
+        change Except.ok ((name, v) :: vs) = Except.ok ys at h
+        cases h
+        obtain ⟨names, total⟩ := ih vs hr
+        simp only [List.map_cons, List.sum_cons, names, total, true_and]
+        rfl
+
+theorem unary_cost (table : Table) (d : Nat) (env : List Val) (op : UnOp) (x : Term) :
+    cost (eval table (d+1) env (.unary op x)) = 1 + cost (eval table d env x) := by
+  rw [eval]
+  simp only [cost_bind, finish]
+  cases (eval table d env x).result <;> rfl
+
+theorem record_cost (table : Table) (d : Nat) (env : List Val) (name : String)
+    (xs : List (String × Term)) :
+    cost (eval table (d+1) env (.recordLit name xs)) =
+      1 + cost (evalFields (eval table d) env xs) := by
+  rw [eval]
+  simp only [cost_bind, finish]
+  cases (evalFields (eval table d) env xs).result <;> rfl
+
+theorem field_access_cost (table : Table) (d : Nat) (env : List Val) (base : Term) (name : String) :
+    cost (eval table (d+1) env (.fieldAccess base name)) =
+      1 + cost (eval table d env base) := by
+  rw [eval]
+  simp only [cost_bind, finish]
+  cases (eval table d env base).result <;> rfl
 
 theorem clauses_free (go : Go) (env : List Val) (code : String) (terms : List Term) :
     cost (clauses go env code terms) = 0 := by

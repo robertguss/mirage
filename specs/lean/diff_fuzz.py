@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Diffo-style differential fuzzer: Lean 4 MirageCore vs. Rust crates/mirage-{lang,world}.
 
-Generates 1,000 seeded programs. Use --z3 to also check UTF-8, range and division contracts.
+Runs 1,000 seeded programs plus fixed loop and record regressions. Use --z3 to also check UTF-8, range and division contracts.
   - Checked i64 arithmetic (incl. I64_MIN/-1, negation overflow, div/mod zero, short-circuit &&/||)
   - Strings (len, eq, ==, concat, contains, starts_with, ends_with)
   - Option<T> (Some, None, match, option_is_some, option_unwrap_or)
@@ -523,6 +523,72 @@ def check_contracts(cases, results) -> None:
     print(f"CONTRACT_CHECKS oracle_cases={len(cases)} z3_checks={count}")
 
 
+def record_cases():
+    pair = T_REC("Pair")
+    box = T_REC("Box")
+    schema = {"enums": [], "records": [
+        {"name": "Pair", "fields": [{"k": "z", "ty": T_INT}, {"k": "a", "ty": T_INT}]},
+        {"name": "Box", "fields": [{"k": "item", "ty": T_OPT(pair)}]},
+    ]}
+
+    def record(name, *fields):
+        return {"kind": "record", "name": name, "fields": [{"k": k, "v": v} for k, v in fields]}
+
+    def field(base, key):
+        return {"kind": "field", "base": base, "field": key}
+
+    def success(value):
+        return {"ok": True, "value": value}
+
+    def failure(code):
+        return {"ok": False, "stage": "check" if code.startswith("T") else "eval", "code": code}
+
+    z, a = ("z", V_INT(3)), ("a", V_INT(7))
+    literal = record("Pair", ("a", E_INT(7)), ("z", E_INT(3)))
+    decode_error = failure("E002_JSON_DECODE")
+    for label, fields, expected in [
+        ("ordered", [z, a], success(True)),
+        ("reordered", [a, z], success(True)),
+        ("different", [a, ("z", V_INT(4))], success(False)),
+        ("extra", [z, a, ("unused", V_BOOL(False))], success(True)),
+        ("missing", [a], decode_error),
+        ("wrong_type", [z, ("a", V_STR("7"))], decode_error),
+    ]:
+        arg = record("Pair", *fields)
+        yield make_case(f"record_{label}", [("p", pair)], T_BOOL, E_BIN("eq", E_VAR("p"), literal), [arg], schema), expected
+
+    def boxed(*fields):
+        return record("Box", ("item", {"kind": "some", "v": record("Pair", *fields)}))
+
+    for label, value, expected in [
+        ("reordered", boxed(a, z), success(True)),
+        ("missing", boxed(z), decode_error),
+        ("different", boxed(z, ("a", V_INT(6))), success(False)),
+    ]:
+        yield make_case(f"nested_{label}", [("x", box), ("y", box)], T_BOOL,
+                        E_BIN("eq", E_VAR("x"), E_VAR("y")), [boxed(z, a), value], schema), expected
+
+    for label, ty, expr, code in [
+        ("missing", pair, record("Pair", z), "T009_MISSING_FIELD"),
+        ("duplicate", pair, record("Pair", a, z, a), "T008_DUP_FIELD"),
+        ("non_record", T_INT, field(E_INT(3), "a"), "T007_UNKNOWN_FIELD"),
+    ]:
+        yield make_case(f"record_check_{label}", [], ty, expr, [], schema), failure(code)
+
+    # Checking the expression precedes decoding the incomplete argument.
+    yield make_case("record_check_unknown", [("p", pair)], T_INT, field(E_VAR("p"), "missing"),
+                    [record("Pair", z)], schema), failure("T007_UNKNOWN_FIELD")
+
+    body = record("Pair", ("a", E_UN("neg", E_VAR("x"))), ("z", E_BIN("div", E_INT(12), E_VAR("y"))))
+    for x, y, expected in [
+        (I64_MIN, 0, failure("E006_DIV_ZERO")),
+        (I64_MIN, 2, failure("E003_OVERFLOW")),
+        (1, -2, success(-6)),
+    ]:
+        yield make_case(f"field_order_{x}_{y}", [("x", T_INT), ("y", T_INT)], T_INT,
+                        field(body, "z"), [V_INT(x), V_INT(y)], schema), expected
+
+
 def main() -> int:
     if not LEAN_BIN.exists():
         print(f"ERROR: Lean oracle binary missing at {LEAN_BIN}", file=sys.stderr)
@@ -535,6 +601,9 @@ def main() -> int:
     parser.add_argument("--z3", action="store_true", help="check UTF-8, range and division contracts with Z3")
     args = parser.parse_args()
     corpus = build_corpus()
+    record_start = len(corpus)
+    records = list(record_cases())
+    corpus.extend(case for case, _ in records)
     contracts = list(contract_cases()) if args.z3 else []
     corpus.extend(case for case, _, _ in contracts)
     lean_payload = [c for _, c in corpus]
@@ -595,6 +664,10 @@ def main() -> int:
         for label, lr, rr, src, args in mismatches[:10]:
             print(f"\nMISMATCH [{label}]:\n  LEAN: {lr}\n  RUST: {rr}\n  ARGS: {args}\n  SRC:\n{src}")
         return 1
+    record_results = lean_out[record_start:record_start + len(records)]
+    for ((label, _), expected), actual in zip(records, record_results, strict=True):
+        if actual != expected:
+            raise AssertionError(f"{label}: expected {expected}, got {actual}")
     if contracts:
         check_contracts(contracts, lean_out[-len(contracts):])
     return 0
