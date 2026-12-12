@@ -1,0 +1,20 @@
+enum Event { Fresh, Retry, Reset }
+record Quota { remaining: Int[0..=2], retry: Bool }
+record Decision { remaining: Int[0..=2], retry: Bool, start: Bool }
+
+brick admit(q: Quota, e: Event) -> Decision
+    ensures e == Event::Reset || result.remaining <= q.remaining
+    ensures e != Event::Reset || (result.remaining == 2 && !result.retry && !result.start)
+    ensures e != Event::Fresh || result.start == (q.remaining > 0)
+    ensures e != Event::Retry || !result.start || (q.retry && !result.retry)
+{
+    match e {
+        Event::Reset => Decision { remaining: 2, retry: false, start: false },
+        Event::Fresh => Decision {
+            remaining: int_max(0, q.remaining - 1),
+            retry: q.retry || q.remaining > 0,
+            start: q.remaining > 0
+        },
+        Event::Retry => ?rerun
+    }
+}

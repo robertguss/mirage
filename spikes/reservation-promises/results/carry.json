@@ -1,0 +1,196 @@
+{
+  "v2": {
+    "version": 2,
+    "obligations": 2,
+    "events": 257,
+    "scars": 1
+  },
+  "day_1": {
+    "states": 13,
+    "transitions": 312
+  },
+  "capacity_only": "SCAR:exclusive_double_booking",
+  "carry": {
+    "version": 3,
+    "obligations": 6,
+    "events": 257,
+    "scars": 1
+  },
+  "reissue": {
+    "version": 3,
+    "obligations": 6,
+    "events": 257,
+    "scars": 1
+  },
+  "day_2": {
+    "exclusive": {
+      "states": 37,
+      "transitions": 888
+    },
+    "carry": {
+      "states": 55,
+      "transitions": 1320
+    },
+    "reissue": {
+      "states": 55,
+      "transitions": 1320
+    }
+  },
+  "unchanged_vs_carry": {
+    "steps": [
+      [
+        "Bob",
+        "Book",
+        2
+      ],
+      [
+        "Cy",
+        "Book",
+        2
+      ]
+    ],
+    "left": false,
+    "right": true
+  },
+  "unresolved": {
+    "steps": [
+      [
+        "Alice",
+        "Move",
+        2
+      ],
+      [
+        "Bob",
+        "Book",
+        2
+      ]
+    ],
+    "carry": false,
+    "reissue": true,
+    "question": "Does an old booking keep exclusive use when it moves to another time?"
+  },
+  "with_move_law": {
+    "carry": {
+      "carry": "accepted",
+      "reissue": {
+        "rejected": "Z020_POSTCONDITION",
+        "example": {
+          "left": 0,
+          "previous": 1,
+          "right": 2,
+          "today": 2
+        }
+      }
+    },
+    "reissue": {
+      "carry": {
+        "rejected": "Z020_POSTCONDITION",
+        "example": {
+          "left": 0,
+          "previous": 1,
+          "right": 0,
+          "today": 2
+        }
+      },
+      "reissue": "accepted"
+    }
+  },
+  "live": {
+    "version": 3,
+    "obligations": 7,
+    "events": 257,
+    "scars": 1,
+    "fixture": "carry"
+  },
+  "follow_up": {
+    "replacement_checks": 6,
+    "scars_passed_before_commit": 2,
+    "expected_booking": false,
+    "fixed_inputs": false,
+    "chained_requests": true,
+    "issue_day_before": 1,
+    "issue_day_after": 2,
+    "recorded_inputs": [
+      {
+        "box": "Room.request",
+        "args": [
+          {
+            "alice": {
+              "hour": 1,
+              "issued": 1
+            },
+            "bob": {
+              "hour": 0,
+              "issued": 0
+            },
+            "cy": {
+              "hour": 0,
+              "issued": 0
+            }
+          },
+          {
+            "who": "Alice",
+            "action": "Move",
+            "hour": 2,
+            "day": 2
+          }
+        ]
+      },
+      {
+        "box": "Room.request",
+        "args": [
+          {
+            "alice": {
+              "hour": 2,
+              "issued": 1
+            },
+            "bob": {
+              "hour": 0,
+              "issued": 0
+            },
+            "cy": {
+              "hour": 0,
+              "issued": 0
+            }
+          },
+          {
+            "who": "Bob",
+            "action": "Book",
+            "hour": 2,
+            "day": 2
+          }
+        ]
+      }
+    ],
+    "recomputed_second_input": {
+      "box": "Room.request",
+      "args": [
+        {
+          "alice": {
+            "hour": 2,
+            "issued": 2
+          },
+          "bob": {
+            "hour": 0,
+            "issued": 0
+          },
+          "cy": {
+            "hour": 0,
+            "issued": 0
+          }
+        },
+        {
+          "who": "Bob",
+          "action": "Book",
+          "hour": 2,
+          "day": 2
+        }
+      ]
+    },
+    "intermediate_control": "SCAR:move_issue_day"
+  },
+  "reopened": {
+    "scar": "exclusive_double_booking",
+    "transitions": 1320
+  }
+}

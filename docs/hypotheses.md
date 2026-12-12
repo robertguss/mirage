@@ -5,6 +5,8 @@
 
 ---
 
+See [H47–H53](#learning-from-experience) for the new research questions and the [roadmap](ROADMAP.md#learning-from-experience) for sequencing.
+
 ## Falsifiable Central Thesis (Calibrated After Phase-0 Spikes 01–08)
 
 > Combining a **familiar zero-sugar Rust-subset wire surface (`R4-E2`) over a Content-Addressed Canonical Merkle Graph of Pure Fns + Compiler-Pushed Per-Cell Scope (`H20`) + Surgical Partial-Acceptance Repair (`H2`) + Static Membrane Safety (`Trusted`/`Untrusted`, `Pii`, Linear `Budget` — `H17`/`H18`) + Millisecond Deterministic Shadow-Clone Replay with Auto-Shrunk Causal Scars (`H4`/`H12`) + Continuous Independent External Red-Teaming (`H31`–`H33`)** yields higher verified system reliability, zero cross-Cell False Greens, and compounding regression immunity across both frontier and compact models—relative to plain-text files, isolated unit tests, and external agent harnesses.
@@ -188,3 +190,37 @@ To prevent self-deception and ensure publishable rigor across Phase 0 and Phase 
 
 ### H46 — Co-Evolutionary `Builder-4B` vs. `Breaker-4B` Local Adversarial Self-Play & On-Device Liquid Holes (Wave 1C / Wave 5 — Planned)
 - **Question:** Training a local **`Mirage-Breaker-4B/8B`** model via GRPO (rewarded strictly when its `probe-trace` / `ExploitReceipt` sequences trigger Matzinger algebraic danger signals against `Mirage-Builder-4B/8B` inside `< 1 ms` Shadow Clones), does offline adversarial self-play monotonically reduce held-out `Strix`/`Shannon` escape rates at `$0` API spend with zero cloud `cyber_policy` refusals—and can the same local `4B` model serve Spike 10 runtime `Liquid Holes` 100% on-device until paths crystallize into `50 ns` deterministic trees?
+
+## Learning from experience
+
+The [roadmap](ROADMAP.md#learning-from-experience) records scope and status. The [discussion](research/what-an-application-learns.md) explains the rationale. A bounded demonstration leaves the broader hypothesis open.
+
+### H47 — Replaying a learned case
+
+With identical starting state and requests, chaining candidate outputs should catch the known reservation regression in both policy directions where fixed input replay missed it. A missed recurrence or rejection of an equivalent implementation falsifies the narrow claim. [B1 protocol](../spikes/reservation-promises/retention-protocol.md)
+
+### H48 — Independent obligations
+
+Rechecking a separately retained owner rule should detect at least one policy reversal beyond the B1 history without blocking correct replacements. Test whether keeping the original clause is sufficient. Test false refusals as well as false admissions. A later lifecycle test must allow new terms while tracking old instances to release. [B2 protocol](../spikes/reservation-promises/retention-protocol.md)
+
+[B1/B2 evidence](../spikes/reservation-promises/retention.md) supports H47 in the two simulated decisions. H48 received partial support. An independent conditional rule caught a case outside the recorded sequence and allowed both valid controls in each policy. It also missed a wrongful refusal. Binding individual obligations across policy revisions remains open.
+
+### H49 — Discovering a missing decision
+
+On held-out changes, compare the same brief and implementation with and without a generated pair of disagreeing outcomes. Count correct requests for clarification, unjustified assumptions, unnecessary questions and time to resolution. Include fully specified controls. Reject the idea if more questions simply shift the work to a human.
+
+### H50 — Research initiated by the application
+
+Given the same budget and permitted edits, compare a baseline search with proposals informed by observations and past trials. Check hard obligations first, then report held-out benefits, overhead and prediction error separately. No benefit after costs, unreported regressions, or a change outside the authorized scope counts against the claim. Keep the evaluator independent, especially for research on Mirage itself.
+
+### H51 — Specialization by deployment
+
+Starting from identical images, compare specialized and common runtimes against each workload with the application held fixed, then exchange runtimes and workloads. Account for research and upkeep. If the same version dominates everywhere, the evidence favors a shared improvement.
+
+### H52 — Dormancy with recoverable knowledge
+
+During simulated quiet periods compare research enabled, disabled, and an execution-only baseline. Record idle cost, attempted research while disabled, retained commitments and the effort to resume a change after explicit reactivation. Any unauthorized research or lost obligation fails the operational criterion.
+
+### H53 — Learning across applications
+
+With permission and synthetic examples, transfer a scenario from reservations to rentals. Compare with a fresh start on time to discover the missing decision, incorrect rules adopted, and recipient-specific correctness. Include opposite correct answers. Reject transfer if importing the donor’s policy explains the apparent benefit or makes the recipient worse.

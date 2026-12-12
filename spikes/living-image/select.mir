@@ -1,0 +1,20 @@
+enum Winner { First, Tie, Second }
+record Control { first: Bool, previous: Winner, evidence: Int[0..=4] }
+
+brick select(c: Control, today: Winner, adapt: Bool) -> Control
+    ensures today != Winner::Tie || result.first == c.first
+    ensures result.previous == today
+    ensures adapt || today != Winner::First || result.first
+    ensures adapt || today != Winner::Second || !result.first
+    ensures today == Winner::Tie || result.first == ((today == Winner::First) == (!adapt || result.evidence >= 2))
+{
+    let evidence = if (today == Winner::Tie || c.previous == Winner::Tie) {
+        c.evidence
+    } else {
+        if (today == c.previous) { int_min(4, c.evidence + 1) } else { int_max(0, c.evidence - 1) }
+    };
+    let first = if (today == Winner::Tie) { c.first } else {
+        (today == Winner::First) == (!adapt || evidence >= 2)
+    };
+    Control { first: first, previous: today, evidence: evidence }
+}

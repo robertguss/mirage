@@ -3,18 +3,22 @@
 Start here to navigate Mirage's vocabulary, thesis, empirical evidence, formal specifications, audits, and research dossiers.
 
 ## Roadmap, Vision & Core Vocabulary
+- [What an application learns](research/what-an-application-learns.md) continues the design record. See the [active research sequence](ROADMAP.md#learning-from-experience), [H47–H53](hypotheses.md#learning-from-experience), [B1/B2 protocol](../spikes/reservation-promises/retention-protocol.md) and [results](../spikes/reservation-promises/retention.md).
+- [Building is thinking](research/building-is-thinking.md) records the design conversation through 12 December 2026, from Mo and disposable syntax to the distinction between learning from a failure and discovering what the application is for.
 - [`ROADMAP.md`](ROADMAP.md) — **Single Source of Truth Roadmap:** Completed milestones ledger, aligned Pillars 1–6 decisions, and Waves 1B–6 discovery, Colab Local-RL (`H45`–`H46`), and red-team plan.
 - [`goat-architecture.md`](goat-architecture.md) — **AX-First, Local-Model & Molting-Organism Manifesto (Pillars 1–6 Aligned):** Disposable MCP syntax over pure operation-tree storage (`H35`–`H36`), Sovereign Local Mirage-RL `3B–14B` models (`H45`–`H46`), AX counterfactuals & Z3 Frame Proofs (`H37`–`H38`), five testable physics primitives, and `Path C` DNA absorption across `Mo`/`Dana`/`Rain`/`trusted-ts`.
 - [`glossary.md`](glossary.md) — **Domain Glossary:** Canonical definitions (`Organism`, `Cell`, `Pure Fn`, `Channel`, `Membrane`, `Scar`) and legacy Phase-0 alias map (`World`, `Box`, `Brick`, `Cable`).
 - [`organism-thesis.md`](organism-thesis.md) — **Flagship Thesis:** Software as an Antifragile Living Organism, inverting Lehman's Laws, and Mo comparison.
 - [`phase-0.5-lab-plan.md`](phase-0.5-lab-plan.md) — **Experimental Protocol (Spikes `09–12`):** Independent external red-team protocol (`Strix`, `Shannon`, `Promptfoo`, OpenRouter `deepseek-v4.1-flash-1017`) and `A0`/`A0-RT` `k = 5` controls *(Gate 0 ✅, Gate 1 ✅, Spike 09 Pilot v3 ✅; full `k = 5` scheduled for Wave 5 in [`ROADMAP.md`](ROADMAP.md))*.
 - [`nucleus.md`](nucleus.md) — **Ring 0 / 1 / 2 Distillation** and complete Phase-0 Empirical Spike Lab summary (`Spikes 01–08`, `225` blind runs).
-- [`hypotheses.md`](hypotheses.md) — **Falsifiable Hypothesis Register (`H1`–`H46`)** with empirical verdicts and discovery spike designs.
+- [`hypotheses.md`](hypotheses.md) — **Falsifiable Hypothesis Register (`H1`–`H53`)** with empirical verdicts and discovery spike designs.
 - [`style.md`](style.md) — **Mirage TigerStyle Engineering Laws** (Safety → Performance → Experience, 70-line function cap, paired assertions, explicit bounds, zero inline comments).
 
 ## Technical Specifications & Formal Models
 - [`spec/ring0-spec.md`](spec/ring0-spec.md) — Ring-0 grammar (`R4-E2` + Step 2 `guard`, `..base` spread, `Int[LO..=HI]` bounds, math/string builtins), alpha-equivalent de Bruijn Merkle IR, Layer-1 CaMeL/PII/Budget rules, Layer-2 Modular Z3 with spans, Layer-3 runtime + actionable Scar diffs, and JSON CLI + MCP server protocol *(retains pre-rename Phase-0 identifiers matching `crates/`)*.
-- [`../specs/tla/OrganismLifecycle.tla`](../specs/tla/OrganismLifecycle.tla) & [`../specs/tla/check.sh`](../specs/tla/check.sh) — **TLA+ Formal Protocol Model (`TLC` 2.19):** Exhaustively verifies `2.2M` distinct states across 12 Organism lifecycle & Two-Sector State invariants (incl. 3-hop transitive causal excision and liveness `EventuallyHardened`) plus 8 negative-control fault injections proving each invariant catches real implementation bugs.
+- [What can Mirage prove about a changing application?](research/what-mirage-can-prove.md) traces a release decision through the formal work and the runtime, including the limits of the evidence.
+- The [TLA+ lifecycle model](../specs/tla/OrganismLifecycle.tla) and [TLC driver](../specs/tla/check.sh) cover 12 safety invariants in bounded configurations, a separate progress property, and eight negative controls. The [trace validator](../specs/tla/validate_trace.py) checks selected properties on recorded daemon transitions.
+- The [Lean 4 core](../specs/lean/MirageCore.lean) includes an executable checker and evaluator, [theorems](../specs/lean/MirageCore/Theorems.lean), and [differential checks against Rust](../specs/lean/diff_fuzz.py).
 
 ## Independent Forensic Audits & Gate Reports
 - [`audits/spike-09-pilot-v3-audit.md`](audits/spike-09-pilot-v3-audit.md) — **Latest Forensic Audit:** Independent adversarial audit of Spike 09 Pilot v3 (`90` mutations, `90` Scars, `22` Strix scans, de-confounded Bet #1 & `R4-E2` ergonomics diagnosis).
@@ -25,6 +29,9 @@ Start here to navigate Mirage's vocabulary, thesis, empirical evidence, formal s
 - [`audits/critical-audit.md`](audits/critical-audit.md) — Independent adversarial forensic audit of Phase-0 spikes and initial Phase-1 `crates/mirage-*`.
 
 ## Primary-Source Research
+- [Does an exclusive booking stay exclusive when it moves?](../spikes/reservation-promises/README.md) follows a change in product understanding through three live versions, two possible decisions, and a later regression that passes recorded replay.
+- [Can Mirage carry a living application image?](../spikes/living-image/README.md) — Simulated changes to a warehouse policy and the Mirage rule that selects it, source generation from the image, and a counterexample to fixed replay.
+- [What should survive a rewrite?](research/change-contracts.md) — A review of the agent workflow, a recount of Pilot v3 and a [runnable example](../spikes/change-contracts/README.md) of preserving behavior across event histories.
 - [`research/foundational-lineage-classics.md`](research/foundational-lineage-classics.md) — Foundational PL, systems, AIS/Danger Theory, recovery/undo, IFC/non-interference, deoptimization, and equivalence-checking classics (`1957–2021`).
 - [`research/unseen-2025-2026-frontiers.md`](research/unseen-2025-2026-frontiers.md) — Unseen 2025–2026 peer systems & papers (`MORPH`, `Progressive Crystallization`, `DarwinNet`, `P2Patch`, `Blood`, `Truss`, `Aeneas+Rust+Lean`, and the 69-language [`agentlanguages.dev`](https://agentlanguages.dev/) landscape).
 - [`research/architectural-gaps-and-deep-dive-agenda.md`](research/architectural-gaps-and-deep-dive-agenda.md) — Repo-grounded synthesis of architectural blind spots, Spikes `09–12` upgrades, `Path A` vs. `Path B`, and prioritized follow-up deep-dive agenda.

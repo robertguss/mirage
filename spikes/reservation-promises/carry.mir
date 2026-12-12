@@ -1,0 +1,15 @@
+brick admit(x: Admission) -> Int
+    ensures result >= 0 && result <= 2
+    ensures result == 0 || x.left == 0 || x.right == 0
+    ensures (x.left != 1 && x.right != 1) || result == 0
+    ensures result != 1 || (x.left == 0 && x.right == 0)
+    ensures x.left != 0 || x.right != 0 || result != 0
+    ensures x.previous != 0 || result == 0 || result == x.today
+{
+    let issued = if (x.previous == 0) { x.today } else { x.previous };
+    if (x.left == 0 && x.right == 0) {
+        issued
+    } else {
+        if (issued == 2 && ((x.left == 2 && x.right == 0) || (x.left == 0 && x.right == 2))) { issued } else { 0 }
+    }
+}

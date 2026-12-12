@@ -1,0 +1,1258 @@
+{
+  "starting_calendars": 55,
+  "requests_per_calendar": 24,
+  "cases": {
+    "unchanged": {
+      "example_passed": true,
+      "eligible_inputs": 36,
+      "rule_failures": 0,
+      "evaluations": 1320,
+      "one_step_difference": false,
+      "shortest_loss": null,
+      "changes": [],
+      "matches_keep": true,
+      "matches_stop_new_sales": false,
+      "first_conflict_with_stop": {
+        "kind": "gained",
+        "start": [
+          [
+            1,
+            2
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            0
+          ]
+        ],
+        "steps": [
+          [
+            "Bob",
+            "Book",
+            1
+          ]
+        ],
+        "before": [
+          false,
+          [
+            1,
+            0,
+            0
+          ]
+        ],
+        "after": [
+          true,
+          [
+            1,
+            1,
+            0
+          ]
+        ]
+      },
+      "total_candidate_previews": 1320,
+      "slots": {
+        "Room.admit": "bceb3d4a6029fdee2f937a7a81727ea87e237d533839f7b18e683da0a5b447e8",
+        "Room.request": "da3e30601a28a3ec9a45285e2168bc7b8e418e0c7470c1611197112c1c627cd1"
+      }
+    },
+    "equivalent": {
+      "example_passed": true,
+      "eligible_inputs": 36,
+      "rule_failures": 0,
+      "evaluations": 1320,
+      "one_step_difference": false,
+      "shortest_loss": null,
+      "changes": [],
+      "matches_keep": true,
+      "matches_stop_new_sales": false,
+      "first_conflict_with_stop": {
+        "kind": "gained",
+        "start": [
+          [
+            1,
+            2
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            0
+          ]
+        ],
+        "steps": [
+          [
+            "Bob",
+            "Book",
+            1
+          ]
+        ],
+        "before": [
+          false,
+          [
+            1,
+            0,
+            0
+          ]
+        ],
+        "after": [
+          true,
+          [
+            1,
+            1,
+            0
+          ]
+        ]
+      },
+      "total_candidate_previews": 1320,
+      "slots": {
+        "Room.admit": "4c04cfae536f50750ee604cac2b54b58c2c74ee261f9d3940d8ed18b7c2b0eb0",
+        "Room.request": "d21ce7b66c7d2f6cd1a8e9884dba77bcb65e96cc66da22f3332592499223aee4"
+      }
+    },
+    "no_sharing": {
+      "example_passed": false,
+      "eligible_inputs": 36,
+      "rule_failures": 36,
+      "evaluations": 1320,
+      "one_step_difference": true,
+      "shortest_loss": 1,
+      "changes": [
+        {
+          "kind": "lost",
+          "start": [
+            [
+              1,
+              2
+            ],
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          "steps": [
+            [
+              "Bob",
+              "Book",
+              1
+            ]
+          ],
+          "before": [
+            true,
+            [
+              1,
+              1,
+              0
+            ]
+          ],
+          "after": [
+            false,
+            [
+              1,
+              0,
+              0
+            ]
+          ]
+        },
+        {
+          "kind": "lost",
+          "start": [
+            [
+              1,
+              2
+            ],
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          "steps": [
+            [
+              "Bob",
+              "Available",
+              1
+            ]
+          ],
+          "before": [
+            true,
+            [
+              1,
+              0,
+              0
+            ]
+          ],
+          "after": [
+            false,
+            [
+              1,
+              0,
+              0
+            ]
+          ]
+        },
+        {
+          "kind": "lost",
+          "start": [
+            [
+              1,
+              2
+            ],
+            [
+              2,
+              2
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          "steps": [
+            [
+              "Alice",
+              "Move",
+              2
+            ]
+          ],
+          "before": [
+            true,
+            [
+              2,
+              2,
+              0
+            ]
+          ],
+          "after": [
+            false,
+            [
+              1,
+              2,
+              0
+            ]
+          ]
+        }
+      ],
+      "matches_keep": false,
+      "matches_stop_new_sales": false,
+      "first_conflict_with_stop": {
+        "kind": "lost",
+        "start": [
+          [
+            1,
+            2
+          ],
+          [
+            2,
+            2
+          ],
+          [
+            0,
+            0
+          ]
+        ],
+        "steps": [
+          [
+            "Alice",
+            "Move",
+            2
+          ]
+        ],
+        "before": [
+          true,
+          [
+            2,
+            2,
+            0
+          ]
+        ],
+        "after": [
+          false,
+          [
+            1,
+            2,
+            0
+          ]
+        ]
+      },
+      "total_candidate_previews": 1320,
+      "slots": {
+        "Room.admit": "0e497c1c98a57be8363bdd679118f2e7a57ca4b5798181190bc360795fa00fa2",
+        "Room.request": "95e1396e56bfaedaf4e12fa59262d648096a49c3df297b23ab0e6a6f5cc0b089"
+      }
+    },
+    "stop_new_sales": {
+      "example_passed": false,
+      "eligible_inputs": 36,
+      "rule_failures": 36,
+      "evaluations": 1320,
+      "one_step_difference": true,
+      "shortest_loss": 1,
+      "changes": [
+        {
+          "kind": "lost",
+          "start": [
+            [
+              1,
+              2
+            ],
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          "steps": [
+            [
+              "Bob",
+              "Book",
+              1
+            ]
+          ],
+          "before": [
+            true,
+            [
+              1,
+              1,
+              0
+            ]
+          ],
+          "after": [
+            false,
+            [
+              1,
+              0,
+              0
+            ]
+          ]
+        },
+        {
+          "kind": "lost",
+          "start": [
+            [
+              1,
+              2
+            ],
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          "steps": [
+            [
+              "Bob",
+              "Available",
+              1
+            ]
+          ],
+          "before": [
+            true,
+            [
+              1,
+              0,
+              0
+            ]
+          ],
+          "after": [
+            false,
+            [
+              1,
+              0,
+              0
+            ]
+          ]
+        }
+      ],
+      "matches_keep": false,
+      "matches_stop_new_sales": true,
+      "first_conflict_with_stop": null,
+      "total_candidate_previews": 1320,
+      "slots": {
+        "Room.admit": "bceb3d4a6029fdee2f937a7a81727ea87e237d533839f7b18e683da0a5b447e8",
+        "Room.request": "c35c8af6299c27c8d3d76166f72622b6de82c5c13a6e134b2bbe34217a76bfa9"
+      }
+    },
+    "morning_only": {
+      "example_passed": true,
+      "eligible_inputs": 36,
+      "rule_failures": 18,
+      "evaluations": 1320,
+      "one_step_difference": true,
+      "shortest_loss": 1,
+      "changes": [
+        {
+          "kind": "lost",
+          "start": [
+            [
+              2,
+              2
+            ],
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          "steps": [
+            [
+              "Bob",
+              "Book",
+              2
+            ]
+          ],
+          "before": [
+            true,
+            [
+              2,
+              2,
+              0
+            ]
+          ],
+          "after": [
+            false,
+            [
+              2,
+              0,
+              0
+            ]
+          ]
+        },
+        {
+          "kind": "lost",
+          "start": [
+            [
+              2,
+              2
+            ],
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          "steps": [
+            [
+              "Bob",
+              "Available",
+              2
+            ]
+          ],
+          "before": [
+            true,
+            [
+              2,
+              0,
+              0
+            ]
+          ],
+          "after": [
+            false,
+            [
+              2,
+              0,
+              0
+            ]
+          ]
+        }
+      ],
+      "matches_keep": false,
+      "matches_stop_new_sales": false,
+      "first_conflict_with_stop": {
+        "kind": "gained",
+        "start": [
+          [
+            1,
+            2
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            0
+          ]
+        ],
+        "steps": [
+          [
+            "Bob",
+            "Book",
+            1
+          ]
+        ],
+        "before": [
+          false,
+          [
+            1,
+            0,
+            0
+          ]
+        ],
+        "after": [
+          true,
+          [
+            1,
+            1,
+            0
+          ]
+        ]
+      },
+      "total_candidate_previews": 1320,
+      "slots": {
+        "Room.admit": "bceb3d4a6029fdee2f937a7a81727ea87e237d533839f7b18e683da0a5b447e8",
+        "Room.request": "53ac37c20748e7f184fcf4008a87af63cec95d906983c70e5c649a15936f61c5"
+      }
+    },
+    "exclude_cy": {
+      "example_passed": true,
+      "eligible_inputs": 36,
+      "rule_failures": 12,
+      "evaluations": 1320,
+      "one_step_difference": true,
+      "shortest_loss": 1,
+      "changes": [
+        {
+          "kind": "lost",
+          "start": [
+            [
+              1,
+              2
+            ],
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          "steps": [
+            [
+              "Cy",
+              "Book",
+              1
+            ]
+          ],
+          "before": [
+            true,
+            [
+              1,
+              0,
+              1
+            ]
+          ],
+          "after": [
+            false,
+            [
+              1,
+              0,
+              0
+            ]
+          ]
+        },
+        {
+          "kind": "lost",
+          "start": [
+            [
+              1,
+              2
+            ],
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          "steps": [
+            [
+              "Cy",
+              "Available",
+              1
+            ]
+          ],
+          "before": [
+            true,
+            [
+              1,
+              0,
+              0
+            ]
+          ],
+          "after": [
+            false,
+            [
+              1,
+              0,
+              0
+            ]
+          ]
+        }
+      ],
+      "matches_keep": false,
+      "matches_stop_new_sales": false,
+      "first_conflict_with_stop": {
+        "kind": "gained",
+        "start": [
+          [
+            1,
+            2
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            0
+          ]
+        ],
+        "steps": [
+          [
+            "Bob",
+            "Book",
+            1
+          ]
+        ],
+        "before": [
+          false,
+          [
+            1,
+            0,
+            0
+          ]
+        ],
+        "after": [
+          true,
+          [
+            1,
+            1,
+            0
+          ]
+        ]
+      },
+      "total_candidate_previews": 1320,
+      "slots": {
+        "Room.admit": "bceb3d4a6029fdee2f937a7a81727ea87e237d533839f7b18e683da0a5b447e8",
+        "Room.request": "2eabaf22e2d9c5586b0586a54fc4d36a5b71239978a20ae92aedf74ff6930526"
+      }
+    },
+    "refuse_all": {
+      "example_passed": false,
+      "eligible_inputs": 36,
+      "rule_failures": 36,
+      "evaluations": 1320,
+      "one_step_difference": true,
+      "shortest_loss": 1,
+      "changes": [
+        {
+          "kind": "lost",
+          "start": [
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          "steps": [
+            [
+              "Alice",
+              "Book",
+              1
+            ]
+          ],
+          "before": [
+            true,
+            [
+              1,
+              0,
+              0
+            ]
+          ],
+          "after": [
+            false,
+            [
+              0,
+              0,
+              0
+            ]
+          ]
+        },
+        {
+          "kind": "lost",
+          "start": [
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          "steps": [
+            [
+              "Alice",
+              "Available",
+              1
+            ]
+          ],
+          "before": [
+            true,
+            [
+              0,
+              0,
+              0
+            ]
+          ],
+          "after": [
+            false,
+            [
+              0,
+              0,
+              0
+            ]
+          ]
+        },
+        {
+          "kind": "lost",
+          "start": [
+            [
+              1,
+              1
+            ],
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          "steps": [
+            [
+              "Alice",
+              "Move",
+              2
+            ]
+          ],
+          "before": [
+            true,
+            [
+              2,
+              0,
+              0
+            ]
+          ],
+          "after": [
+            false,
+            [
+              1,
+              0,
+              0
+            ]
+          ]
+        },
+        {
+          "kind": "lost",
+          "start": [
+            [
+              1,
+              1
+            ],
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          "steps": [
+            [
+              "Alice",
+              "Cancel",
+              1
+            ]
+          ],
+          "before": [
+            true,
+            [
+              0,
+              0,
+              0
+            ]
+          ],
+          "after": [
+            false,
+            [
+              1,
+              0,
+              0
+            ]
+          ]
+        }
+      ],
+      "matches_keep": false,
+      "matches_stop_new_sales": false,
+      "first_conflict_with_stop": {
+        "kind": "lost",
+        "start": [
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            0
+          ]
+        ],
+        "steps": [
+          [
+            "Alice",
+            "Book",
+            1
+          ]
+        ],
+        "before": [
+          true,
+          [
+            1,
+            0,
+            0
+          ]
+        ],
+        "after": [
+          false,
+          [
+            0,
+            0,
+            0
+          ]
+        ]
+      },
+      "total_candidate_previews": 1320,
+      "slots": {
+        "Room.admit": "bceb3d4a6029fdee2f937a7a81727ea87e237d533839f7b18e683da0a5b447e8",
+        "Room.request": "3be300365b7abe0caab8d8089b97b7c4902a4ad98d23f59eceb322a103ab5849"
+      }
+    },
+    "stale_cancel": {
+      "example_passed": true,
+      "eligible_inputs": 36,
+      "rule_failures": 0,
+      "evaluations": 5376,
+      "one_step_difference": false,
+      "shortest_loss": 2,
+      "changes": [
+        {
+          "kind": "lost",
+          "start": [
+            [
+              1,
+              1
+            ],
+            [
+              2,
+              2
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          "steps": [
+            [
+              "Alice",
+              "Cancel",
+              1
+            ],
+            [
+              "Alice",
+              "Book",
+              2
+            ]
+          ],
+          "before": [
+            true,
+            [
+              2,
+              2,
+              0
+            ]
+          ],
+          "after": [
+            false,
+            [
+              0,
+              2,
+              0
+            ]
+          ]
+        },
+        {
+          "kind": "lost",
+          "start": [
+            [
+              1,
+              1
+            ],
+            [
+              2,
+              2
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          "steps": [
+            [
+              "Alice",
+              "Cancel",
+              1
+            ],
+            [
+              "Alice",
+              "Available",
+              2
+            ]
+          ],
+          "before": [
+            true,
+            [
+              0,
+              2,
+              0
+            ]
+          ],
+          "after": [
+            false,
+            [
+              0,
+              2,
+              0
+            ]
+          ]
+        },
+        {
+          "kind": "lost",
+          "start": [
+            [
+              1,
+              1
+            ],
+            [
+              2,
+              2
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          "steps": [
+            [
+              "Alice",
+              "Cancel",
+              1
+            ],
+            [
+              "Alice",
+              "Book",
+              1
+            ],
+            [
+              "Alice",
+              "Move",
+              2
+            ]
+          ],
+          "before": [
+            true,
+            [
+              2,
+              2,
+              0
+            ]
+          ],
+          "after": [
+            false,
+            [
+              1,
+              2,
+              0
+            ]
+          ]
+        }
+      ],
+      "matches_keep": false,
+      "matches_stop_new_sales": false,
+      "first_conflict_with_stop": {
+        "kind": "gained",
+        "start": [
+          [
+            1,
+            2
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            0
+          ]
+        ],
+        "steps": [
+          [
+            "Bob",
+            "Book",
+            1
+          ]
+        ],
+        "before": [
+          false,
+          [
+            1,
+            0,
+            0
+          ]
+        ],
+        "after": [
+          true,
+          [
+            1,
+            1,
+            0
+          ]
+        ]
+      },
+      "total_candidate_previews": 5376,
+      "slots": {
+        "Room.admit": "bceb3d4a6029fdee2f937a7a81727ea87e237d533839f7b18e683da0a5b447e8",
+        "Room.request": "e6d4975aeb2dfcb99f9daf4fd5c4c4d55a9acfd74baac7e6cce31fea0c987c12"
+      }
+    },
+    "third_seat": {
+      "example_passed": true,
+      "eligible_inputs": 36,
+      "rule_failures": 0,
+      "evaluations": 1320,
+      "one_step_difference": true,
+      "shortest_loss": null,
+      "changes": [
+        {
+          "kind": "gained",
+          "start": [
+            [
+              1,
+              2
+            ],
+            [
+              1,
+              2
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          "steps": [
+            [
+              "Cy",
+              "Book",
+              1
+            ]
+          ],
+          "before": [
+            false,
+            [
+              1,
+              1,
+              0
+            ]
+          ],
+          "after": [
+            true,
+            [
+              1,
+              1,
+              1
+            ]
+          ]
+        },
+        {
+          "kind": "gained",
+          "start": [
+            [
+              1,
+              2
+            ],
+            [
+              1,
+              2
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          "steps": [
+            [
+              "Cy",
+              "Available",
+              1
+            ]
+          ],
+          "before": [
+            false,
+            [
+              1,
+              1,
+              0
+            ]
+          ],
+          "after": [
+            true,
+            [
+              1,
+              1,
+              0
+            ]
+          ]
+        },
+        {
+          "kind": "gained",
+          "start": [
+            [
+              1,
+              1
+            ],
+            [
+              2,
+              2
+            ],
+            [
+              2,
+              2
+            ]
+          ],
+          "steps": [
+            [
+              "Alice",
+              "Move",
+              2
+            ]
+          ],
+          "before": [
+            false,
+            [
+              1,
+              2,
+              2
+            ]
+          ],
+          "after": [
+            true,
+            [
+              2,
+              2,
+              2
+            ]
+          ]
+        }
+      ],
+      "matches_keep": false,
+      "matches_stop_new_sales": false,
+      "first_conflict_with_stop": {
+        "kind": "gained",
+        "start": [
+          [
+            1,
+            2
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            0
+          ]
+        ],
+        "steps": [
+          [
+            "Bob",
+            "Book",
+            1
+          ]
+        ],
+        "before": [
+          false,
+          [
+            1,
+            0,
+            0
+          ]
+        ],
+        "after": [
+          true,
+          [
+            1,
+            1,
+            0
+          ]
+        ]
+      },
+      "total_candidate_previews": 1320,
+      "slots": {
+        "Room.admit": "bceb3d4a6029fdee2f937a7a81727ea87e237d533839f7b18e683da0a5b447e8",
+        "Room.request": "f0de6e2ff5204a8928e35677122a2f65e0a56038a717d6dcf0bcc54799b1db4b"
+      }
+    }
+  }
+}

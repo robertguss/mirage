@@ -1,0 +1,24 @@
+record Stock { west: Int[0..=2], east: Int[0..=2] }
+enum Event { Order, RestockWest, RestockEast }
+enum Action { ShipWest, ShipEast, Decline, Refill }
+record Offer { legal: Bool, stock: Stock }
+
+brick offer(s: Stock, e: Event, a: Action) -> Offer
+    ensures !result.legal || e != Event::Order || result.stock.west + result.stock.east == int_max(0, s.west + s.east - 1)
+    ensures !result.legal || a != Action::Decline || (s.west == 0 && s.east == 0)
+    ensures !result.legal || a != Action::ShipWest || (result.stock.west == s.west - 1 && result.stock.east == s.east)
+    ensures !result.legal || a != Action::ShipEast || (result.stock.east == s.east - 1 && result.stock.west == s.west)
+    ensures !result.legal || e != Event::RestockWest || (result.stock.west == 2 && result.stock.east == s.east)
+    ensures !result.legal || e != Event::RestockEast || (result.stock.east == 2 && result.stock.west == s.west)
+{
+    match e {
+        Event::RestockWest => Offer { legal: a == Action::Refill, stock: Stock { west: 2, east: s.east } },
+        Event::RestockEast => Offer { legal: a == Action::Refill, stock: Stock { west: s.west, east: 2 } },
+        Event::Order => match a {
+            Action::ShipWest => Offer { legal: s.west > 0, stock: Stock { west: int_max(0, s.west - 1), east: s.east } },
+            Action::ShipEast => Offer { legal: s.east > 0, stock: Stock { east: int_max(0, s.east - 1), west: s.west } },
+            Action::Decline => Offer { legal: s.west + s.east == 0, stock: s },
+            Action::Refill => Offer { legal: false, stock: s }
+        }
+    }
+}

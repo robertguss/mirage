@@ -1,0 +1,40 @@
+brick request(s: Calendar, r: Request) -> Result<Outcome, Bool>
+{
+    let who = r.who;
+    let action = r.action;
+    let hour = r.hour;
+    let a = who == Guest::Alice;
+    let b = who == Guest::Bob;
+    let mine = if (a) { s.alice } else { if (b) { s.bob } else { s.cy } };
+    let left = if (a) { s.bob } else { s.alice };
+    let right = if (a || b) { s.cy } else { s.bob };
+    let occupied = mine.hour != 0;
+    let cancel = action == Action::Cancel;
+    let move_booking = action == Action::Move;
+    let valid = if (cancel) {
+        occupied && mine.hour == hour
+    } else {
+        if (move_booking) { occupied && mine.hour != hour } else { !occupied }
+    };
+    let issue = admit(Admission {
+        previous: mine.issued,
+        today: r.day,
+        left: if (left.hour == hour) { left.issued } else { 0 },
+        right: if (right.hour == hour) { right.issued } else { 0 }
+    });
+    let accepted = valid && (cancel || issue != 0);
+    guard (accepted && action != Action::Available) else {
+        Ok(Outcome { state: s, accepted: accepted })
+    };
+    let ticket = if (cancel) {
+        Ticket { hour: 0, issued: 0 }
+    } else {
+        Ticket { hour: hour, issued: issue }
+    };
+    let next = Calendar {
+        alice: if (a) { ticket } else { s.alice },
+        bob: if (b) { ticket } else { s.bob },
+        cy: if (a || b) { s.cy } else { ticket }
+    };
+    Ok(Outcome { state: next, accepted: true })
+}

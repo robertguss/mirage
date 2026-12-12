@@ -1,0 +1,19 @@
+{
+  "id": "reservation.move.existing",
+  "revision": 1,
+  "authority": "simulated owner",
+  "slot": "Room.admit",
+  "signature": "brick admit(x: Admission) -> Int",
+  "decisions": {
+    "carry": {
+      "reason": "Moving preserves exclusive use.",
+      "conditional": "x.previous != 1 || x.today != 2 || result == 0 || result == 1",
+      "eligibility": "x.previous != 1 || x.today != 2 || ((result != 0) == (x.left == 0 && x.right == 0))"
+    },
+    "reissue": {
+      "reason": "Moving reissues the booking on shared terms.",
+      "conditional": "x.previous != 1 || x.today != 2 || result == 0 || result == 2",
+      "eligibility": "x.previous != 1 || x.today != 2 || ((result != 0) == ((x.left == 0 && x.right != 1) || (x.right == 0 && x.left != 1)))"
+    }
+  }
+}
