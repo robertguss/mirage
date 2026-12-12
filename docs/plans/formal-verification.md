@@ -13,7 +13,7 @@ JAVA_TOOL_OPTIONS="-Xmx5g -XX:ActiveProcessorCount=4" bash specs/check.sh
 | Evidence | Result on the updated tree |
 | --- | --- |
 | [Rust workspace](../../crates/mirage-cli/tests/verification_regressions.rs) and [gateway](../../spikes/11-multitenant-rbac-gateway/test_spike11.py) | 82 tests and 7 gateway stages passed with Z3 5.5.0 and 4.15.4. |
-| [Lean](../../specs/lean/check.sh) | Clean build. Checked 57 required declarations and the dependencies of 2,038 imported MirageCore theorems, including generated lemmas. 1,067 core comparisons and 662 decoded call executions agreed with Rust. All 85 contract checks passed on each Z3 version. |
+| [Lean](../../specs/lean/check.sh) | Clean build. Checked 62 required declarations and the dependencies of 2,179 imported MirageCore theorems, including generated lemmas. 1,168 core comparisons and 1,028 decoded call executions agreed with Rust. All 115 contract checks passed on each Z3 version. |
 | [TLA+](../../specs/tla/check.sh) | Six positive configurations and seventeen expected failures. Twenty independent trace mutations rejected. |
 | Kani | Twelve codec harnesses and twenty runtime harnesses passed. All 55 cover properties were reached. The build warns of unsupported constructs outside the verified paths. |
 
@@ -29,13 +29,13 @@ JAVA_TOOL_OPTIONS="-Xmx5g -XX:ActiveProcessorCount=4" bash specs/check.sh
 
 ### 2. Align executable operations with SMT — P0
 
-[SMT encoding](../../crates/mirage-z3/src/verify.rs#L568) · [Rust evaluator](../../crates/mirage-world/src/eval.rs#L473) · [Lean evaluator](../../specs/lean/MirageCore/Eval.lean#L50)
+[SMT encoding](../../crates/mirage-z3/src/verify.rs#L568) · [Rust evaluator](../../crates/mirage-world/src/eval.rs#L473) · [Lean evaluator](../../specs/lean/MirageCore/Eval.lean#L58)
 
 - [x] Preserve the UTF-8 byte semantics shared by the evaluators. Encode byte length exactly where supported. If the input domain or operation cannot be represented faithfully, return an explicit unsupported result for the affected claim. Cover concatenation, symbolic strings, `pii_len` and `untrusted_len` as well as `str_len`.
 - [x] Match the Lean bounds error for reversed `sanitize_int_range` limits in Rust and add the matching SMT ordering obligation. Exercise below, inside and above the range, equal limits, reversed limits and dynamic bounds.
 - [x] Add a three-way regression suite. Evaluate concrete inputs in both oracles and compare with the corresponding postcondition verdict. Keep expected errors per stage so that rejecting every input cannot pass.
 
-**Observed.** The original 1,000 comparisons plus [19 targeted cases and 33 contract checks](../../specs/lean/diff_fuzz.py#L459) passed. Z3 now rejects 1 for the audited `é` example and proves 2. Each character in an SMT string represents one UTF-8 byte. The [domain constraint](../../crates/mirage-z3/src/utf8.smt2) restricts symbolic strings to valid encodings, and model decoding reconstructs the original string. Unused payloads of absent options and inactive result variants need no validity constraints. This keeps the Spike 11 frame query within the existing timeout.
+**Observed.** The original 1,000 comparisons plus [19 targeted cases and 33 contract checks](../../specs/lean/diff_fuzz.py#L463) passed. Z3 now rejects 1 for the audited `é` example and proves 2. Each character in an SMT string represents one UTF-8 byte. The [domain constraint](../../crates/mirage-z3/src/utf8.smt2) restricts symbolic strings to valid encodings, and model decoding reconstructs the original string. Unused payloads of absent options and inactive result variants need no validity constraints. This keeps the Spike 11 frame query within the existing timeout.
 
 ## Expanded proof coverage
 
@@ -55,7 +55,7 @@ JAVA_TOOL_OPTIONS="-Xmx5g -XX:ActiveProcessorCount=4" bash specs/check.sh
 
 ### 5. Prove the executable Lean checker’s guarantees
 
-- [x] [Type safety](../../specs/lean/MirageCore/TypeSafety.lean) derives stack preservation and typed evaluation directly from successful checking. The induction covers 19 expression forms and 29 builtins. It handles [pattern exhaustiveness](../../specs/lean/MirageCore/MatchSafety.lean), [record order and spread](../../specs/lean/MirageCore/RecordSafety.lean), [loops and bindings](../../specs/lean/MirageCore/ControlSafety.lean) and parameter reversal.
+- [x] [Type safety](../../specs/lean/MirageCore/TypeSafety.lean) derives stack preservation and typed evaluation directly from successful checking. The induction covers 20 expression forms and 32 builtins. It handles [pattern exhaustiveness](../../specs/lean/MirageCore/MatchSafety.lean), [record order and spread](../../specs/lean/MirageCore/RecordSafety.lean), [loops and bindings](../../specs/lean/MirageCore/ControlSafety.lean) and parameter reversal.
 - [x] [Two-run agreement](../../specs/lean/MirageCore/Noninterference.lean) derives public-output PII noninterference and sanitizer-free trusted-output CaMeL integrity from the checker. Both runs must succeed. Inputs must agree on all arguments classified low by the selected policy. The whole argument is classified using the existing depth-16 containment predicates. No independent typing derivation for the generated IR is required.
 
 The schema must have distinct field names in each record. Type safety requires [well-typed inputs](../../specs/lean/MirageCore/Soundness.lean). The expression result holds for arbitrary checker and evaluator fuel. Brick evaluation uses 2,048 units. Overflow, division by zero, bounds, fuel and budget errors are allowed. Runtime type, missing-field and failed-match errors are excluded. Inspect the public results directly with `lake env lean Audit.lean` from `specs/lean` after building.
@@ -142,7 +142,7 @@ The runtime follows each state value it inserts into a slot argument, including 
 
 ### 7. Verify more of production Rust — P1
 
-[Codec entry points](../../crates/mirage-ir/src/codec.rs#L581) · [Evaluator](../../crates/mirage-world/src/eval.rs) · [Differential generator](../../specs/lean/diff_fuzz.py#L258)
+[Codec entry points](../../crates/mirage-ir/src/codec.rs#L581) · [Evaluator](../../crates/mirage-world/src/eval.rs) · [Differential generator](../../specs/lean/diff_fuzz.py#L262)
 
 - [x] The first five runtime harnesses exercise production helpers. [Range and budget](../../crates/mirage-world/src/eval.rs) checks cover all signed 64-bit operands. UTF-8 covers one arbitrary Unicode scalar with unwind 5. [Quota charging](../../crates/mirage-world/src/organism.rs) checks the result against a wider sum and rejects overflow at maximum quota. [Rewind](../../crates/mirage-world/src/cas.rs) checks the generic manifest transition with two symbolic byte-sized slot identities, optional approvals and checkpoint, one symbolic Scar token and any signed 64-bit version. It checks unchanged fields on failure. It excludes allocation, serialization, locking and filesystem operations.
 
@@ -165,7 +165,7 @@ Harnesses without a stated unwind use the default checks and have no input-depen
 
 **Negative controls.** In a temporary source copy, swapping the encoder’s left and right children broke structural equality and execution preservation. Forcing the right operand of a false AND broke the visit count. Replacing the checked difference with wrapping subtraction and the old ordering test broke agreement with the 128-bit span. The unmodified harnesses satisfied all twelve new cover properties.
 
-**Runtime fix.** The [fold evaluator](../../crates/mirage-world/src/eval.rs#L441) previously computed a signed difference that could overflow before checking fuel. Oversized spans now return `E008_FUEL_EXCEEDED` before evaluating the initializer or step. [Four additional Lean/Rust cases](../../specs/lean/diff_fuzz.py#L329) cover both directions between the signed extremes and one-step loops at each end.
+**Runtime fix.** The [fold evaluator](../../crates/mirage-world/src/eval.rs#L441) previously computed a signed difference that could overflow before checking fuel. Oversized spans now return `E008_FUEL_EXCEEDED` before evaluating the initializer or step. [Four additional Lean/Rust cases](../../specs/lean/diff_fuzz.py#L333) cover both directions between the signed extremes and one-step loops at each end.
 
 **Full Rust path.** The debug and release tests enumerate all 1,024 balanced depth-two Boolean programs over AND, OR, equality and inequality. They check wire layout, structure, canonical re-encoding, truth-table results and fuel. Additional cases exercise overflow, skipped division by zero, bindings, conditionals, folds and a metered brick call with contracts and external labels. Source spans are discarded. The expression tests reject every strict prefix and an extra byte. [Codec tests](../../crates/mirage-ir/src/codec.rs#L800) check types at depths 2 through 33 and expressions at depths 128 and 129, including rejection one level beyond each limit.
 
@@ -216,7 +216,7 @@ Harnesses without a stated unwind use the default checks and have no input-depen
 
 - [x] [Lean](../../specs/lean/MirageCore/Division.lean) proves both error cases and agreement with signed 64-bit division and remainder on all other inputs. The successful pair is characterized by dividend reconstruction, remainder sign and strict magnitude bounds. Lean also proves the sign-adjusted magnitude formula used by the [SMT encoding](../../crates/mirage-z3/src/verify.rs#L13).
 - [x] [Kani](../../crates/mirage-world/src/eval/scoped.rs#L35) uses Z3 for this harness. It checks both operations for every signed 64-bit pair against Rust’s division and remainder operators where defined, including exact error classification elsewhere. A separate reconstruction harness checks smaller operands independently.
-- [x] [Differential checks](../../specs/lean/diff_fuzz.py#L483) compare both operations on 14 input pairs. The 28 new cases include mixed signs, extreme operands and both errors. Z3 must accept correct results, reject contradictory postconditions and report the expected arithmetic failures. Both Z3 versions passed all 52 additional queries.
+- [x] [Differential checks](../../specs/lean/diff_fuzz.py#L506) compare both operations on 14 input pairs. The 28 new cases include mixed signs, extreme operands and both errors. Z3 must accept correct results, reject contradictory postconditions and report the expected arithmetic failures. Both Z3 versions passed all 52 additional queries.
 - [x] Negative controls in a temporary copy reversed lookup order, dropped child fuel, skipped postconditions and replaced remainder with division. The corresponding four Kani harnesses failed.
 
 **Boundary.** Lean proves the mathematical property and Kani checks the Rust implementation against language primitives. The Lean formula mirrors the SMT definitions by hand. The differential checks exercise the generated queries. There is no machine-checked translation between those systems. Independent full-width Kani comparisons using widened and unsigned magnitude calculations still timed out, even with the Z3 backend.
@@ -244,8 +244,10 @@ Harnesses without a stated unwind use the default checks and have no input-depen
 | Calls in builtin arguments | 18 | Divide, negate and increment in order as arguments to a clamp. Earlier errors mask later errors. |
 | Lists and options | 127 | Empty construction and length, push, contains, direct and optional indexing, presence and eager fallback evaluation. Three list lengths and seven indices include both signed extrema. |
 | Budgets | 24 | Compare remaining and closing balances after spending across four initial balances and six costs, including negative costs and overspending. |
+| Byte arguments and results | 108 | Six sequences including empty input, NUL, two invalid UTF-8 bytes and an emoji. Check identity, plain and labeled length, all pairs for equality and eight indices through a nested call. |
+| Raw byte literal | 258 | Replace a checked literal with all 256 byte values, recompute its hash and pass it through the canonical codec. Read indices −1 through 256 and check each result independently. |
 
-All 433 values and 229 errors matched. The `CALL_OUTCOMES` report separates successful result shapes, including eight `Err(Str)` values, from evaluator errors. The latter comprised 62 divisions by zero, 47 bounds errors, 41 overflows, 16 loop limit failures, 13 budget failures, 12 missing callees, 12 arity failures, nine runtime type errors, seven rejected preconditions, four missing fields, four rejected postconditions and two missing match arms. For `delta(divide(0), increment(i64::MAX))` with a missing target, both evaluators stopped at division by zero after six units. In temporary copies, the comparison rejected independent changes to fuel, output, target hash, argument order, postconditions and fold cap.
+All 760 values and 268 errors matched. The `CALL_OUTCOMES` report separates successful result shapes, including eight `Err(Str)` values, from evaluator errors. The latter comprised 86 bounds errors, 62 divisions by zero, 41 overflows, 16 loop limit failures, 13 budget failures, 12 missing callees, 12 arity failures, nine runtime type errors, seven rejected preconditions, four missing fields, four rejected postconditions and two missing match arms. For `delta(divide(0), increment(i64::MAX))` with a missing target, both evaluators stopped at division by zero after six units. In temporary copies, the comparison rejected independent changes to fuel, output, target hash, argument order, postconditions and fold cap.
 
 #### Agreement between the Lean evaluators
 
@@ -265,16 +267,16 @@ All 433 values and 229 errors matched. The `CALL_OUTCOMES` report separates succ
 | Calls and contracts | Separate dispatch and cost theorems. The core has no calls or contract execution. | Hash resolution, error order, preconditions, postconditions and exact body fuel |
 | Unary operators | Negation and Boolean complement | Signed minimum, successful negation and Boolean fields |
 | Record construction and access | Ordered fields, arbitrary nested expressions, projections and errors | Nested calls, options, record names, first error and exact costs |
-| Builtins | All 29 Lean operators, arbitrary argument lists and first errors | Each operator occurs on a successful path. Tests compare values, first errors and fuel. |
-| Maps, bytes and field bounds | Outside the shared fragment | Outside this comparison |
+| Builtins | All 32 Lean operators, arbitrary argument lists and first errors | Each operator occurs on a successful path. Tests compare values, first errors and fuel. |
+| Maps and field bounds | Outside the shared fragment | Outside this comparison |
 
 **Negative controls.** In temporary copies, Lean rejected wrapping a value in `Ok` in place of `Some`, omitting the payload binding, charging for clauses and replacing the body value with zero after a successful postcondition. The decoded comparison independently rejected six changes to a nested result, a binder index, an enum pattern, a precondition, a postcondition and a failed call's fuel.
 
-**Boundary.** The 662 executions use scalar, scalar-list and budget entry arguments, a hand-written translation of decoded Rust IR, supplied hashes and a Lean recursion limit of 128. The runner rejects depth exhaustion. The proof does not verify this translation, the Rust dispatcher or hash computation. The transferred guarantees exclude calls inside the body. They do not establish that two runs both succeed, fail identically or consume equal fuel. Contract rejection can depend on inputs. Cyclic call graphs remain outside these checks.
+**Boundary.** The 1,028 executions use scalar, byte sequence, scalar-list and budget entry arguments, a hand-written translation of decoded Rust IR, supplied hashes and a Lean recursion limit of 128. The runner rejects depth exhaustion. The proof does not verify this translation, the Rust dispatcher or hash computation. The transferred guarantees exclude calls inside the body. They do not establish that two runs both succeed, fail identically or consume equal fuel. Contract rejection can depend on inputs. Cyclic call graphs remain outside these checks.
 
 #### Record order and input decoding
 
-[Lean agreement](../../specs/lean/MirageCore/CallAgreement.lean#L110) · [Metering](../../specs/lean/MirageCore/Calls.lean#L296) · [Rust cases](../../crates/mirage-world/src/eval/call_cases.rs#L292) · [Core input reader](../../specs/lean/Main.lean#L106) · [Source regressions](../../specs/lean/diff_fuzz.py#L526)
+[Lean agreement](../../specs/lean/MirageCore/CallAgreement.lean#L111) · [Metering](../../specs/lean/MirageCore/Calls.lean#L296) · [Rust cases](../../crates/mirage-world/src/eval/call_cases.rs#L295) · [Core input reader](../../specs/lean/Main.lean#L108) · [Source regressions](../../specs/lean/diff_fuzz.py#L589)
 
 - [x] **Expression order.** The [Rust checker](../../crates/mirage-lang/src/checker.rs#L614) emits record fields in declaration order. The decoded comparison preserves this order using an array. For `record Pair { z: Int, a: Int }`, the literal `Pair { a: -x, z: 12 / y }` evaluates `z` first. With the minimum signed integer and zero, both evaluators stop at division by zero after eight fuel units. With a nonzero divisor the unused field can still overflow after ten units. A missing projection reports `E004_FIELD` only after its base succeeds.
 - [x] **Lean proofs.** `SharedFields` relates field names and bodies in order. The agreement theorem now includes nested records and both unary operators. `fields_stop` proves that the suffix after a failing field changes neither result nor trace. `fields_complete` preserves the sequence of names and sums field costs on success. `record_cost`, `unary_cost` and `field_access_cost` each account for one additional node, including on failure.
@@ -292,12 +294,20 @@ All 433 values and 229 errors matched. The `CALL_OUTCOMES` report separates succ
 - [x] **Independent expectations.** Rust checks the fuel and error code of all 323 new runs and computes expected concatenated byte lengths directly from inputs. Cases include an embedded NUL, a multibyte emoji and composed and decomposed accents. For the nested clamp, failure in the first, second or third argument costs 6, 10 or 15 units respectively. An invalid interval also costs 15. The option fallback divides by zero at index zero even when the lookup found a value.
 - [x] **Negative controls.** Lean rejected both a translation that swapped binary operands and an extra charge on primitive failure. Temporary changes to a UTF-8 byte count, argument order, failed lookup fuel and budget error each failed comparison. The coverage check flagged `list_empty` and `list_len` when their program was removed, when the body moved to an untaken branch and when the entry failed after both operations.
 
-**Boundary.** The translation proof starts from Lean IR. The Rust codec, wire names and primitive implementations have sampled comparisons. The three byte operations and seven map operations in Rust remain outside the Lean core.
+**Boundary.** The translation proof starts from Lean IR. The Rust codec, wire names and primitive implementations have sampled comparisons. The seven map operations in Rust remain outside the Lean core.
+
+#### Byte operations
+
+[Lean proofs](../../specs/lean/MirageCore/ByteOps.lean) · [Decoded tests](../../crates/mirage-world/src/eval/call_cases/bytes.rs) · [Source cases](../../specs/lean/diff_fuzz.py#L549) · [Z3 indexing](../../crates/mirage-z3/src/verify.rs#L691)
+
+- [x] **Lean.** Bytes are lists of unsigned octets. Length counts octets and equality compares the entire sequence. For any integer index, `bytes_get_bounds` characterizes exactly when indexing returns `E009_BOUNDS`. Valid indices return the selected octet as an integer in [0, 255]. The checker, type safety, two-run and evaluator agreement proofs include byte literals and the three byte operations. The labeled length and PII equality rules also accept bytes.
+- [x] **Executable comparisons.** The source path uses UTF-8 for literals and JSON strings. The decoded path uses tagged numeric arrays so arbitrary binary values survive round trips. There are 82 fixed source cases, 19 source cases with contracts and 366 decoded cases. Mutating an unsigned result, a returned sequence, equality or failed-index fuel broke comparison. The reader also rejected a byte value of 256.
+- [x] **Z3.** Both versions passed 30 new checks on four byte literals. Correct lengths and unsigned result ranges hold. Contradictory postconditions and both negative and past-end indices produce the expected failures. The solver abstracts an element as an integer in [0, 255]. It does not prove a specific element value.
 
 #### Remaining verification work
 
 - [ ] **Kani.** Extend the fixed layouts to variable tree shapes and owned mixed values. Connect the proofs to full type and expression dispatch, multiple records, contracts, hash checks and label restoration.
-- [ ] **Evaluator.** Extend the checked Lean core to bytes, starting with length, indexing and equality. Include empty inputs, non-UTF-8 bytes and invalid indices. Treat maps separately because key order and replacement affect observations and work.
+- [ ] **Evaluator.** Extend the checked Lean core to maps. Cover key order, replacement, defaults and fuel. In Rust, a checked integer-keyed map can return strings from `map_keys` despite its declared `List<Int>` result. Verify the behavior for each supported key type.
 - [ ] **Correspondence.** Extend the feature matrix to resource limits. Add nested structured entry arguments to the decoded call suite, boundary depths and multiple deterministic seeds. Save minimized discrepancies with the seed and both oracle outputs.
 
 **Done when** each new property has a named passing harness or an explicit open limitation, and the differential report lists observed constructor and error coverage. Keep counts of proofs, bounded checks and sampled programs separate.

@@ -22,6 +22,7 @@ mutual
   def embed : (ir : IrExpr) → Embedded Shared ir
     | .intLit n => node (.lit (.int n)) 0 fun _ _ => .int
     | .boolLit b => node (.lit (.bool b)) 0 fun _ _ => .bool
+    | .bytesLit bs => node (.lit (.bytes bs)) 0 fun _ _ => .bytes
     | .strLit s => node (.lit (.str s)) 0 fun _ _ => .str
     | .enumLit name v => node (.lit (.enum name v)) 0 fun _ _ => .enumLit
     | .var i => node (.var i) 0 fun _ _ => .var

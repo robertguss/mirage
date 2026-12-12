@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Diffo-style differential fuzzer: Lean 4 MirageCore vs. Rust crates/mirage-{lang,world}.
 
-Runs 1,000 seeded programs plus fixed loop and record regressions. Use --z3 to also check UTF-8, range and division contracts.
+Runs 1,000 seeded programs plus fixed loop, byte and record regressions. Use --z3 to also check UTF-8, byte, range and division contracts.
   - Checked i64 arithmetic (incl. I64_MIN/-1, negation overflow, div/mod zero, short-circuit &&/||)
   - Strings (len, eq, ==, concat, contains, starts_with, ends_with)
   - Option<T> (Some, None, match, option_is_some, option_unwrap_or)
@@ -35,7 +35,7 @@ I64_MAX = (1 << 63) - 1
 
 def ty_str(t: dict[str, Any]) -> str:
     k = t["kind"]
-    if k in ("Int", "Bool", "Str", "Budget"):
+    if k in ("Int", "Bool", "Str", "Bytes", "Budget"):
         return k
     if k in ("Record", "Enum"):
         return t["name"]
@@ -65,6 +65,8 @@ def expr_str(e: dict[str, Any]) -> str:
         return "true" if e["v"] else "false"
     if k == "str":
         return lit_str(e["v"])
+    if k == "bytes":
+        return "b" + lit_str(e["v"])
     if k == "var":
         return e["name"]
     if k == "unary":
@@ -191,6 +193,7 @@ def make_case(
 T_INT = {"kind": "Int"}
 T_BOOL = {"kind": "Bool"}
 T_STR = {"kind": "Str"}
+T_BYTES = {"kind": "Bytes"}
 T_BUD = {"kind": "Budget"}
 T_OPT = lambda t: {"kind": "Option", "inner": t}
 T_RES = lambda a, b: {"kind": "Result", "ok": a, "err": b}
@@ -204,6 +207,7 @@ T_ENUM = lambda n: {"kind": "Enum", "name": n}
 E_INT = lambda v: {"kind": "int", "v": v}
 E_BOOL = lambda v: {"kind": "bool", "v": v}
 E_STR = lambda v: {"kind": "str", "v": v}
+E_BYTES = lambda v: {"kind": "bytes", "v": v}
 E_VAR = lambda n: {"kind": "var", "name": n}
 E_UN = lambda op, e: {"kind": "unary", "op": op, "expr": e}
 E_BIN = lambda op, l, r: {"kind": "binary", "op": op, "l": l, "r": r}
@@ -457,6 +461,25 @@ def build_corpus(seed: int = 20261211) -> list[tuple[str, dict[str, Any]]]:
 
 
 def contract_cases():
+    for text in ("", "a", "é", "🦀"):
+        bs = text.encode()
+        case = make_case(f"bytes_len_{len(bs)}", [], T_INT, E_BI("bytes_len", E_BYTES(text)), [])
+        yield case, {"ok": True, "value": len(bs)}, [
+            (f"ensures result == {len(bs)}", None),
+            (f"ensures result != {len(bs)}", "Z020_POSTCONDITION"),
+        ]
+        for i in range(-1, len(bs) + 1):
+            body = E_BI("bytes_get", E_BYTES(text), E_INT(i))
+            case = make_case(f"bytes_get_{len(bs)}_{i}", [], T_INT, body, [])
+            if 0 <= i < len(bs):
+                yield case, {"ok": True, "value": bs[i]}, [
+                    ("ensures result >= 0 && result <= 255", None),
+                    ("ensures result < 0", "Z020_POSTCONDITION"),
+                ]
+            else:
+                yield case, {"ok": False, "stage": "eval", "code": "E009_BOUNDS"}, [("", "Z004_INDEX_BOUNDS")]
+
+
     for i, text in enumerate(["", "abc", "é", "e\u0301", "界", "🦀", "é界🦀"]):
         size = len(text.encode("utf-8"))
         for suffix in ("", "界"):
@@ -521,6 +544,46 @@ def check_contracts(cases, results) -> None:
                     raise AssertionError(f"{label}: unexpected Z3 report {report}")
                 count += 1
     print(f"CONTRACT_CHECKS oracle_cases={len(cases)} z3_checks={count}")
+
+
+def byte_cases():
+    def success(v):
+        return {"ok": True, "value": v}
+
+    def failure(code):
+        return {"ok": False, "stage": "eval" if code.startswith("E") else "check", "code": code}
+
+    data = E_VAR("data")
+    param = [("data", T_BYTES)]
+    for k, text in enumerate(["", "a", "é", "e\u0301", "界", "🦀", "a\x00b"]):
+        bs = text.encode()
+        args = [V_STR(text)]
+        yield make_case(f"bytes_echo_{k}", param, T_BYTES, data, args), success(text)
+        yield make_case(f"bytes_size_{k}", param, T_INT, E_BI("bytes_len", data), args), success(len(bs))
+        for i in [I64_MIN, *range(-1, len(bs) + 1), I64_MAX]:
+            case = make_case(f"bytes_at_{k}_{i}", param + [("i", T_INT)], T_INT,
+                             E_BI("bytes_get", data, E_VAR("i")), args + [V_INT(i)])
+            yield case, success(bs[i]) if 0 <= i < len(bs) else failure("E009_BOUNDS")
+        for j, other in enumerate((text, "é")):
+            case = make_case(f"bytes_eq_{k}_{j}", param + [("other", T_BYTES)], T_BOOL,
+                             E_BI("bytes_eq", data, E_VAR("other")), args + [V_STR(other)])
+            yield case, success(bs == other.encode())
+
+    private = [("data", T_PII(T_BYTES))]
+    untrusted = [("data", T_UNTRUSTED(T_BYTES))]
+    for label, params, ty, body, expected in [
+        ("literal", [], T_BYTES, E_BYTES("é🦀"), success("é🦀")),
+        ("private", private, T_PII(T_INT), E_BI("pii_len", data), success(4)),
+        ("private_eq", private, T_PII(T_BOOL), E_BI("pii_eq", data, E_BI("pii_wrap", E_BYTES("🦀"))), success(True)),
+        ("untrusted", untrusted, T_INT, E_BI("untrusted_len", data), success(4)),
+        ("leak", private, T_INT, E_BI("pii_len", data), failure("S003_PII_LEAK")),
+        ("bad_type", [], T_INT, E_BI("bytes_len", E_STR("a")), failure("T001_TYPE_MISMATCH")),
+        ("bad_index", param, T_INT, E_BI("bytes_get", data, E_BOOL(False)), failure("T001_TYPE_MISMATCH")),
+        ("mixed_eq", param, T_BOOL, E_BI("bytes_eq", data, E_STR("x")), failure("T001_TYPE_MISMATCH")),
+        ("arity", param, T_INT, E_BI("bytes_get", data), failure("T011_ARITY")),
+    ]:
+        yield make_case("bytes_" + label, params, ty, body, [V_STR("🦀")] if params else []), expected
+    yield make_case("bytes_decode", param, T_BYTES, data, [V_INT(0)]), failure("E002_JSON_DECODE")
 
 
 def record_cases():
@@ -598,12 +661,12 @@ def main() -> int:
         return 2
 
     parser = argparse.ArgumentParser()
-    parser.add_argument("--z3", action="store_true", help="check UTF-8, range and division contracts with Z3")
+    parser.add_argument("--z3", action="store_true", help="check UTF-8, byte, range and division contracts with Z3")
     args = parser.parse_args()
     corpus = build_corpus()
-    record_start = len(corpus)
-    records = list(record_cases())
-    corpus.extend(case for case, _ in records)
+    fixed_start = len(corpus)
+    fixed = [*record_cases(), *byte_cases()]
+    corpus.extend(case for case, _ in fixed)
     contracts = list(contract_cases()) if args.z3 else []
     corpus.extend(case for case, _, _ in contracts)
     lean_payload = [c for _, c in corpus]
@@ -664,8 +727,8 @@ def main() -> int:
         for label, lr, rr, src, args in mismatches[:10]:
             print(f"\nMISMATCH [{label}]:\n  LEAN: {lr}\n  RUST: {rr}\n  ARGS: {args}\n  SRC:\n{src}")
         return 1
-    record_results = lean_out[record_start:record_start + len(records)]
-    for ((label, _), expected), actual in zip(records, record_results, strict=True):
+    fixed_results = lean_out[fixed_start:fixed_start + len(fixed)]
+    for ((label, _), expected), actual in zip(fixed, fixed_results, strict=True):
         if actual != expected:
             raise AssertionError(f"{label}: expected {expected}, got {actual}")
     if contracts:

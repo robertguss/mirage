@@ -47,6 +47,14 @@ def strHasSubstr (haystack needle : String) : Bool :=
 
 def evalBuiltin (op : BuiltinOp) (vals : List Val) : Except ErrCode Val :=
   match op, vals with
+  | .bytesLen, [.bytes bs] | .untrustedLen, [.bytes bs] | .piiLen, [.bytes bs] =>
+    .ok (.int bs.length)
+  | .bytesGet, [.bytes bs, .int i] =>
+    if i < 0 then .error .E009_BOUNDS
+    else match bs[i.toNat]? with
+      | some b => .ok (.int b.toNat)
+      | none => .error .E009_BOUNDS
+  | .bytesEq, [.bytes xs, .bytes ys] => .ok (.bool (xs == ys))
   | .strLen, [v] => do let s ← v.asStr; .ok (.int (Int.ofNat s.utf8ByteSize))
   | .strEq, [a, b] => do let sa ← a.asStr; let sb ← b.asStr; .ok (.bool (sa == sb))
   | .strConcat, [a, b] => do let sa ← a.asStr; let sb ← b.asStr; .ok (.str (sa ++ sb))
@@ -157,6 +165,7 @@ def evalIr : Nat → List Val → IrExpr → Except ErrCode Val
     match e with
     | .intLit n => .ok (.int n)
     | .boolLit b => .ok (.bool b)
+    | .bytesLit bs => .ok (.bytes bs)
     | .strLit s => .ok (.str s)
     | .var idx =>
       match env[idx]? with

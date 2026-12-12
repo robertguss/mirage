@@ -194,7 +194,7 @@ def verifyExhaustive (s : Schema) (scrTy : Ty) (seen : List String) : Except Err
 
 mutual
 def exprDepth : Expr → Nat
-  | .intLit _ | .boolLit _ | .strLit _ | .var _ | .enumLit _ _ | .optionNone => 1
+  | .intLit _ | .boolLit _ | .strLit _ | .bytesLit _ | .var _ | .enumLit _ _ | .optionNone => 1
   | .unary _ e | .fieldAccess e _ | .resultOk e | .resultErr e | .optionSome e => 1 + exprDepth e
   | .binary _ l r | .letE _ _ l r => 1 + max (exprDepth l) (exprDepth r)
   | .ifE c t e => 1 + max (exprDepth c) (max (exprDepth t) (exprDepth e))
@@ -330,6 +330,7 @@ def checkExprAux (s : Schema) : Nat → CheckState → Expr → Option Ty → Ex
     match e with
     | .intLit v => .ok (CheckOut.pure (.intLit v) .int st)
     | .boolLit b => .ok (CheckOut.pure (.boolLit b) .bool st)
+    | .bytesLit bs => .ok (CheckOut.pure (.bytesLit bs) .bytes st)
     | .strLit str => .ok (CheckOut.pure (.strLit str) .str st)
     | .var name =>
       match st.lookup name with
@@ -633,7 +634,7 @@ def checkExprAux (s : Schema) : Nat → CheckState → Expr → Option Ty → Ex
       | .untrustedLen, [a] => do
         let sub ← go st a none
         match sub.ty with
-        | .untrusted .str =>
+        | .untrusted .str | .untrusted .bytes =>
           .ok { ir := .builtin op [sub.ir], ty := .int, untrustedTaint := true,
                 piiTaint := sub.piiTaint, didSpend := sub.didSpend,
                 usedPrivSink := sub.usedPrivSink, state := sub.state }
@@ -672,7 +673,7 @@ def checkExprAux (s : Schema) : Nat → CheckState → Expr → Option Ty → Ex
       | .piiLen, [a] => do
         let sub ← go st a none
         match sub.ty with
-        | .pii .str =>
+        | .pii .str | .pii .bytes =>
           .ok { ir := .builtin op [sub.ir], ty := .pii .int, untrustedTaint := sub.untrustedTaint,
                 piiTaint := true, didSpend := sub.didSpend, usedPrivSink := sub.usedPrivSink, state := sub.state }
         | _ => .error .T001_TYPE_MISMATCH
@@ -681,7 +682,7 @@ def checkExprAux (s : Schema) : Nat → CheckState → Expr → Option Ty → Ex
         match oa.ty with
         | .pii inner =>
           match inner with
-          | .int | .str | .bool => do
+          | .int | .str | .bytes | .bool => do
             let ob ← go oa.state b (some oa.ty); checkAssignable s ob.ty oa.ty
             .ok { ir := .builtin op [oa.ir, ob.ir], ty := .pii .bool,
                   untrustedTaint := oa.untrustedTaint || ob.untrustedTaint, piiTaint := true,
@@ -712,6 +713,17 @@ def checkExprAux (s : Schema) : Nat → CheckState → Expr → Option Ty → Ex
       | .budgetClose, [a] => do
         let o ← go st a (some .budget); checkAssignable s o.ty .budget
         .ok (CheckOut.fromSub (.builtin op [o.ir]) .int o)
+      | .bytesLen, [a] => do
+        let o ← go st a (some .bytes); checkAssignable s o.ty .bytes
+        .ok (CheckOut.fromSub (.builtin op [o.ir]) .int o)
+      | .bytesGet, [a, b] => do
+        let oa ← go st a (some .bytes); checkAssignable s oa.ty .bytes
+        let ob ← go oa.state b (some .int); checkAssignable s ob.ty .int
+        .ok (CheckOut.fromTwo (.builtin op [oa.ir, ob.ir]) .int oa ob)
+      | .bytesEq, [a, b] => do
+        let oa ← go st a (some .bytes); checkAssignable s oa.ty .bytes
+        let ob ← go oa.state b (some .bytes); checkAssignable s ob.ty .bytes
+        .ok (CheckOut.fromTwo (.builtin op [oa.ir, ob.ir]) .bool oa ob)
       | _, _ => .error .T011_ARITY
 
 def checkExpr (s : Schema) (st : CheckState) (e : Expr) (expected : Option Ty) : Except ErrCode CheckOut :=

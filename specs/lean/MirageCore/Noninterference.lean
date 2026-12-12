@@ -25,7 +25,7 @@ theorem checkExprAux_flow {s : Schema} (wf : SchemaWellFormed s) (m : SecMode) (
     | recordLit => exact record_flow ih h allow
     | recordSpread => exact spread_flow ih h allow
     | builtin => exact builtin_flow ih h allow
-    | intLit _ | boolLit _ | strLit _ | enumLit _ _ | optionNone =>
+    | intLit _ | boolLit _ | strLit _ | bytesLit _ | enumLit _ _ | optionNone =>
       simp only [checkExprAux] at h
       repeat' first | contradiction | split at h
       cases Except.ok.inj h

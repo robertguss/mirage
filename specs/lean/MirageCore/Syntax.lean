@@ -4,6 +4,7 @@ inductive Ty where
   | int
   | bool
   | str
+  | bytes
   | budget
   | option (inner : Ty)
   | result (okTy errTy : Ty)
@@ -51,6 +52,7 @@ inductive BinOp where
   deriving Repr, BEq, DecidableEq
 
 inductive BuiltinOp where
+  | bytesLen | bytesGet | bytesEq
   | strLen | strEq | strConcat | strContains | strStartsWith | strEndsWith
   | intMin | intMax | intClamp
   | optionIsSome | optionUnwrapOr
@@ -72,6 +74,7 @@ inductive Expr where
   | intLit (v : Int)
   | boolLit (b : Bool)
   | strLit (s : String)
+  | bytesLit (bs : List UInt8)
   | var (name : String)
   | unary (op : UnOp) (e : Expr)
   | binary (op : BinOp) (l r : Expr)
@@ -103,6 +106,7 @@ inductive IrExpr where
   | intLit (v : Int)
   | boolLit (b : Bool)
   | strLit (s : String)
+  | bytesLit (bs : List UInt8)
   | var (idx : Nat)
   | unary (op : UnOp) (e : IrExpr)
   | binary (op : BinOp) (l r : IrExpr)
@@ -124,6 +128,7 @@ inductive Val where
   | int (n : Int)
   | bool (b : Bool)
   | str (s : String)
+  | bytes (bs : List UInt8)
   | budget (n : Int)
   | list (xs : List Val)
   | record (name : String) (fields : List (String × Val))

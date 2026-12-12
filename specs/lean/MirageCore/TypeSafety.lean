@@ -27,14 +27,14 @@ theorem checkExprAux_sound {s : Schema} (wf : SchemaWellFormed s) (n : Nat) :
     | recordLit => exact record_safe wf ih h
     | recordSpread => exact spread_safe wf ih h
     | builtin => exact builtin_safe ih h
-    | intLit _ | boolLit _ | strLit _ =>
+    | intLit _ | boolLit _ | strLit _ | bytesLit _ =>
       simp only [checkExprAux, Except.ok.injEq] at h
       subst o
       refine ⟨rfl, ?_⟩
       intro f env he
       cases f
       · exact True.intro
-      · first | exact ValHasTy.int | exact ValHasTy.bool | exact ValHasTy.str
+      · first | exact ValHasTy.int | exact ValHasTy.bool | exact ValHasTy.str | exact ValHasTy.bytes
     | var name =>
       simp only [checkExprAux] at h
       split at h <;> try contradiction

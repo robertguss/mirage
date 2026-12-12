@@ -70,6 +70,7 @@ mutual
 inductive ValHasTy (s : Schema) : Val → Ty → Prop where
   | int {n} : ValHasTy s (.int n) .int
   | bool {b} : ValHasTy s (.bool b) .bool
+  | bytes {x} : ValHasTy s (.bytes x) .bytes
   | str {x} : ValHasTy s (.str x) .str
   | budget {n} : ValHasTy s (.budget n) .budget
   | trusted {v t} : ValHasTy s v t → ValHasTy s v (.trusted t)

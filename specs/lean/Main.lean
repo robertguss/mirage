@@ -10,6 +10,7 @@ partial def parseTy (j : Json) : Except String Ty := do
   | "Int" => pure .int
   | "Bool" => pure .bool
   | "Str" => pure .str
+  | "Bytes" => pure .bytes
   | "Budget" => pure .budget
   | "Option" => pure (.option (← parseTy (← j.getObjVal? "inner")))
   | "Result" => pure (.result (← parseTy (← j.getObjVal? "ok")) (← parseTy (← j.getObjVal? "err")))
@@ -49,6 +50,7 @@ partial def parseExpr (j : Json) : Except String Expr := do
   match kind with
   | "int" => pure (.intLit (← j.getObjValAs? Int "v"))
   | "bool" => pure (.boolLit (← j.getObjValAs? Bool "v"))
+  | "bytes" => pure (.bytesLit (← j.getObjValAs? String "v").toUTF8.data.toList)
   | "str" => pure (.strLit (← j.getObjValAs? String "v"))
   | "var" => pure (.var (← j.getObjValAs? String "name"))
   | "unary" => pure (.unary (← parseUnOp (← j.getObjValAs? String "op")) (← parseExpr (← j.getObjVal? "expr")))
@@ -110,6 +112,7 @@ partial def parseVal (schema : Schema) (ty : Ty) (j : Json) : Except String Val 
   | .int, "int" | .int, "budget" => pure (.int (← j.getObjValAs? Int "v"))
   | .budget, "budget" | .budget, "int" => pure (.budget (← j.getObjValAs? Int "v"))
   | .bool, "bool" => pure (.bool (← j.getObjValAs? Bool "v"))
+  | .bytes, "str" => pure (.bytes (← j.getObjValAs? String "v").toUTF8.data.toList)
   | .str, "str" => pure (.str (← j.getObjValAs? String "v"))
   | .list t, "list" =>
     let arr ← (← j.getObjVal? "items").getArr?
@@ -133,6 +136,7 @@ partial def valToJson : Val → Json
   | .int n | .budget n => Json.num n
   | .bool b => Json.bool b
   | .str s => Json.str s
+  | .bytes bs => Json.str (String.fromUTF8! ⟨bs.toArray⟩)
   | .list xs => Json.arr (xs.map valToJson).toArray
   | .record _ fs => Json.mkObj (fs.map (fun p => (p.1, valToJson p.2)))
   | .enum _ var => Json.str var

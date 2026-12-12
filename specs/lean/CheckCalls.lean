@@ -5,6 +5,13 @@ import MirageCore.BuiltinNames
 
 open Lean MirageCore MirageCore.Calls
 
+def parseBytes (j : Json) : Except String Val := do
+  let items ← j.getObjValAs? (List Nat) "bytes"
+  let bs ← items.mapM fun n => do
+    unless n < 256 do throw s!"invalid byte {n}"
+    pure n.toUInt8
+  pure (.bytes bs)
+
 def scalar : Json → Except String Val
   | .bool b => pure (.bool b)
   | .str s => pure (.str s)
@@ -12,7 +19,9 @@ def scalar : Json → Except String Val
 
 def inputValue : Json → Except String Val
   | .arr xs => .list <$> xs.toList.mapM scalar
-  | j@(.obj _) => .budget <$> j.getObjValAs? Int "budget"
+  | j@(.obj _) =>
+    if (j.getObjVal? "bytes").isOk then parseBytes j
+    else .budget <$> j.getObjValAs? Int "budget"
   | j => scalar j
 
 def operator : String → Except String BinOp
@@ -25,6 +34,7 @@ def operator : String → Except String BinOp
 
 partial def parseTerm (j : Json) : Except String Calls.Term := do
   match (← j.getArr?).toList with
+  | [.str "lit", v@(.obj _)] => pure (.lit (← parseBytes v))
   | [.str "lit", v] => pure (.lit (← scalar v))
   | [.str "var", i] => pure (.var (← fromJson? i))
   | [.str "neg", e] => pure (.unary .neg (← parseTerm e))
@@ -73,6 +83,7 @@ def parseBrick (j : Json) : Except String (String × Definition) := do
 mutual
   def callValue : Val → Except String Json
     | .int v => pure (toJson v)
+    | .bytes bs => pure (.mkObj [("bytes", toJson (bs.map UInt8.toNat))])
     | .budget v => pure (.mkObj [("budget", toJson v)])
     | .list xs => do pure (.arr (← callItems xs).toArray)
     | .bool v => pure (toJson v)
@@ -102,6 +113,7 @@ def outcome : Except String Val → Except String Json
 
 def resultShape : Val → String
   | .int _ => "Int"
+  | .bytes _ => "Bytes"
   | .budget _ => "Budget"
   | .list _ => "List"
   | .bool _ => "Bool"

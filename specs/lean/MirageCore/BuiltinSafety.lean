@@ -25,13 +25,13 @@ theorem builtin_safe {s : Schema} {n : Nat} (ih : Sound s (checkExprAux s n))
     o.state.stack = st.stack ∧ Typed s st.stack o.ir o.ty := by
   simp only [checkExprAux] at h
   split at h
-  case h_1 | h_29 =>
+  case h_1 | h_30 | h_29 =>
     subcheck h ih a ha ta
     assign h ta
     oneArg h ha ta va
     cases va
     exact ValHasTy.int
-  case h_2 | h_3 | h_4 | h_5 | h_6 | h_7 | h_8 | h_28 =>
+  case h_2 | h_32 | h_3 | h_4 | h_5 | h_6 | h_7 | h_8 | h_28 =>
     subcheck h ih a ha ta
     assign h ta
     subcheck h ih b hb tb
@@ -47,6 +47,18 @@ theorem builtin_safe {s : Schema} {n : Nat} (ih : Sound s (checkExprAux s n))
     | simp only [bind, Except.bind, evalBuiltin, Val.asInt]; split
       · exact True.intro
       · exact ValHasTy.budget
+  case h_31 =>
+    subcheck h ih a ha ta
+    assign h ta
+    subcheck h ih b hb tb
+    assign h tb
+    twoArgs h ha ta hb tb va vb
+    cases va
+    cases vb
+    simp only [bind, Except.bind, evalBuiltin]
+    split
+    · exact True.intro
+    · split <;> first | exact ValHasTy.int | exact True.intro
   case h_9 | h_22 =>
     subcheck h ih a ha ta
     assign h ta
@@ -73,15 +85,17 @@ theorem builtin_safe {s : Schema} {n : Nat} (ih : Sound s (checkExprAux s n))
   case h_10 | h_13 | h_19 | h_20 | h_23 | h_25 =>
     subcheck h ih a ha ta
     split at h <;> try contradiction
-    rename_i hty
-    rw [hty] at ta
-    repeat' first | contradiction | split at h
-    oneArg h ha ta va
-    cases va <;> first
+    all_goals
+      rename_i hty
+      rw [hty] at ta
+      repeat' first | contradiction | split at h
+      oneArg h ha ta va
+      cases va <;> first
       | exact ValHasTy.bool
       | exact ValHasTy.int
       | exact ValHasTy.str
       | assumption
+      | cases ‹ValHasTy _ _ .bytes›; first | exact ValHasTy.int | exact ValHasTy.pii .int
       | cases ‹ValHasTy _ _ .str›; first | exact ValHasTy.int | exact ValHasTy.pii .int
   case h_11 | h_14 | h_15 | h_16 | h_17 =>
     subcheck h ih a ha ta
@@ -157,6 +171,6 @@ theorem builtin_safe {s : Schema} {n : Nat} (ih : Sound s (checkExprAux s n))
     oneArg h ha ta va
     cases va
     exact ValHasTy.int
-  case h_30 => contradiction
+  case h_33 => contradiction
 
 end MirageCore

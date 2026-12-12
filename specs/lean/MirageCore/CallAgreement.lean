@@ -10,6 +10,7 @@ mutual
   inductive Shared : Nat → Term → IrExpr → Prop where
     | int : Shared (d+1) (.lit (.int n)) (.intLit n)
     | bool : Shared (d+1) (.lit (.bool b)) (.boolLit b)
+    | bytes : Shared (d+1) (.lit (.bytes bs)) (.bytesLit bs)
     | str : Shared (d+1) (.lit (.str s)) (.strLit s)
     | enumLit : Shared (d+1) (.lit (.enum name v)) (.enumLit name v)
     | var : Shared (d+1) (.var i) (.var i)
@@ -114,7 +115,7 @@ theorem eval_agrees (table : Table) {d : Nat} {t : Term} {ir : IrExpr}
   | zero => cases h
   | succ d ih =>
     cases h with
-    | int | bool | str | enumLit | var | optionNone => rfl
+    | int | bool | str | bytes | enumLit | var | optionNone => rfl
     | builtin op args =>
       simp only [eval, evalIr, bind_result, bind_core, args_agree table d ih _ args]
       rfl

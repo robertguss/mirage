@@ -39,6 +39,11 @@ import Lean
 #check MirageCore.Calls.builtin_cost
 #check MirageCore.builtinNames_complete
 #check MirageCore.builtinNames_unique
+#check MirageCore.bytes_len
+#check MirageCore.bytes_eq
+#check MirageCore.bytes_get_bounds
+#check MirageCore.bytes_get_value
+#check MirageCore.bytes_get_range
 #check MirageCore.Calls.arguments_stop
 #check MirageCore.Calls.fields_stop
 #check MirageCore.Calls.fields_complete

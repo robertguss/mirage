@@ -23,7 +23,7 @@ def tyContainsSec (s : Schema) : SecMode → Ty → Bool
 
 mutual
 def ExprAllowed (m : SecMode) : Expr → Prop
-  | .intLit _ | .boolLit _ | .strLit _ | .var _ | .enumLit _ _ | .optionNone => True
+  | .intLit _ | .boolLit _ | .strLit _ | .bytesLit _ | .var _ | .enumLit _ _ | .optionNone => True
   | .unary _ e | .fieldAccess e _ | .resultOk e | .resultErr e | .optionSome e => ExprAllowed m e
   | .binary _ l r | .letE _ _ l r => ExprAllowed m l ∧ ExprAllowed m r
   | .ifE c t e => ExprAllowed m c ∧ ExprAllowed m t ∧ ExprAllowed m e
@@ -52,7 +52,7 @@ end
 
 mutual
 theorem pii_allowed : ∀ e, ExprAllowed .pii e
-  | .intLit _ | .boolLit _ | .strLit _ | .var _ | .enumLit _ _ | .optionNone => by simp [ExprAllowed]
+  | .intLit _ | .boolLit _ | .strLit _ | .bytesLit _ | .var _ | .enumLit _ _ | .optionNone => by simp [ExprAllowed]
   | .unary _ e | .fieldAccess e _ | .resultOk e | .resultErr e | .optionSome e => by
     simp only [ExprAllowed]; exact pii_allowed e
   | .binary _ l r | .letE _ _ l r => by

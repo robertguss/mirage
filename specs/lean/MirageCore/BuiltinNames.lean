@@ -4,6 +4,9 @@ namespace MirageCore
 
 /-- Shared wire names for the source and decoded call oracles. -/
 def builtinNames : List (String × BuiltinOp) := [
+  ("bytes_len", .bytesLen),
+  ("bytes_get", .bytesGet),
+  ("bytes_eq", .bytesEq),
   ("str_len", .strLen),
   ("str_eq", .strEq),
   ("str_concat", .strConcat),
