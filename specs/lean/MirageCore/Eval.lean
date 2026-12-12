@@ -102,7 +102,8 @@ def evalBuiltin (op : BuiltinOp) (vals : List Val) : Except ErrCode Val :=
     let s ← v.asStr; .ok (.str (sanitizeAlnumStr s))
   | .sanitizeIntRange, [v, lo, hi] => do
     let iv ← v.asInt; let ilo ← lo.asInt; let ihi ← hi.asInt
-    .ok (.int (if iv < ilo then ilo else if iv > ihi then ihi else iv))
+    if ilo > ihi then .error .E009_BOUNDS
+    else .ok (.int (if iv < ilo then ilo else if iv > ihi then ihi else iv))
   | .redactPii, [_] => .ok (.str "[REDACTED]")
   | .piiEq, [a, b] => .ok (.bool (a == b))
   | .budgetRemaining, [v] | .budgetClose, [v] => do

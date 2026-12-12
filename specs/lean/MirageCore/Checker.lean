@@ -218,6 +218,110 @@ def exprDepthArms : List (MatchPat × Expr) → Nat
   | (_, e) :: rest => max (exprDepth e) (exprDepthArms rest)
 end
 
+def checkMatchArmsAux (s : Schema)
+    (go : CheckState → Expr → Option Ty → Except ErrCode CheckOut)
+    (scr : CheckOut) (saved : List Nat) (curSt : CheckState)
+    (rem : List (MatchPat × Expr)) (seen : List String)
+    (resTy : Option Ty) (firstOuter : Option (List Nat))
+    (unt pii sp priv : Bool) (acc : List (IrPat × IrExpr))
+    : Except ErrCode (Ty × Bool × Bool × Bool × Bool × List (IrPat × IrExpr) × CheckState) :=
+  match rem with
+  | [] => do
+    verifyExhaustive s scr.ty seen
+    match resTy with
+    | none => .error .T005_NON_EXHAUSTIVE
+    | some rt => .ok (rt, unt, pii, sp, priv, acc.reverse, curSt)
+  | (pat, armBody) :: rest => do
+    let st0 := { curSt with consumed := saved }
+    let (patIr, tag, pushed, st1) ← bindMatchPat s st0 scr pat
+    if seen.contains tag then .error .T006_DUPLICATE_ARM
+    else do
+      let armOut ← go st1 armBody resTy
+      let stAfterPop ← match pushed with
+        | none => .ok armOut.state
+        | some (bid, isBud) =>
+          let popped := armOut.state.popBinding
+          if isBud && !popped.isConsumed bid then .error .L002_BUDGET_LEAKED
+          else .ok popped
+      let nextResTy ← match resTy with
+        | some rt => do checkAssignable s armOut.ty rt; .ok rt
+        | none => .ok armOut.ty
+      let outer := outerConsumed stAfterPop saved
+      let nextFirst ← match firstOuter with
+        | some fc =>
+          if !sameIdSet fc outer then .error .L003_BUDGET_BRANCH_MISMATCH
+          else .ok fc
+        | none => .ok outer
+      checkMatchArmsAux s go scr saved { stAfterPop with consumed := nextFirst } rest (tag :: seen)
+        (some nextResTy) (some nextFirst)
+        (unt || armOut.untrustedTaint) (pii || armOut.piiTaint)
+        (sp || armOut.didSpend) (priv || armOut.usedPrivSink)
+        ((patIr, armOut.ir) :: acc)
+
+def checkRecordFieldsAux (s : Schema) (rdef : RecordDef)
+    (go : CheckState → Expr → Option Ty → Except ErrCode CheckOut)
+    (curSt : CheckState) (rem : List (String × Expr))
+    (prov : List (String × CheckOut))
+    : Except ErrCode (List (String × CheckOut) × CheckState) :=
+  match rem with
+  | [] => .ok (prov, curSt)
+  | (fname, fexpr) :: rest =>
+    match rdef.fieldTy fname with
+    | none => .error .T007_UNKNOWN_FIELD
+    | some fty =>
+      if prov.any (fun p => p.1 == fname) then .error .T008_DUP_FIELD
+      else do
+        let out ← go curSt fexpr (some fty)
+        checkAssignable s out.ty fty
+        checkRecordFieldsAux s rdef go out.state rest ((fname, out) :: prov)
+
+def assembleRecordAux (prov : List (String × CheckOut))
+    (rem : List (String × Ty)) (acc : List (String × IrExpr))
+    (u p sp pr : Bool)
+    : Except ErrCode (List (String × IrExpr) × Bool × Bool × Bool × Bool) :=
+  match rem with
+  | [] => .ok (acc.reverse, u, p, sp, pr)
+  | (fname, _) :: rest =>
+    match prov.find? (fun pair => pair.1 == fname) with
+    | none => .error .T009_MISSING_FIELD
+    | some (_, out) =>
+      assembleRecordAux prov rest ((fname, out.ir) :: acc)
+        (u || out.untrustedTaint) (p || out.piiTaint) (sp || out.didSpend) (pr || out.usedPrivSink)
+
+def checkSpreadOvsAux (s : Schema) (rdef : RecordDef)
+    (go : CheckState → Expr → Option Ty → Except ErrCode CheckOut)
+    (curSt : CheckState) (rem : List (String × Expr))
+    (prov : List (String × CheckOut))
+    : Except ErrCode (List (String × CheckOut) × CheckState) :=
+  match rem with
+  | [] => .ok (prov, curSt)
+  | (fname, fexpr) :: rest =>
+    match rdef.fieldTy fname with
+    | none => .error .T007_UNKNOWN_FIELD
+    | some fty =>
+      if prov.any (fun pair => pair.1 == fname) then .error .T008_DUP_FIELD
+      else if containsBudget s fty then .error .L002_BUDGET_LEAKED
+      else do
+        let out ← go curSt fexpr (some fty)
+        checkAssignable s out.ty fty
+        checkSpreadOvsAux s rdef go out.state rest ((fname, out) :: prov)
+
+def assembleSpreadAux (s : Schema) (prov : List (String × CheckOut))
+    (rem : List (String × Ty)) (acc : List (String × IrExpr))
+    (u p sp pr inhAny inhU inhP : Bool)
+    : List (String × IrExpr) × Bool × Bool × Bool × Bool × Bool × Bool × Bool :=
+  match rem with
+  | [] => (acc.reverse, u, p, sp, pr, inhAny, inhU, inhP)
+  | (fname, fty) :: rest =>
+    match prov.find? (fun pair => pair.1 == fname) with
+    | some (_, out) =>
+      assembleSpreadAux s prov rest ((fname, out.ir) :: acc)
+        (u || out.untrustedTaint) (p || out.piiTaint) (sp || out.didSpend) (pr || out.usedPrivSink)
+        inhAny inhU inhP
+    | none =>
+      assembleSpreadAux s prov rest ((fname, .fieldAccess (.var 0) fname) :: acc)
+        u p sp pr true (inhU || containsUntrusted s fty) (inhP || containsPii s fty)
+
 /-- Total, fuel-indexed Mirage type & membrane checker matching `crates/mirage-lang/src/checker.rs`. -/
 def checkExprAux (s : Schema) : Nat → CheckState → Expr → Option Ty → Except ErrCode CheckOut
   | 0, _, _, _ => .error .T001_TYPE_MISMATCH
@@ -324,44 +428,9 @@ def checkExprAux (s : Schema) : Nat → CheckState → Expr → Option Ty → Ex
       else do
         let scr ← go st scrutinee none
         let saved := scr.state.consumed
-        let rec loopArms (curSt : CheckState) (rem : List (MatchPat × Expr))
-            (seen : List String) (resTy : Option Ty) (firstOuter : Option (List Nat))
-            (unt pii sp priv : Bool) (acc : List (IrPat × IrExpr))
-            : Except ErrCode (Ty × Bool × Bool × Bool × Bool × List (IrPat × IrExpr) × CheckState) :=
-          match rem with
-          | [] => do
-            verifyExhaustive s scr.ty seen
-            match resTy with
-            | none => .error .T005_NON_EXHAUSTIVE
-            | some rt => .ok (rt, unt, pii, sp, priv, acc.reverse, curSt)
-          | (pat, armBody) :: rest => do
-            let st0 := { curSt with consumed := saved }
-            let (patIr, tag, pushed, st1) ← bindMatchPat s st0 scr pat
-            if seen.contains tag then .error .T006_DUPLICATE_ARM
-            else do
-              let armOut ← go st1 armBody resTy
-              let stAfterPop ← match pushed with
-                | none => .ok armOut.state
-                | some (bid, isBud) =>
-                  let popped := armOut.state.popBinding
-                  if isBud && !popped.isConsumed bid then .error .L002_BUDGET_LEAKED
-                  else .ok popped
-              let nextResTy ← match resTy with
-                | some rt => do checkAssignable s armOut.ty rt; .ok rt
-                | none => .ok armOut.ty
-              let outer := outerConsumed stAfterPop saved
-              let nextFirst ← match firstOuter with
-                | some fc =>
-                  if !sameIdSet fc outer then .error .L003_BUDGET_BRANCH_MISMATCH
-                  else .ok fc
-                | none => .ok outer
-              loopArms { stAfterPop with consumed := nextFirst } rest (tag :: seen) (some nextResTy)
-                (some nextFirst)
-                (unt || armOut.untrustedTaint) (pii || armOut.piiTaint)
-                (sp || armOut.didSpend) (priv || armOut.usedPrivSink)
-                ((patIr, armOut.ir) :: acc)
         let (outTy, u, p, sp, pr, armIrs, endSt) ←
-          loopArms scr.state arms [] expected none scr.untrustedTaint scr.piiTaint scr.didSpend scr.usedPrivSink []
+          checkMatchArmsAux s go scr saved scr.state arms [] expected none
+            scr.untrustedTaint scr.piiTaint scr.didSpend scr.usedPrivSink []
         let privileged := containsTrusted s outTy || sp || pr
         if scr.untrustedTaint && privileged then .error .S001_UNTRUSTED_CONTROL
         else if scr.piiTaint && !containsPii s outTy then .error .S003_PII_LEAK
@@ -405,31 +474,8 @@ def checkExprAux (s : Schema) : Nat → CheckState → Expr → Option Ty → Ex
       match s.findRecord rname with
       | none => .error .T003_UNKNOWN_TYPE
       | some rdef => do
-        let rec checkFields (curSt : CheckState) (rem : List (String × Expr))
-            (prov : List (String × CheckOut)) : Except ErrCode (List (String × CheckOut) × CheckState) :=
-          match rem with
-          | [] => .ok (prov, curSt)
-          | (fname, fexpr) :: rest =>
-            match rdef.fieldTy fname with
-            | none => .error .T007_UNKNOWN_FIELD
-            | some fty =>
-              if prov.any (fun p => p.1 == fname) then .error .T008_DUP_FIELD
-              else do
-                let out ← go curSt fexpr (some fty)
-                checkAssignable s out.ty fty
-                checkFields out.state rest ((fname, out) :: prov)
-        let (prov, endSt) ← checkFields st fields []
-        let rec assemble (rem : List (String × Ty)) (acc : List (String × IrExpr))
-            (u p sp pr : Bool) : Except ErrCode (List (String × IrExpr) × Bool × Bool × Bool × Bool) :=
-          match rem with
-          | [] => .ok (acc.reverse, u, p, sp, pr)
-          | (fname, _) :: rest =>
-            match prov.find? (fun pair => pair.1 == fname) with
-            | none => .error .T009_MISSING_FIELD
-            | some (_, out) =>
-              assemble rest ((fname, out.ir) :: acc)
-                (u || out.untrustedTaint) (p || out.piiTaint) (sp || out.didSpend) (pr || out.usedPrivSink)
-        let (ordered, u, p, sp, pr) ← assemble rdef.fields [] false false false false
+        let (prov, endSt) ← checkRecordFieldsAux s rdef go st fields []
+        let (ordered, u, p, sp, pr) ← assembleRecordAux prov rdef.fields [] false false false false
         .ok { ir := .recordLit rname ordered, ty := .record rname,
               untrustedTaint := u, piiTaint := p, didSpend := sp, usedPrivSink := pr, state := endSt }
     | .recordSpread rname base overrides =>
@@ -440,38 +486,10 @@ def checkExprAux (s : Schema) : Nat → CheckState → Expr → Option Ty → Ex
         let baseOut ← go st base (some recTy)
         checkAssignable s baseOut.ty recTy
         let (_, st1) := baseOut.state.pushBinding s "$spread" recTy baseOut.untrustedTaint baseOut.piiTaint
-        let rec checkOvs (curSt : CheckState) (rem : List (String × Expr))
-            (prov : List (String × CheckOut)) : Except ErrCode (List (String × CheckOut) × CheckState) :=
-          match rem with
-          | [] => .ok (prov, curSt)
-          | (fname, fexpr) :: rest =>
-            match rdef.fieldTy fname with
-            | none => .error .T007_UNKNOWN_FIELD
-            | some fty =>
-              if prov.any (fun pair => pair.1 == fname) then .error .T008_DUP_FIELD
-              else if containsBudget s fty then .error .L002_BUDGET_LEAKED
-              else do
-                let out ← go curSt fexpr (some fty)
-                checkAssignable s out.ty fty
-                checkOvs out.state rest ((fname, out) :: prov)
-        let (prov, stAfter) ← checkOvs st1 overrides []
+        let (prov, stAfter) ← checkSpreadOvsAux s rdef go st1 overrides []
         let endSt := stAfter.popBinding
-        let rec assembleSpread (rem : List (String × Ty)) (acc : List (String × IrExpr))
-            (u p sp pr inhAny inhU inhP : Bool)
-            : List (String × IrExpr) × Bool × Bool × Bool × Bool × Bool × Bool × Bool :=
-          match rem with
-          | [] => (acc.reverse, u, p, sp, pr, inhAny, inhU, inhP)
-          | (fname, fty) :: rest =>
-            match prov.find? (fun pair => pair.1 == fname) with
-            | some (_, out) =>
-              assembleSpread rest ((fname, out.ir) :: acc)
-                (u || out.untrustedTaint) (p || out.piiTaint) (sp || out.didSpend) (pr || out.usedPrivSink)
-                inhAny inhU inhP
-            | none =>
-              assembleSpread rest ((fname, .fieldAccess (.var 0) fname) :: acc)
-                u p sp pr true (inhU || containsUntrusted s fty) (inhP || containsPii s fty)
         let (ordered, u, p, sp, pr, inhAny, inhU, inhP) :=
-          assembleSpread rdef.fields [] false false baseOut.didSpend baseOut.usedPrivSink false false false
+          assembleSpreadAux s prov rdef.fields [] false false baseOut.didSpend baseOut.usedPrivSink false false false
         .ok {
           ir := .letE baseOut.ir (.recordLit rname ordered),
           ty := recTy,
@@ -679,13 +697,15 @@ def checkExprAux (s : Schema) : Nat → CheckState → Expr → Option Ty → Ex
           | some (idx, b) =>
             if b.ty != .budget then .error .T001_TYPE_MISMATCH
             else if st.isConsumed b.id then .error .L001_BUDGET_USE_AFTER_MOVE
-            else .ok (CheckOut.pure (.builtin op [.var idx]) .int st)
+            else .ok { ir := .builtin op [.var idx], ty := .int,
+                       untrustedTaint := b.untrustedOrigin, piiTaint := b.piiOrigin,
+                       didSpend := false, usedPrivSink := false, state := st }
         | _ => .error .T001_TYPE_MISMATCH
       | .budgetSpend, [a, b] => do
         let ob ← go st a (some .budget); checkAssignable s ob.ty .budget
         let oc ← go ob.state b (some .int); checkAssignable s oc.ty .int
-        if oc.untrustedTaint then .error .S001_UNTRUSTED_CONTROL
-        else if oc.piiTaint then .error .S003_PII_LEAK
+        if ob.untrustedTaint || oc.untrustedTaint then .error .S001_UNTRUSTED_CONTROL
+        else if ob.piiTaint || oc.piiTaint then .error .S003_PII_LEAK
         else .ok { ir := .builtin op [ob.ir, oc.ir], ty := .budget,
                    untrustedTaint := false, piiTaint := false,
                    didSpend := true, usedPrivSink := true, state := oc.state }
@@ -697,18 +717,29 @@ def checkExprAux (s : Schema) : Nat → CheckState → Expr → Option Ty → Ex
 def checkExpr (s : Schema) (st : CheckState) (e : Expr) (expected : Option Ty) : Except ErrCode CheckOut :=
   checkExprAux s (exprDepth e + 2) st e expected
 
-def checkBrick (s : Schema) (b : Brick) : Except ErrCode IrExpr := do
-  let mut st : CheckState := {}
-  let mut budIds : List Nat := []
-  for (pname, pty) in b.params do
+def pushParamsAux (s : Schema) : List (String × Ty) → CheckState → List Nat → CheckState × List Nat
+  | [], st, buds => (st, buds)
+  | (pname, pty) :: rest, st, buds =>
     let (bid, st') := st.pushBinding s pname pty (containsUntrusted s pty) (containsPii s pty)
-    st := st'
-    if containsBudget s pty then budIds := bid :: budIds
+    let buds' := if containsBudget s pty then bid :: buds else buds
+    pushParamsAux s rest st' buds'
+
+def checkBudgetsConsumedAux (st : CheckState) : List Nat → Except ErrCode Unit
+  | [] => .ok ()
+  | bid :: rest =>
+    if !st.isConsumed bid then .error .L002_BUDGET_LEAKED
+    else checkBudgetsConsumedAux st rest
+
+def checkBrick (s : Schema) (b : Brick) : Except ErrCode IrExpr := do
+  let (st, budIds) := pushParamsAux s b.params {} []
   let out ← checkExpr s st b.body (some b.returnTy)
   checkAssignable s out.ty b.returnTy
-  for bid in budIds do
-    if !out.state.isConsumed bid then
-      throw .L002_BUDGET_LEAKED
-  .ok out.ir
+  if out.piiTaint && !containsPii s b.returnTy then
+    .error .S003_PII_LEAK
+  else if out.untrustedTaint && containsTrusted s b.returnTy then
+    .error .S001_UNTRUSTED_CONTROL
+  else do
+    checkBudgetsConsumedAux out.state budIds
+    .ok out.ir
 
 end MirageCore
