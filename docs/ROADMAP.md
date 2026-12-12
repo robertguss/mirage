@@ -49,7 +49,8 @@ This roadmap consolidates the Phase-0.5 protocol ([`phase-0.5-lab-plan.md`](phas
 - [x] **B1 · H47.** [Causal replay](../spikes/reservation-promises/retention.md) caught the original reversal under both decisions. A variation in which Bob booked first escaped.
 - [x] **B2 · H48.** Rechecking the owner’s conditional rule caught one variation B1 missed. Explicit eligibility caught the other. [Both clauses](../spikes/reservation-promises/move-contracts.json) still missed the loss of sharing between two new customers under carry.
 - [x] **B2.1 · Lost capabilities.** [Compare an example, an eligibility rule and a search over histories](../spikes/reservation-promises/capabilities.md). A cancellation mistake passed all one-step comparisons. A simulated decision to end new sales left existing move rights intact.
-- [ ] **Next · proposed B2.2.** [Change the correct answer to a regression](../spikes/reservation-promises/capabilities.md#next-experiment-to-discuss). Stop second-seat sales, restart, then restore them. Compare a permanent expectation, deletion and a claim about cancellation under current terms. Measure blocked legitimate changes and missed recurrences. Review together before changing the runtime.
+- [x] **B2.2 · Changing terms.** [Paired histories](../spikes/reservation-promises/lifecycle.md) exposed all three planted recurrences across a sales pause, restart, rewrite and restoration. They also missed a blanket ban and objected to an approved waiting period.
+- [ ] **Next · proposed B2.3.** [Test recovery of existing bookings](../spikes/reservation-promises/lifecycle.md#what-if-the-bad-state-already-exists). Can two identical calendars carry different obligations after repair? Compare the image alone with complete and incomplete histories. Review before changing the runtime.
 - [ ] **B3 · proposed, after review.** Investigate deriving candidate properties from experience. A person decides whether a generalization is warranted. Challenge it with legitimate behavior and unseen examples before considering integration with H41.
 
 #### Research beyond the first pair
@@ -58,7 +59,7 @@ The [hypothesis register](hypotheses.md#learning-from-experience) gives each que
 
 | Area | Next small test | How it connects |
 | --- | --- | --- |
-| Acquired knowledge and obligations, H47–H48 | After B1/B2, change terms for new bookings while honoring existing ones until cancellation. Test revival after restart. | H38, H40–41 and schema changes in H42 |
+| Acquired knowledge and obligations, H47–H48 | After B2.2, test which evidence is needed to distinguish an old promise from a stale ticket. | H38, H40–41 and schema changes in H42 |
 | Behavioral discovery, H49 | Give a fresh agent only the V2 image and request. See if a behavior scenario exposes a decision the agent cannot settle. | H37–38, BDD and agent experience |
 | Human-directed research, H50 | Optimize one function with a fixed budget and an independent evaluator. Require a proposal, then compare predicted and observed benefit in isolation. | H34, H43, and evaluating Mirage’s own tools |
 | Runtime specialization, H51 | Vary workloads across two deployments, then swap workloads and runtimes. Measure whether gains follow the deployment. | H43 and the changing runtime |

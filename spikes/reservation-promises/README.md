@@ -10,6 +10,8 @@ The [B1 and B2 follow-up](retention.md) tests whether chaining the requests or c
 
 [B2.1](capabilities.md) follows the missed second seat. Comparing two running versions exposed a cancellation bug that passed every check from an original calendar. A separate simulated owner decision distinguished a deliberate change to sales from a loss of existing customers’ rights.
 
+[B2.2](lifecycle.md) brings the cancellation bug back during a sales pause and after reopening. It compares freezing a regression example, deleting it and testing paired histories across a real daemon restart.
+
 ## Run it
 
 From the repository root with Cargo, Python 3.10+ and Z3 available, run `python3 spikes/reservation-promises/run.py`. To use the same Z3 version as the archived runs, use the following commands with uv.
