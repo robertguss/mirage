@@ -101,7 +101,13 @@ fn cases(name: &str, program: &Program, inputs: Vec<Vec<Value>>) -> JsonVal {
     let entry = &decoded["entry"];
     let mut runs = Vec::new();
     for args in inputs {
-        let input = Arr(args.iter().map(observed_value).collect());
+        let input = Arr(args.iter().enumerate().map(|(i, v)| {
+            let mut input = observed_value(v);
+            if let (JsonVal::Obj(obj), Some(Ty::Map(k, _))) = (&mut input, entry.param_types.get(i)) {
+                obj.insert("integerKeys".into(), JsonVal::Bool(**k == Ty::Int));
+            }
+            input
+        }).collect());
         let mut ev = Evaluator { bricks_by_hash: &index, env: args.clone(), fuel_used: 0, contracts: ContractMode::All };
         let outcome = match ev.eval_brick_body(entry) {
             Ok(v) => JsonVal::obj(vec![("value", observed_value(&v))]),
@@ -414,12 +420,12 @@ fn decoded_call_cases() {
         }
     }
     assert_eq!(outcomes, BTreeMap::from([
-        ("value", 929),
+        ("value", 1098),
         ("E001_RUNTIME_TYPE", 9),
         ("E003_OVERFLOW", 41),
         ("E004_FIELD", 4),
         ("E005_CALLEE_MISSING", 12),
-        ("E006_DIV_ZERO", 80),
+        ("E006_DIV_ZERO", 98),
         ("E007_MATCH_FAIL", 2),
         ("E008_FUEL_EXCEEDED", 16),
         ("E009_BOUNDS", 86),

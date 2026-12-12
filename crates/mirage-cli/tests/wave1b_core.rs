@@ -410,3 +410,49 @@ fn pii_derived_collection_metadata_requires_private_output() {
         check_source(src, None, None, &CheckOptions::default()).unwrap();
     }
 }
+
+#[test]
+fn map_keys_preserve_text_order_and_declared_type() {
+    let src = r#"
+brick ints(m: Map<Int, Int>) -> List<Int> { map_keys(m) }
+brick strings(m: Map<Str, Int>) -> List<Str> { map_keys(m) }
+brick add_one() -> Int {
+    let m: Map<Int, Int> = map_empty();
+    list_get(map_keys(map_put(m, 42, 7)), 0) + 1
+}
+brick reuse(m: Map<Int, Int>) -> Int {
+    let updated = map_put(m, 10, 99);
+    map_get(updated, list_get(map_keys(updated), 1), 0)
+}
+"#;
+    let args = r#"[{"2":1,"-2":2,"10":3,"-10":4,"0":5}]"#;
+    for (name, expected) in [
+        ("ints", r#"[-10,-2,0,10,2]"#),
+        ("strings", r#"["-10","-2","0","10","2"]"#),
+    ] {
+        let result = cmd_eval(src, name, args).unwrap();
+        assert_eq!(result.get("result"), Some(&parse_json(expected).unwrap()));
+        assert_eq!(cmd_eval(src, name, "[{}]").unwrap().get("result"), Some(&JsonVal::Arr(vec![])));
+    }
+    assert_eq!(cmd_eval(src, "add_one", "[]").unwrap().get("result"), Some(&JsonVal::Int(43)));
+    let reused = cmd_eval(src, "reuse", r#"[{"2":0,"10":3,"0":4}]"#).unwrap();
+    assert_eq!(reused.get("result"), Some(&JsonVal::Int(99)));
+}
+
+#[test]
+fn integer_map_inputs_require_canonical_i64_keys() {
+    let src = r#"
+brick ints(m: Map<Int, Int>) -> List<Int> { map_keys(m) }
+brick strings(m: Map<Str, Int>) -> List<Str> { map_keys(m) }
+"#;
+    for key in ["", "hello", "01", "-0", "+1", " 1", "1 ", "1.0", "9223372036854775808", "-9223372036854775809"] {
+        let args = format!(r#"[{{"{key}":5}}]"#);
+        assert_eq!(cmd_eval(src, "ints", &args).unwrap_err().code, "E002_JSON_DECODE", "{key}");
+        let result = cmd_eval(src, "strings", &args).unwrap();
+        assert_eq!(result.get("result"), Some(&JsonVal::Arr(vec![JsonVal::Str(key.into())])));
+    }
+    let args = r#"[{"9223372036854775807":5,"-9223372036854775808":0}]"#;
+    let result = cmd_eval(src, "ints", args).unwrap();
+    let bounds = JsonVal::Arr(vec![JsonVal::Int(i64::MIN), JsonVal::Int(i64::MAX)]);
+    assert_eq!(result.get("result"), Some(&bounds));
+}

@@ -93,10 +93,13 @@ impl Value {
                 }
                 Ok(Self::List(out))
             }
-            Ty::Map(_, val_ty) => {
+            Ty::Map(key_ty, val_ty) => {
                 let obj = jv.as_obj().ok_or_else(|| MirageError::new("E002_JSON_DECODE", "Expected Map object"))?;
                 let mut out = BTreeMap::new();
                 for (k, v) in obj {
+                    if **key_ty == Ty::Int && integer_map_key(k).is_none() {
+                        return Err(MirageError::new("E002_JSON_DECODE", "Expected a canonical signed 64-bit decimal map key"));
+                    }
                     out.insert(k.clone(), Self::from_json(v, val_ty, schema)?);
                 }
                 Ok(Self::Map(out))
@@ -496,8 +499,13 @@ impl<'a> Evaluator<'a> {
                 Value::OptionNone => Ok(vals.remove(0)),
                 _ => Err(MirageError::new("E001_RUNTIME_TYPE", "option_unwrap_or requires Option")),
             },
+            BuiltinOp::MapKeys => {
+                let keys = eval_map_keys(&vals[0], &args[0].ty)?;
+                self.charge(keys.len() as u64 + 1);
+                Ok(Value::List(keys))
+            }
             BuiltinOp::ListEmpty | BuiltinOp::ListLen | BuiltinOp::ListGet | BuiltinOp::ListGetOpt | BuiltinOp::ListPush | BuiltinOp::ListContains
-            | BuiltinOp::MapEmpty | BuiltinOp::MapLen | BuiltinOp::MapContains | BuiltinOp::MapGet | BuiltinOp::MapLookup | BuiltinOp::MapPut | BuiltinOp::MapKeys => {
+            | BuiltinOp::MapEmpty | BuiltinOp::MapLen | BuiltinOp::MapContains | BuiltinOp::MapGet | BuiltinOp::MapLookup | BuiltinOp::MapPut => {
                 let (res, cost) = eval_collection_builtin(op, vals)?;
                 self.charge(cost);
                 Ok(res)
@@ -559,6 +567,24 @@ fn eval_list_builtin(op: BuiltinOp, mut vals: Vec<Value>) -> Result<(Value, u64)
     }
 }
 
+fn integer_map_key(key: &str) -> Option<i64> {
+    key.parse::<i64>().ok().filter(|n| n.to_string() == key)
+}
+
+fn eval_map_keys(value: &Value, ty: &Ty) -> Result<Vec<Value>, MirageError> {
+    let (Value::Map(m), Ty::Map(key_ty, _)) = (value, ty) else {
+        return Err(MirageError::new("E001_RUNTIME_TYPE", "map_keys requires Map"));
+    };
+    match key_ty.as_ref() {
+        Ty::Str => Ok(m.keys().cloned().map(Value::Str).collect()),
+        Ty::Int => m.keys().map(|k| {
+            integer_map_key(k).map(Value::Int)
+                .ok_or_else(|| MirageError::new("E001_RUNTIME_TYPE", "Invalid integer map key"))
+        }).collect(),
+        _ => Err(MirageError::new("E001_RUNTIME_TYPE", "Map key must be Str or Int")),
+    }
+}
+
 fn eval_map_builtin(op: BuiltinOp, mut vals: Vec<Value>) -> Result<(Value, u64), MirageError> {
     match op {
         BuiltinOp::MapEmpty => Ok((Value::Map(BTreeMap::new()), 1)),
@@ -593,10 +619,6 @@ fn eval_map_builtin(op: BuiltinOp, mut vals: Vec<Value>) -> Result<(Value, u64),
                 Ok((Value::Map(m), cost))
             }
             _ => Err(MirageError::new("E001_RUNTIME_TYPE", "map_put requires Map")),
-        },
-        BuiltinOp::MapKeys => match &vals[0] {
-            Value::Map(m) => Ok((Value::List(m.keys().map(|k| Value::Str(k.clone())).collect()), m.len() as u64 + 1)),
-            _ => Err(MirageError::new("E001_RUNTIME_TYPE", "map_keys requires Map")),
         },
         _ => unreachable!(),
     }

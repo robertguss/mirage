@@ -20,20 +20,31 @@ macro "twoArgs " h:ident ha:ident ta:ident hb:ident tb:ident va:ident vb:ident :
     runSub $ta f he $va
     runSub $tb f he $vb))
 
-private theorem lookup_typed {s el} {xs : List (String × Val)} {k v}
-    (ht : ∀ p ∈ xs, ValHasTy s p.2 el) (found : xs.lookup k = some v) :
-    ValHasTy s v el := by
+private theorem typed_key {s kind x} (hx : ValHasTy s x (KeyKind.ty kind)) :
+    ∃ k : MapKey, k.kind = kind ∧ x = k.val := by
+  cases kind <;> cases hx
+  · exact ⟨.str _, rfl, rfl⟩
+  · exact ⟨.int _, rfl, rfl⟩
+
+private theorem lookup_typed {s el} {xs : List (String × MapKey × Val)} {k v}
+    (ht : ∀ p ∈ xs, ValHasTy s p.2.2 el) (found : xs.lookup k = some v) :
+    ValHasTy s v.2 el := by
   obtain ⟨before, after, rfl, _⟩ := List.lookup_eq_some_iff.mp found
   exact ht (k, v) (by simp)
 
-private theorem insert_typed {s el} {xs : List (String × Val)} {k v}
-    (ordered : OrderedKeys xs) (ht : ∀ p ∈ xs, ValHasTy s p.2 el) (hv : ValHasTy s v el) :
-    ValHasTy s (.map (mapInsert k v xs)) (.map el) := by
+private theorem insert_typed {s kind el} {xs : List (String × MapKey × Val)} {k : MapKey} {v}
+    (ordered : OrderedKeys xs) (keys : ∀ p ∈ xs, p.1 = p.2.1.text ∧ p.2.1.kind = kind)
+    (ht : ∀ p ∈ xs, ValHasTy s p.2.2 el) (hk : k.kind = kind) (hv : ValHasTy s v el) :
+    ValHasTy s (.map (mapInsert k.text (k, v) xs)) (.map kind el) := by
   apply ValHasTy.map (mapInsert_ordered _ _ ordered)
-  intro p hp
-  rcases mapInsert_mem hp with rfl | hm
-  · exact hv
-  · exact ht p hm
+  · intro p hp
+    rcases mapInsert_mem hp with rfl | hm
+    · exact ⟨rfl, hk⟩
+    · exact keys p hm
+  · intro p hp
+    rcases mapInsert_mem hp with rfl | hm
+    · exact hv
+    · exact ht p hm
 
 theorem builtin_safe {s : Schema} {n : Nat} (ih : Sound s (checkExprAux s n))
     {st op args ex o} (h : checkExprAux s (n+1) st (.builtin op args) ex = .ok o) :
@@ -193,20 +204,24 @@ theorem builtin_safe {s : Schema} {n : Nat} (ih : Sound s (checkExprAux s n))
     intro f env he
     cases f
     · exact True.intro
-    · exact ValHasTy.map (by simp [OrderedKeys]) (by simp)
+    · exact ValHasTy.map (by simp [OrderedKeys]) (by simp) (by simp)
   case h_34 | h_35 =>
     subcheck h ih a ha ta
     split at h <;> try contradiction
     rename_i hty
     rw [hty] at ta
     oneArg h ha ta va
-    cases va
-    first
-    | exact ValHasTy.int
-    | apply ValHasTy.list
-      intro x hx
-      obtain ⟨p, _, rfl⟩ := List.mem_map.mp hx
-      exact ValHasTy.str
+    cases va with
+    | map ordered keys ht =>
+      first
+      | exact ValHasTy.int
+      | apply ValHasTy.list
+        intro x hx
+        obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hx
+        rw [← (keys p hp).2]
+        cases p.2.1
+        · exact ValHasTy.str
+        · exact ValHasTy.int
   case h_36 | h_37 =>
     subcheck h ih a ha ta
     split at h <;> try contradiction
@@ -215,15 +230,15 @@ theorem builtin_safe {s : Schema} {n : Nat} (ih : Sound s (checkExprAux s n))
     subcheck h ih b hb tb
     assign h tb
     twoArgs h ha ta hb tb va vb
-    cases va
-    cases vb
-    first
-    | exact ValHasTy.bool
-    | rename_i xs _ ordered ht k _
-      simp only [bind, Except.bind, evalBuiltin, Safe]
-      cases found : xs.lookup k with
-      | none => exact ValHasTy.optionNone
-      | some v => exact ValHasTy.optionSome (lookup_typed ht found)
+    obtain ⟨k, hk, rfl⟩ := typed_key vb
+    cases va with
+    | @map xs _ _ ordered keys ht =>
+      simp only [bind, Except.bind, evalBuiltin, MapKey.asMapKey_val, Safe]
+      first
+      | exact ValHasTy.bool
+      | cases found : xs.lookup k.text with
+        | none => exact ValHasTy.optionNone
+        | some v => exact ValHasTy.optionSome (lookup_typed ht found)
   case h_38 | h_39 =>
     subcheck h ih a ha ta
     split at h <;> try contradiction
@@ -240,15 +255,15 @@ theorem builtin_safe {s : Schema} {n : Nat} (ih : Sound s (checkExprAux s n))
     runSub ta f he va
     runSub tb f he vb
     runSub tc f he vc
-    cases va
-    cases vb
-    rename_i xs _ ordered ht k _
-    first
-    | apply insert_typed <;> assumption
-    | simp only [bind, Except.bind, evalBuiltin, Safe]
-      cases found : xs.lookup k with
-      | none => exact vc
-      | some v => exact lookup_typed ht found
+    obtain ⟨k, hk, rfl⟩ := typed_key vb
+    cases va with
+    | @map xs _ _ ordered keys ht =>
+      simp only [bind, Except.bind, evalBuiltin, MapKey.asMapKey_val, Safe]
+      first
+      | exact insert_typed ordered keys ht hk vc
+      | cases found : xs.lookup k.text with
+        | none => exact vc
+        | some v => exact lookup_typed ht found
   case h_40 => contradiction
 
 end MirageCore

@@ -15,8 +15,11 @@ partial def parseTy (j : Json) : Except String Ty := do
   | "Option" => pure (.option (← parseTy (← j.getObjVal? "inner")))
   | "Result" => pure (.result (← parseTy (← j.getObjVal? "ok")) (← parseTy (← j.getObjVal? "err")))
   | "Map" => do
-    unless (← parseTy (← j.getObjVal? "key")) == .str do throw "only Str map keys are modeled"
-    pure (.map (← parseTy (← j.getObjVal? "value")))
+    let key : KeyKind ← match ← parseTy (← j.getObjVal? "key") with
+      | .int => pure .int
+      | .str => pure .str
+      | _ => throw "expected Int or Str map key"
+    pure (.map key (← parseTy (← j.getObjVal? "value")))
   | "List" => pure (.list (← parseTy (← j.getObjVal? "elem")))
   | "Trusted" => pure (.trusted (← parseTy (← j.getObjVal? "inner")))
   | "Untrusted" => pure (.untrusted (← parseTy (← j.getObjVal? "inner")))
@@ -124,10 +127,10 @@ partial def parseVal (schema : Schema) (ty : Ty) (j : Json) : Except String Val 
   | .bool, "bool" => pure (.bool (← j.getObjValAs? Bool "v"))
   | .bytes, "str" => pure (.bytes (← j.getObjValAs? String "v").toUTF8.data.toList)
   | .str, "str" => pure (.str (← j.getObjValAs? String "v"))
-  | .map t, "map" =>
+  | .map kind t, "map" =>
     let supplied ← keyedValues j "entries"
     let entries ← (← supplied.getObj?).toList.mapM fun (k, v) => do
-      pure (k, ← parseVal schema t v)
+      pure (k, ← kind.decode k, ← parseVal schema t v)
     pure (.map entries)
   | .list t, "list" =>
     let arr ← (← j.getObjVal? "items").getArr?
@@ -151,7 +154,8 @@ partial def valToJson : Val → Json
   | .str s => Json.str s
   | .bytes bs => Json.str (String.fromUTF8! ⟨bs.toArray⟩)
   | .list xs => Json.arr (xs.map valToJson).toArray
-  | .map fs | .record _ fs => Json.mkObj (fs.map (fun p => (p.1, valToJson p.2)))
+  | .map fs => Json.mkObj (fs.map fun p => (p.1, valToJson p.2.2))
+  | .record _ fs => Json.mkObj (fs.map (fun p => (p.1, valToJson p.2)))
   | .enum _ var => Json.str var
   | .optionSome v => Json.mkObj [("some", valToJson v)]
   | .optionNone => Json.null

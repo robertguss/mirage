@@ -1,5 +1,22 @@
 namespace MirageCore
 
+inductive KeyKind where
+  | str | int
+  deriving Repr, BEq, DecidableEq
+
+inductive MapKey where
+  | str (s : String)
+  | int (n : Int)
+  deriving Repr, BEq, DecidableEq
+
+def MapKey.kind : MapKey → KeyKind
+  | .str _ => .str
+  | .int _ => .int
+
+def MapKey.text : MapKey → String
+  | .str s => s
+  | .int n => toString n
+
 inductive Ty where
   | int
   | bool
@@ -9,13 +26,17 @@ inductive Ty where
   | option (inner : Ty)
   | result (okTy errTy : Ty)
   | list (elem : Ty)
-  | map (value : Ty)
+  | map (key : KeyKind) (value : Ty)
   | trusted (inner : Ty)
   | untrusted (inner : Ty)
   | pii (inner : Ty)
   | record (name : String)
   | enum (name : String)
   deriving Repr, BEq, DecidableEq
+
+def KeyKind.ty : KeyKind → Ty
+  | .str => .str
+  | .int => .int
 
 structure RecordDef where
   name : String
@@ -133,7 +154,7 @@ inductive Val where
   | bytes (bs : List UInt8)
   | budget (n : Int)
   | list (xs : List Val)
-  | map (entries : List (String × Val))
+  | map (entries : List (String × MapKey × Val))
   | record (name : String) (fields : List (String × Val))
   | enum (name variant : String)
   | optionSome (v : Val)
@@ -141,6 +162,10 @@ inductive Val where
   | resultOk (v : Val)
   | resultErr (v : Val)
   deriving Repr, BEq
+
+def MapKey.val : MapKey → Val
+  | .str s => .str s
+  | .int n => .int n
 
 inductive ErrCode where
   | T001_TYPE_MISMATCH

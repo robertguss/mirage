@@ -2,7 +2,7 @@ import MirageCore.Syntax
 
 namespace MirageCore
 
-/-- The ordered association list models iteration over Rust's string-keyed BTreeMap. -/
+/-- The ordered association list models iteration over Rust's BTreeMap, ordered by the stored key text for both key kinds. -/
 def mapInsert (key : String) (v : α) : List (String × α) → List (String × α)
   | [] => [(key, v)]
   | (k, x) :: xs =>

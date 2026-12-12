@@ -201,7 +201,7 @@ T_BYTES = {"kind": "Bytes"}
 T_BUD = {"kind": "Budget"}
 T_OPT = lambda t: {"kind": "Option", "inner": t}
 T_RES = lambda a, b: {"kind": "Result", "ok": a, "err": b}
-T_MAP = lambda t: {"kind": "Map", "key": T_STR, "value": t}
+T_MAP = lambda t, key=T_STR: {"kind": "Map", "key": key, "value": t}
 T_LIST = lambda t: {"kind": "List", "elem": t}
 T_TRUSTED = lambda t: {"kind": "Trusted", "inner": t}
 T_UNTRUSTED = lambda t: {"kind": "Untrusted", "inner": t}
@@ -601,27 +601,52 @@ def map_cases():
     def failure(code):
         return {"ok": False, "stage": "eval" if code.startswith("E") else "check", "code": code}
 
-    ty = T_MAP(T_INT)
     m, key = E_VAR("m"), E_VAR("k")
     empty = E_BI("map_empty")
-    yield make_case("map_empty", [], ty, empty, []), success({})
-    for i, pairs in enumerate([[], [("a", 7)], [("🦀", 5), ("é", 4), ("", 1), ("a", 3), ("é", 8)]]):
-        values = dict(pairs)
-        data = entries((k, V_INT(v)) for k, v in pairs)
-        for j, k in enumerate(("", "a", "é", "e\u0301", "界", "🦀")):
-            params = [("m", ty), ("k", T_STR)]
-            put = E_BI("map_put", m, key, E_INT(-1))
-            updated = {**values, k: -1}
-            for label, ret, expr, expected in [
-                ("len", T_INT, E_BI("map_len", put), len(updated)),
-                ("contains", T_BOOL, E_BI("map_contains", m, key), k in values),
-                ("lookup", T_OPT(T_INT), E_BI("map_lookup", m, key), {"some": values[k]} if k in values else None),
-                ("get", T_INT, E_BI("map_get", m, key, E_INT(64)), values.get(k, 64)),
-                ("put", ty, put, updated),
-                ("keys", T_LIST(T_STR), E_BI("map_keys", put), sorted(updated)),
-                ("replace", T_INT, E_BI("map_get", put, key, E_INT(64)), -1),
-            ]:
-                yield make_case(f"map_{label}_{i}_{j}", params, ret, expr, [data, V_STR(k)]), success(expected)
+    for key_ty, inputs, keys, arg in [
+        (T_STR, [[], [("a", 7)], [("🦀", 5), ("é", 4), ("", 1), ("a", 3), ("é", 8)]],
+         ("", "a", "é", "e\u0301", "界", "🦀"), V_STR),
+        (T_INT, [[], [(42, 7)], [(2, 5), (10, 4), (-2, 1), (-10, 3), (10, 8)]],
+         (I64_MIN, -2, 0, 2, 10, I64_MAX), V_INT),
+    ]:
+        ty = T_MAP(T_INT, key_ty)
+        prefix = f"map_{key_ty['kind']}"
+        yield make_case(f"{prefix}_empty", [], ty, empty, []), success({})
+        for i, pairs in enumerate(inputs):
+            values = dict(pairs)
+            data = entries((str(k), V_INT(v)) for k, v in pairs)
+            for j, k in enumerate(keys):
+                params = [("m", ty), ("k", key_ty)]
+                put = E_BI("map_put", m, key, E_INT(-1))
+                updated = {**values, k: -1}
+                for label, ret, expr, expected in [
+                    ("len", T_INT, E_BI("map_len", put), len(updated)),
+                    ("contains", T_BOOL, E_BI("map_contains", m, key), k in values),
+                    ("lookup", T_OPT(T_INT), E_BI("map_lookup", m, key), {"some": values[k]} if k in values else None),
+                    ("get", T_INT, E_BI("map_get", m, key, E_INT(64)), values.get(k, 64)),
+                    ("put", ty, put, {str(a): b for a, b in updated.items()}),
+                    ("keys", T_LIST(key_ty), E_BI("map_keys", put), sorted(updated, key=str)),
+                    ("replace", T_INT, E_BI("map_get", put, key, E_INT(64)), -1),
+                ]:
+                    yield make_case(f"{prefix}_{label}_{i}_{j}", params, ret, expr, [data, arg(k)]), success(expected)
+
+    ints = T_MAP(T_INT, T_INT)
+    first = E_BI("list_get", E_BI("map_keys", m), E_INT(0))
+    populated = E_BI("map_put", E_VAR("start"), E_INT(42), E_INT(7))
+    body = E_LET("start", empty, E_LET("m", populated, E_BIN("add", first, E_INT(1))), ints)
+    yield make_case("map_int_key_add", [], T_INT, body, []), success(43)
+    sample = entries([("2", V_INT(7)), ("10", V_INT(9))])
+    yield make_case("map_int_key_reuse", [("m", ints)], T_INT,
+                    E_BI("map_get", m, first, E_INT(0)), [sample]), success(9)
+    yield make_case("map_int_wrong_key", [("m", ints)], T_BOOL,
+                    E_BI("map_contains", m, E_STR("2")), [sample]), failure("T001_TYPE_MISMATCH")
+    for i, text in enumerate(["", "abc", "01", "+1", "-0", " 1", "1 ", "1.0", str(I64_MIN - 1), str(I64_MAX + 1)]):
+        data = entries([(text, V_INT(1))])
+        for kind, expected in [(T_INT, failure("E002_JSON_DECODE")), (T_STR, success([text]))]:
+            yield make_case(f"map_key_{kind['kind']}_{i}", [("m", T_MAP(T_INT, kind))],
+                            T_LIST(kind), E_BI("map_keys", m), [data]), expected
+
+    ty = T_MAP(T_INT)
     one = entries([("k", V_INT(3))])
     duplicate = entries([("k", V_BOOL(False)), ("k", V_INT(3))])
     yield make_case("map_duplicate", [("m", ty)], ty, m, [duplicate]), success({"k": 3})

@@ -150,11 +150,12 @@ pub fn gen_random_value_for_ty(rng: &mut SplitMix64, ty: &Ty, schema: &Schema) -
             let n = rng.next_range(0, 3) as usize;
             JsonVal::Arr((0..n).map(|_| gen_random_value_for_ty(rng, el, schema)).collect())
         }
-        Ty::Map(_, vt) => {
+        Ty::Map(kt, vt) => {
             let mut m = BTreeMap::new();
             let n = rng.next_range(0, 2) as usize;
             for i in 0..n {
-                m.insert(format!("k{i}"), gen_random_value_for_ty(rng, vt, schema));
+                let key = if **kt == Ty::Int { i.to_string() } else { format!("k{i}") };
+                m.insert(key, gen_random_value_for_ty(rng, vt, schema));
             }
             JsonVal::Obj(m)
         }
@@ -555,6 +556,23 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn generated_maps_decode_for_both_key_types() {
+        let mut rng = SplitMix64::new(17);
+        let schema = Schema::default();
+        for key in [Ty::Int, Ty::Str] {
+            let ty = Ty::Map(Box::new(key), Box::new(Ty::Int));
+            let mut count = 0;
+            for _ in 0..16 {
+                let input = gen_random_value_for_ty(&mut rng, &ty, &schema);
+                let value = crate::eval::Value::from_json(&input, &ty, &schema).unwrap();
+                assert_eq!(value.to_json(), input);
+                count += input.as_obj().unwrap().len();
+            }
+            assert!(count > 0);
+        }
+    }
 
     #[test]
     fn json_path_contains_scopes_to_target_field_without_payload_collision() {

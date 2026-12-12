@@ -46,15 +46,28 @@ def sanitizeAlnumStr (s : String) : String :=
 def strHasSubstr (haystack needle : String) : Bool :=
   if needle.isEmpty then true else (haystack.splitOn needle).length > 1
 
+def Val.asMapKey : Val → Except ErrCode MapKey
+  | .str s => .ok (.str s)
+  | .int n => .ok (.int n)
+  | _ => .error .E001_RUNTIME_TYPE
+
+@[simp] theorem MapKey.asMapKey_val (k : MapKey) : k.val.asMapKey = .ok k := by
+  cases k <;> rfl
+
 def evalBuiltin (op : BuiltinOp) (vals : List Val) : Except ErrCode Val :=
   match op, vals with
   | .mapEmpty, [] => .ok (.map [])
   | .mapLen, [.map xs] => .ok (.int xs.length)
-  | .mapKeys, [.map xs] => .ok (.list (xs.map fun p => .str p.1))
-  | .mapContains, [.map xs, .str k] => .ok (.bool (xs.lookup k).isSome)
-  | .mapLookup, [.map xs, .str k] => .ok ((xs.lookup k).map Val.optionSome |>.getD .optionNone)
-  | .mapPut, [.map xs, .str k, v] => .ok (.map (mapInsert k v xs))
-  | .mapGet, [.map xs, .str k, fallback] => .ok ((xs.lookup k).getD fallback)
+  | .mapKeys, [.map xs] => .ok (.list (xs.map fun p => p.2.1.val))
+  | .mapContains, [.map xs, k] => do
+    .ok (.bool (xs.lookup (← k.asMapKey).text).isSome)
+  | .mapLookup, [.map xs, k] => do
+    .ok (((xs.lookup (← k.asMapKey).text).map fun p => Val.optionSome p.2).getD .optionNone)
+  | .mapPut, [.map xs, k, v] => do
+    let key ← k.asMapKey
+    .ok (.map (mapInsert key.text (key, v) xs))
+  | .mapGet, [.map xs, k, fallback] => do
+    .ok (((xs.lookup (← k.asMapKey).text).map Prod.snd).getD fallback)
   | .bytesLen, [.bytes bs] | .untrustedLen, [.bytes bs] | .piiLen, [.bytes bs] =>
     .ok (.int bs.length)
   | .bytesGet, [.bytes bs, .int i] =>

@@ -1,42 +1,52 @@
 use super::*;
 
 pub(super) fn groups() -> Vec<JsonVal> {
+    let mut groups = map_cases("Str", [vec![], vec!["é"], vec!["🦀", "é", "a", ""]],
+        ["", "a", "e\u{301}", "é", "界", "🦀"].map(|s| Value::Str(s.into())));
+    groups.extend(map_cases("Int", [vec![], vec!["10"], vec!["2", "10", "0", "-1"]],
+        [i64::MIN, -1, 0, 2, 10, i64::MAX].map(Value::Int)));
+    groups
+}
+
+fn map_cases(kind: &str, samples: [Vec<&str>; 3], keys: [Value; 6]) -> Vec<JsonVal> {
     let mut unary = Vec::new();
     let mut inputs = Vec::new();
-    for keys in [vec![], vec!["é"], vec!["🦀", "é", "a", ""]] {
-        let items = keys.into_iter().enumerate().map(|(i, k)| (k.into(), Value::Int(10 + i as i64)));
+    for sample in samples {
+        let items = sample.into_iter().enumerate().map(|(i, k)| (k.into(), Value::Int(10 + i as i64)));
         let map = Value::Map(items.collect());
         unary.push(vec![map.clone()]);
-        for key in ["", "a", "e\u{301}", "é", "界", "🦀"] {
+        for key in &keys {
             for n in [0, 3] {
-                inputs.push(vec![map.clone(), Value::Str(key.into()), Value::Int(n)]);
+                inputs.push(vec![map.clone(), key.clone(), Value::Int(n)]);
             }
         }
     }
-    let src = "brick entry() -> Map<Str, Int> { map_empty() }";
-    let mut groups = vec![cases("map-empty", &compile(src), vec![vec![]])];
-    for (name, ty, expr) in [
+    let ty = format!("Map<{kind}, Int>");
+    let list = format!("List<{kind}>");
+    let src = format!("brick entry() -> {ty} {{ map_empty() }}");
+    let mut groups = vec![cases(&format!("map-empty-{kind}"), &compile(&src), vec![vec![]])];
+    for (name, ret, expr) in [
         ("map-len", "Int", "map_len(m)"),
-        ("map-keys", "List<Str>", "map_keys(m)"),
+        ("map-keys", list.as_str(), "map_keys(m)"),
     ] {
-        let src = format!("brick entry(m: Map<Str, Int>) -> {ty} {{ {expr} }}");
-        groups.push(cases(name, &compile(&src), unary.clone()));
+        let src = format!("brick entry(m: {ty}) -> {ret} {{ {expr} }}");
+        groups.push(cases(&format!("{name}-{kind}"), &compile(&src), unary.clone()));
     }
-    for (name, ty, expr) in [
+    for (name, ret, expr) in [
         ("map-contains", "Bool", "map_contains(m, k)"),
         ("map-lookup", "Option<Int>", "map_lookup(m, k)"),
         ("map-default", "Int", "map_get(m, k, 12 / n)"),
-        ("map-put", "Map<Str, Int>", "map_put(m, k, n)"),
-        ("map-put-keys", "List<Str>", "map_keys(map_put(m, k, n))"),
+        ("map-put", ty.as_str(), "map_put(m, k, n)"),
+        ("map-put-keys", list.as_str(), "map_keys(map_put(m, k, n))"),
     ] {
-        let src = format!("brick entry(m: Map<Str, Int>, k: Str, n: Int) -> {ty} {{ {expr} }}");
-        groups.push(cases(name, &compile(&src), inputs.clone()));
+        let src = format!("brick entry(m: {ty}, k: {kind}, n: Int) -> {ret} {{ {expr} }}");
+        groups.push(cases(&format!("{name}-{kind}"), &compile(&src), inputs.clone()));
     }
     for group in &groups {
         let name = group.get("name").unwrap().as_str().unwrap();
         for run in group.get("runs").unwrap().as_arr().unwrap() {
             let args = run.get("args").unwrap().as_arr().unwrap();
-            let (fuel, expected) = expectation(name, args);
+            let (fuel, expected) = expectation(name.rsplit_once('-').unwrap().0, kind, args);
             let outcome = run.get("outcome").unwrap();
             match expected {
                 Some(v) => assert_eq!(outcome.get("value"), Some(&v), "{name} {args:?}"),
@@ -48,9 +58,11 @@ pub(super) fn groups() -> Vec<JsonVal> {
     groups
 }
 
-fn expectation(name: &str, args: &[JsonVal]) -> (i64, Option<JsonVal>) {
+fn expectation(name: &str, kind: &str, args: &[JsonVal]) -> (i64, Option<JsonVal>) {
     let wrap = |m| JsonVal::obj(vec![("map", JsonVal::Obj(m))]);
-    let keys = |m: &BTreeMap<String, JsonVal>| Arr(m.keys().cloned().map(Str).collect());
+    let keys = |m: &BTreeMap<String, JsonVal>| {
+        Arr(m.keys().map(|k| if kind == "Int" { Int(k.parse().unwrap()) } else { Str(k.clone()) }).collect())
+    };
     if name == "map-empty" {
         return (2, Some(wrap(BTreeMap::new())));
     }
@@ -61,8 +73,12 @@ fn expectation(name: &str, args: &[JsonVal]) -> (i64, Option<JsonVal>) {
         "map-keys" => return (3 + len, Some(keys(m))),
         _ => {}
     }
-    let k = args[1].as_str().unwrap();
-    let found = m.get(k);
+    let k = match &args[1] {
+        Str(k) => k.clone(),
+        Int(n) => n.to_string(),
+        _ => unreachable!(),
+    };
+    let found = m.get(&k);
     let n = args[2].as_i64().unwrap();
     match name {
         "map-contains" => (5, Some(JsonVal::Bool(found.is_some()))),
@@ -71,7 +87,7 @@ fn expectation(name: &str, args: &[JsonVal]) -> (i64, Option<JsonVal>) {
         "map-default" => (8, Some(found.cloned().unwrap_or(Int(12 / n)))),
         "map-put" | "map-put-keys" => {
             let mut updated = m.clone();
-            updated.insert(k.into(), Int(n));
+            updated.insert(k, Int(n));
             if name == "map-put" {
                 (5 + len, Some(wrap(updated)))
             } else {

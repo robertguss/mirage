@@ -45,6 +45,9 @@ import Lean
 #check MirageCore.mapInsert_other
 #check MirageCore.mapInsert_ordered
 #check MirageCore.mapInsert_length
+#check MirageCore.map_keys_typed_order
+#check MirageCore.map_keys_lookup
+#check MirageCore.decode_int_key
 #check MirageCore.map_put_lookup
 #check MirageCore.map_put_get_other
 #check MirageCore.map_put_size

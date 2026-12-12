@@ -1,6 +1,7 @@
 import Lean.Data.Json
 import Std.Data.TreeMap
 import MirageCore.Calls
+import MirageCore.MapKeys
 import MirageCore.BuiltinNames
 
 open Lean MirageCore MirageCore.Calls
@@ -19,10 +20,11 @@ def scalar : Json → Except String Val
 
 def inputValue : Json → Except String Val
   | .arr xs => .list <$> xs.toList.mapM scalar
-  | j@(.obj _) =>
+  | j@(.obj _) => do
     if (j.getObjVal? "bytes").isOk then parseBytes j
     else if let .ok m := j.getObjVal? "map" then do
-      let entries ← (← m.getObj?).toList.mapM fun (k, v) => do pure (k, ← scalar v)
+      let kind : KeyKind := if (← j.getObjValAs? Bool "integerKeys") then .int else .str
+      let entries ← (← m.getObj?).toList.mapM fun (k, v) => do pure (k, ← kind.decode k, ← scalar v)
       pure (.map entries)
     else .budget <$> j.getObjValAs? Int "budget"
   | j => scalar j
@@ -92,7 +94,7 @@ mutual
     | .bool v => pure (toJson v)
     | .str v => pure (toJson v)
     | .enum _ v => pure (toJson v)
-    | .map entries => do pure (.mkObj [("map", .mkObj (← callFields entries))])
+    | .map entries => do pure (.mkObj [("map", .mkObj (← callMap entries))])
     | .record name fields => do
       let values ← callFields fields
       pure (.mkObj [("record", toJson name), ("fields", .mkObj values)])
@@ -104,6 +106,10 @@ mutual
   def callItems : List Val → Except String (List Json)
     | [] => pure []
     | v :: rest => do pure ((← callValue v) :: (← callItems rest))
+
+  def callMap : List (String × MapKey × Val) → Except String (List (String × Json))
+    | [] => pure []
+    | (key, _, value) :: rest => do pure ((key, ← callValue value) :: (← callMap rest))
 
   def callFields : List (String × Val) → Except String (List (String × Json))
     | [] => pure []

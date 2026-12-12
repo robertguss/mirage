@@ -2,6 +2,7 @@ import MirageCore.Syntax
 import MirageCore.BuiltinNames
 import MirageCore.Checker
 import MirageCore.MapOps
+import MirageCore.MapKeys
 import MirageCore.Eval
 import MirageCore.ByteOps
 import MirageCore.Division
