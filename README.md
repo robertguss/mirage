@@ -48,7 +48,7 @@ All Phase-0 spikes (`01–08`) and Spike 09 Pilot v3 ran blind across frontier a
 The [canonical roadmap](docs/ROADMAP.md) records the sequence and full checklists.
 
 1. **Track A through Wave 2** delivered operation-tree persistence, per-action replacement, formal models, the generic daemon and the first Spike 11 checks. Alternative syntax and local model research remain optional.
-2. **Learning from experience** begins with the [reservation comparison and results](spikes/reservation-promises/retention.md). The [seven research questions](docs/hypotheses.md#learning-from-experience) describe how to challenge each hypothesis.
+2. **Learning from experience** begins with the [reservation comparison](spikes/reservation-promises/retention.md). [C1](spikes/recipe-realizations/README.md) tests what agents can inherit across Python, JavaScript and Go from one recipe. The [seven research questions](docs/hypotheses.md#learning-from-experience) describe how to challenge each hypothesis.
 3. **Waves 3–4 — Thermodynamic State, Symbolic Scars, `conserved` Types & `DDEC` (`H39`–`H41`):** Reversible `±ΔS` HAMTs vs. forward-only Entropy Ledger (`mirage excise` Causal Tweezers), danger-gated symbolic/metamorphic Scars, linear `conserved Quantity<Tag>`, and `DDEC` unbounded loop equivalence.
 4. **Waves 5–6 — Milestone Red-Team Gate (`k = 5` across Spikes `09–12`) & Scale/Full-Stack Discovery (`H42`–`H44`):** Full statistical-power external red-teaming (`Strix`, `Shannon`, `Promptfoo`, Crow-AMSAA $\hat{\beta} < 1$) comparing frontier cloud + local Mirage-RL builders against `A0`/`A0-RT`, followed by rename-proof schema Edit Lenses, Perceus (`FBIP`) native/Wasm compilation + `Decimal`, and single-graph `@client`/`@server`/legacy-strangler applications.
 

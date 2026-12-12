@@ -3,6 +3,7 @@
 Start here to navigate Mirage's vocabulary, thesis, empirical evidence, formal specifications, audits, and research dossiers.
 
 ## Roadmap, Vision & Core Vocabulary
+- [One recipe, independent realizations](../spikes/recipe-realizations/README.md) tests what a fresh implementation can inherit from an owner decision and a recorded example.
 - [What an application learns](research/what-an-application-learns.md) continues the design record. See the [active research sequence](ROADMAP.md#learning-from-experience), [H47–H53](hypotheses.md#learning-from-experience), [B1/B2 protocol](../spikes/reservation-promises/retention-protocol.md), [initial results](../spikes/reservation-promises/retention.md), [lost capabilities](../spikes/reservation-promises/capabilities.md) and [changing terms](../spikes/reservation-promises/lifecycle.md).
 - [Building is thinking](research/building-is-thinking.md) records the design conversation through 12 December 2026, from Mo and disposable syntax to the distinction between learning from a failure and discovering what the application is for.
 - [`ROADMAP.md`](ROADMAP.md) — **Single Source of Truth Roadmap:** Completed milestones ledger, aligned Pillars 1–6 decisions, and Waves 1B–6 discovery, Colab Local-RL (`H45`–`H46`), and red-team plan.

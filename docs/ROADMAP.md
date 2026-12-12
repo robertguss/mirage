@@ -50,8 +50,13 @@ This roadmap consolidates the Phase-0.5 protocol ([`phase-0.5-lab-plan.md`](phas
 - [x] **B2 · H48.** Rechecking the owner’s conditional rule caught one variation B1 missed. Explicit eligibility caught the other. [Both clauses](../spikes/reservation-promises/move-contracts.json) still missed the loss of sharing between two new customers under carry.
 - [x] **B2.1 · Lost capabilities.** [Compare an example, an eligibility rule and a search over histories](../spikes/reservation-promises/capabilities.md). A cancellation mistake passed all one-step comparisons. A simulated decision to end new sales left existing move rights intact.
 - [x] **B2.2 · Changing terms.** [Paired histories](../spikes/reservation-promises/lifecycle.md) exposed all three planted recurrences across a sales pause, restart, rewrite and restoration. They also missed a blanket ban and objected to an approved waiting period.
-- [ ] **Next · proposed B2.3.** [Test recovery of existing bookings](../spikes/reservation-promises/lifecycle.md#what-if-the-bad-state-already-exists). Can two identical calendars carry different obligations after repair? Compare the image alone with complete and incomplete histories. Review before changing the runtime.
+- [ ] **B2.3 · deferred.** [Test recovery of existing bookings](../spikes/reservation-promises/lifecycle.md#what-if-the-bad-state-already-exists). Start with a database query as the baseline if we return to this question.
 - [ ] **B3 · proposed, after review.** Investigate deriving candidate properties from experience. A person decides whether a generalization is warranted. Challenge it with legitimate behavior and unseen examples before considering integration with H41.
+
+#### Can agents share behavior across languages?
+
+- [x] **C1 · Independent realizations.** [The journal recipe](../spikes/recipe-realizations/README.md) yielded identical V1 decisions across Python, JavaScript and Go. Each agent raised the same open question. A fresh Go agent given a decision, reason and example matched the simulated owner across all 54,475 histories. The [design discussion](research/what-an-application-learns.md#sharing-a-recipe) records the motivation.
+- [ ] **C1.1 · proposed.** Separate the effect of the owner rule from the effect of the regression example. Compare each alone, both and neither with fresh agents. Include cases where preserving every endorsement yields the wrong outcome. Review before expanding to application composition.
 
 #### Research beyond the first pair
 
