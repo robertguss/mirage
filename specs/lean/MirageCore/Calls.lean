@@ -79,15 +79,18 @@ def arguments (go : Go) (env : List Val) : List Term → Step (List Val)
     let vs ← arguments go env rest
     pure (v :: vs)
 
-/-- Rust charges list work only after the operation returns successfully. -/
-def listWork : BuiltinOp → List Val → Nat
+/-- Rust charges collection work only after the operation returns successfully. -/
+def collectionWork : BuiltinOp → List Val → Nat
+  | .mapPut, .map xs :: _ | .mapKeys, .map xs :: _ => xs.length + 1
+  | .mapContains, _ | .mapGet, _ | .mapLookup, _ => 2
+  | .mapEmpty, _ | .mapLen, _ => 1
   | .listPush, .list xs :: _ | .listContains, .list xs :: _ => xs.length + 1
   | .listEmpty, _ | .listLen, _ | .listGet, _ | .listGetOpt, _ => 1
   | _, _ => 0
 
 def builtinStep (op : BuiltinOp) (vs : List Val) : Step Val :=
   let result := (evalBuiltin op vs).mapError ErrCode.toString
-  finish result (if succeeded result then listWork op vs else 0)
+  finish result (if succeeded result then collectionWork op vs else 0)
 
 def clauses (go : Go) (env : List Val) (error : String) : List Term → Step Unit
   | [] => pure ()
@@ -134,7 +137,7 @@ def iterations (go : Go) (env : List Val) (step : Term) : Nat → Int → Val �
     let next ← go (acc :: .int i :: env) step
     iterations go env step n (i+1) next
 
-/-- Depth bounds recursion in this model. Body fuel counts visited nodes and successful list work. -/
+/-- Depth bounds recursion in this model. Body fuel counts visited nodes and successful collection work. -/
 def eval (table : Table) : Nat → Go
   | 0 => fun _ _ => failWith "MODEL_DEPTH"
   | depth+1 => fun env term => do
@@ -286,7 +289,7 @@ theorem builtin_cost (table : Table) (d : Nat) (env : List Val)
     cost (eval table (d+1) env (.builtin op args)) =
       1 + (cost (arguments (eval table d) env args) +
         match evalBuiltin op vs with
-        | .ok _ => listWork op vs
+        | .ok _ => collectionWork op vs
         | .error _ => 0) := by
   rw [eval]
   simp only [cost_bind, h, builtinStep]

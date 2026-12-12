@@ -31,7 +31,7 @@ theorem builtin_flow {s : Schema} {n : Nat} {m : SecMode}
   simp only [checkExprAux] at h
   split at h
   all_goals simp only [ExprAllowed, ListAllowed] at allow
-  case h_1 | h_30 | h_29 | h_21 | h_18 | h_24 | h_10 | h_13 | h_19 | h_20 | h_25 =>
+  case h_1 | h_34 | h_35 | h_30 | h_29 | h_21 | h_18 | h_24 | h_10 | h_13 | h_19 | h_20 | h_25 =>
     flowSub h ih (allow.2.1) a ha fa
     try obtain ⟨_, _, h⟩ := ex_bind_ok h
     repeat' first | contradiction | split at h
@@ -49,7 +49,7 @@ theorem builtin_flow {s : Schema} {n : Nat} {m : SecMode}
     split at h <;> try contradiction
     cases Except.ok.inj h
     exact fun _ => redact_low
-  case h_2 | h_31 | h_32 | h_3 | h_4 | h_5 | h_6 | h_7 | h_8 | h_28 | h_11 | h_14 | h_15 | h_16 | h_17 | h_26 =>
+  case h_2 | h_36 | h_37 | h_31 | h_32 | h_3 | h_4 | h_5 | h_6 | h_7 | h_8 | h_28 | h_11 | h_14 | h_15 | h_16 | h_17 | h_26 =>
     flowSub h ih (allow.2.1) a ha fa
     first
     | obtain ⟨_, _, h⟩ := ex_bind_ok h
@@ -70,9 +70,11 @@ theorem builtin_flow {s : Schema} {n : Nat} {m : SecMode}
         lowFlag low
       · apply fb
         lowFlag low
-  case h_9 | h_22 =>
+  case h_9 | h_22 | h_38 | h_39 =>
     flowSub h ih (allow.2.1) a ha fa
-    obtain ⟨_, _, h⟩ := ex_bind_ok h
+    first
+    | obtain ⟨_, _, h⟩ := ex_bind_ok h
+    | split at h <;> try contradiction
     flowSub h ih (allow.2.2.1) b hb fb
     obtain ⟨_, _, h⟩ := ex_bind_ok h
     flowSub h ih (allow.2.2.2.1) c hc fc
@@ -89,7 +91,7 @@ theorem builtin_flow {s : Schema} {n : Nat} {m : SecMode}
     · apply fa; lowFlag low
     · apply fb; lowFlag low
     · apply fc; lowFlag low
-  case h_12 =>
+  case h_12 | h_33 =>
     split at h <;> try contradiction
     cases Except.ok.inj h
     exact fun _ => low_builtin (by simp)
@@ -106,5 +108,5 @@ theorem builtin_flow {s : Schema} {n : Nat} {m : SecMode}
     simp only [List.mem_singleton] at hm
     subst e
     exact low_var hl (by cases m <;> exact low)
-  case h_33 => contradiction
+  case h_40 => contradiction
 end MirageCore

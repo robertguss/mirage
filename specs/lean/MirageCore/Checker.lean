@@ -10,7 +10,7 @@ def tyContainsPii (s : Schema) : Nat → Ty → Bool
   | _ + 1, .pii _ => true
   | d + 1, .option t => tyContainsPii s d t
   | d + 1, .result a b => tyContainsPii s d a || tyContainsPii s d b
-  | d + 1, .list t => tyContainsPii s d t
+  | d + 1, .list t | d + 1, .map t => tyContainsPii s d t
   | d + 1, .trusted t => tyContainsPii s d t
   | d + 1, .untrusted t => tyContainsPii s d t
   | d + 1, .record rn =>
@@ -24,7 +24,7 @@ def tyContainsUntrusted (s : Schema) : Nat → Ty → Bool
   | _ + 1, .untrusted _ => true
   | d + 1, .option t => tyContainsUntrusted s d t
   | d + 1, .result a b => tyContainsUntrusted s d a || tyContainsUntrusted s d b
-  | d + 1, .list t => tyContainsUntrusted s d t
+  | d + 1, .list t | d + 1, .map t => tyContainsUntrusted s d t
   | d + 1, .trusted t => tyContainsUntrusted s d t
   | d + 1, .pii t => tyContainsUntrusted s d t
   | d + 1, .record rn =>
@@ -38,7 +38,7 @@ def tyContainsTrusted (s : Schema) : Nat → Ty → Bool
   | _ + 1, .trusted _ => true
   | d + 1, .option t => tyContainsTrusted s d t
   | d + 1, .result a b => tyContainsTrusted s d a || tyContainsTrusted s d b
-  | d + 1, .list t => tyContainsTrusted s d t
+  | d + 1, .list t | d + 1, .map t => tyContainsTrusted s d t
   | d + 1, .untrusted t => tyContainsTrusted s d t
   | d + 1, .pii t => tyContainsTrusted s d t
   | d + 1, .record rn =>
@@ -52,7 +52,7 @@ def tyContainsBudget (s : Schema) : Nat → Ty → Bool
   | _ + 1, .budget => true
   | d + 1, .option t => tyContainsBudget s d t
   | d + 1, .result a b => tyContainsBudget s d a || tyContainsBudget s d b
-  | d + 1, .list t => tyContainsBudget s d t
+  | d + 1, .list t | d + 1, .map t => tyContainsBudget s d t
   | d + 1, .trusted t => tyContainsBudget s d t
   | d + 1, .untrusted t => tyContainsBudget s d t
   | d + 1, .pii t => tyContainsBudget s d t
@@ -724,6 +724,52 @@ def checkExprAux (s : Schema) : Nat → CheckState → Expr → Option Ty → Ex
         let oa ← go st a (some .bytes); checkAssignable s oa.ty .bytes
         let ob ← go oa.state b (some .bytes); checkAssignable s ob.ty .bytes
         .ok (CheckOut.fromTwo (.builtin op [oa.ir, ob.ir]) .bool oa ob)
+      | .mapEmpty, [] =>
+        match expected with
+        | some (.map el) => .ok (CheckOut.pure (.builtin op []) (.map el) st)
+        | _ => .error .T010_RESULT_TYPE_NEEDED
+      | .mapLen, [a] => do
+        let oa ← go st a none
+        match oa.ty with
+        | .map _ => do
+          .ok (CheckOut.fromSub (.builtin op [oa.ir]) .int oa)
+        | _ => .error .T001_TYPE_MISMATCH
+      | .mapKeys, [a] => do
+        let oa ← go st a none
+        match oa.ty with
+        | .map _ => do
+          .ok (CheckOut.fromSub (.builtin op [oa.ir]) (.list .str) oa)
+        | _ => .error .T001_TYPE_MISMATCH
+      | .mapContains, [a, b] => do
+        let oa ← go st a none
+        match oa.ty with
+        | .map _ => do
+          let ob ← go oa.state b (some .str); checkAssignable s ob.ty .str
+          .ok (CheckOut.fromTwo (.builtin op [oa.ir, ob.ir]) .bool oa ob)
+        | _ => .error .T001_TYPE_MISMATCH
+      | .mapLookup, [a, b] => do
+        let oa ← go st a none
+        match oa.ty with
+        | .map el => do
+          let ob ← go oa.state b (some .str); checkAssignable s ob.ty .str
+          .ok (CheckOut.fromTwo (.builtin op [oa.ir, ob.ir]) (.option el) oa ob)
+        | _ => .error .T001_TYPE_MISMATCH
+      | .mapPut, [a, b, c] => do
+        let oa ← go st a none
+        match oa.ty with
+        | .map el => do
+          let ob ← go oa.state b (some .str); checkAssignable s ob.ty .str
+          let oc ← go ob.state c (some el); checkAssignable s oc.ty el
+          .ok (CheckOut.fromThree (.builtin op [oa.ir, ob.ir, oc.ir]) (.map el) oa ob oc)
+        | _ => .error .T001_TYPE_MISMATCH
+      | .mapGet, [a, b, c] => do
+        let oa ← go st a none
+        match oa.ty with
+        | .map el => do
+          let ob ← go oa.state b (some .str); checkAssignable s ob.ty .str
+          let oc ← go ob.state c (some el); checkAssignable s oc.ty el
+          .ok (CheckOut.fromThree (.builtin op [oa.ir, ob.ir, oc.ir]) el oa ob oc)
+        | _ => .error .T001_TYPE_MISMATCH
       | _, _ => .error .T011_ARITY
 
 def checkExpr (s : Schema) (st : CheckState) (e : Expr) (expected : Option Ty) : Except ErrCode CheckOut :=

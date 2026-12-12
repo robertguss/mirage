@@ -9,6 +9,7 @@ inductive Ty where
   | option (inner : Ty)
   | result (okTy errTy : Ty)
   | list (elem : Ty)
+  | map (value : Ty)
   | trusted (inner : Ty)
   | untrusted (inner : Ty)
   | pii (inner : Ty)
@@ -52,6 +53,7 @@ inductive BinOp where
   deriving Repr, BEq, DecidableEq
 
 inductive BuiltinOp where
+  | mapEmpty | mapLen | mapKeys | mapContains | mapLookup | mapPut | mapGet
   | bytesLen | bytesGet | bytesEq
   | strLen | strEq | strConcat | strContains | strStartsWith | strEndsWith
   | intMin | intMax | intClamp
@@ -131,6 +133,7 @@ inductive Val where
   | bytes (bs : List UInt8)
   | budget (n : Int)
   | list (xs : List Val)
+  | map (entries : List (String × Val))
   | record (name : String) (fields : List (String × Val))
   | enum (name variant : String)
   | optionSome (v : Val)

@@ -20,6 +20,21 @@ macro "twoArgs " h:ident ha:ident ta:ident hb:ident tb:ident va:ident vb:ident :
     runSub $ta f he $va
     runSub $tb f he $vb))
 
+private theorem lookup_typed {s el} {xs : List (String × Val)} {k v}
+    (ht : ∀ p ∈ xs, ValHasTy s p.2 el) (found : xs.lookup k = some v) :
+    ValHasTy s v el := by
+  obtain ⟨before, after, rfl, _⟩ := List.lookup_eq_some_iff.mp found
+  exact ht (k, v) (by simp)
+
+private theorem insert_typed {s el} {xs : List (String × Val)} {k v}
+    (ordered : OrderedKeys xs) (ht : ∀ p ∈ xs, ValHasTy s p.2 el) (hv : ValHasTy s v el) :
+    ValHasTy s (.map (mapInsert k v xs)) (.map el) := by
+  apply ValHasTy.map (mapInsert_ordered _ _ ordered)
+  intro p hp
+  rcases mapInsert_mem hp with rfl | hm
+  · exact hv
+  · exact ht p hm
+
 theorem builtin_safe {s : Schema} {n : Nat} (ih : Sound s (checkExprAux s n))
     {st op args ex o} (h : checkExprAux s (n+1) st (.builtin op args) ex = .ok o) :
     o.state.stack = st.stack ∧ Typed s st.stack o.ir o.ty := by
@@ -171,6 +186,69 @@ theorem builtin_safe {s : Schema} {n : Nat} (ih : Sound s (checkExprAux s n))
     oneArg h ha ta va
     cases va
     exact ValHasTy.int
-  case h_33 => contradiction
+  case h_33 =>
+    split at h <;> try contradiction
+    cases Except.ok.inj h
+    refine ⟨rfl, ?_⟩
+    intro f env he
+    cases f
+    · exact True.intro
+    · exact ValHasTy.map (by simp [OrderedKeys]) (by simp)
+  case h_34 | h_35 =>
+    subcheck h ih a ha ta
+    split at h <;> try contradiction
+    rename_i hty
+    rw [hty] at ta
+    oneArg h ha ta va
+    cases va
+    first
+    | exact ValHasTy.int
+    | apply ValHasTy.list
+      intro x hx
+      obtain ⟨p, _, rfl⟩ := List.mem_map.mp hx
+      exact ValHasTy.str
+  case h_36 | h_37 =>
+    subcheck h ih a ha ta
+    split at h <;> try contradiction
+    rename_i hty
+    rw [hty] at ta
+    subcheck h ih b hb tb
+    assign h tb
+    twoArgs h ha ta hb tb va vb
+    cases va
+    cases vb
+    first
+    | exact ValHasTy.bool
+    | rename_i xs _ ordered ht k _
+      simp only [bind, Except.bind, evalBuiltin, Safe]
+      cases found : xs.lookup k with
+      | none => exact ValHasTy.optionNone
+      | some v => exact ValHasTy.optionSome (lookup_typed ht found)
+  case h_38 | h_39 =>
+    subcheck h ih a ha ta
+    split at h <;> try contradiction
+    rename_i hty
+    rw [hty] at ta
+    subcheck h ih b hb tb
+    assign h tb
+    subcheck h ih c hc tc
+    assign h tc
+    rw [hb, ha] at hc tc
+    rw [ha] at tb
+    startEval h hc f env he
+    simp only [CheckOut.fromThree, evalIr, evalArgsAux]
+    runSub ta f he va
+    runSub tb f he vb
+    runSub tc f he vc
+    cases va
+    cases vb
+    rename_i xs _ ordered ht k _
+    first
+    | apply insert_typed <;> assumption
+    | simp only [bind, Except.bind, evalBuiltin, Safe]
+      cases found : xs.lookup k with
+      | none => exact vc
+      | some v => exact lookup_typed ht found
+  case h_40 => contradiction
 
 end MirageCore

@@ -1,5 +1,6 @@
 import MirageCore.Syntax
 import MirageCore.Checker
+import MirageCore.MapOps
 
 namespace MirageCore
 
@@ -47,6 +48,13 @@ def strHasSubstr (haystack needle : String) : Bool :=
 
 def evalBuiltin (op : BuiltinOp) (vals : List Val) : Except ErrCode Val :=
   match op, vals with
+  | .mapEmpty, [] => .ok (.map [])
+  | .mapLen, [.map xs] => .ok (.int xs.length)
+  | .mapKeys, [.map xs] => .ok (.list (xs.map fun p => .str p.1))
+  | .mapContains, [.map xs, .str k] => .ok (.bool (xs.lookup k).isSome)
+  | .mapLookup, [.map xs, .str k] => .ok ((xs.lookup k).map Val.optionSome |>.getD .optionNone)
+  | .mapPut, [.map xs, .str k, v] => .ok (.map (mapInsert k v xs))
+  | .mapGet, [.map xs, .str k, fallback] => .ok ((xs.lookup k).getD fallback)
   | .bytesLen, [.bytes bs] | .untrustedLen, [.bytes bs] | .piiLen, [.bytes bs] =>
     .ok (.int bs.length)
   | .bytesGet, [.bytes bs, .int i] =>

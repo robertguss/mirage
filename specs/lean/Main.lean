@@ -14,6 +14,9 @@ partial def parseTy (j : Json) : Except String Ty := do
   | "Budget" => pure .budget
   | "Option" => pure (.option (← parseTy (← j.getObjVal? "inner")))
   | "Result" => pure (.result (← parseTy (← j.getObjVal? "ok")) (← parseTy (← j.getObjVal? "err")))
+  | "Map" => do
+    unless (← parseTy (← j.getObjVal? "key")) == .str do throw "only Str map keys are modeled"
+    pure (.map (← parseTy (← j.getObjVal? "value")))
   | "List" => pure (.list (← parseTy (← j.getObjVal? "elem")))
   | "Trusted" => pure (.trusted (← parseTy (← j.getObjVal? "inner")))
   | "Untrusted" => pure (.untrusted (← parseTy (← j.getObjVal? "inner")))
@@ -103,6 +106,13 @@ partial def parseExpr (j : Json) : Except String Expr := do
     pure (.builtin op args)
   | other => throw s!"unknown expr kind: {other}"
 
+/-- As in the Rust oracle, the last supplied value wins before type decoding. -/
+private def keyedValues (j : Json) (field : String) : Except String Json := do
+  let mut supplied := Json.mkObj []
+  for item in ← (← j.getObjVal? field).getArr? do
+    supplied := supplied.setObjVal! (← item.getObjValAs? String "k") (← item.getObjVal? "v")
+  pure supplied
+
 /-- The input transport tags values. The declared type determines the decoded
     record name, field order and nested field types, just as in the Rust oracle. -/
 partial def parseVal (schema : Schema) (ty : Ty) (j : Json) : Except String Val := do
@@ -114,14 +124,17 @@ partial def parseVal (schema : Schema) (ty : Ty) (j : Json) : Except String Val 
   | .bool, "bool" => pure (.bool (← j.getObjValAs? Bool "v"))
   | .bytes, "str" => pure (.bytes (← j.getObjValAs? String "v").toUTF8.data.toList)
   | .str, "str" => pure (.str (← j.getObjValAs? String "v"))
+  | .map t, "map" =>
+    let supplied ← keyedValues j "entries"
+    let entries ← (← supplied.getObj?).toList.mapM fun (k, v) => do
+      pure (k, ← parseVal schema t v)
+    pure (.map entries)
   | .list t, "list" =>
     let arr ← (← j.getObjVal? "items").getArr?
     pure (.list (← arr.toList.mapM (parseVal schema t)))
   | .record name, "record" =>
     let some decl := schema.findRecord name | throw s!"unknown record {name}"
-    let mut supplied := Json.mkObj []
-    for field in ← (← j.getObjVal? "fields").getArr? do
-      supplied := supplied.setObjVal! (← field.getObjValAs? String "k") (← field.getObjVal? "v")
+    let supplied ← keyedValues j "fields"
     let fields ← decl.fields.mapM fun (key, fieldTy) => do
       pure (key, ← parseVal schema fieldTy (← supplied.getObjVal? key))
     pure (.record name fields)
@@ -138,7 +151,7 @@ partial def valToJson : Val → Json
   | .str s => Json.str s
   | .bytes bs => Json.str (String.fromUTF8! ⟨bs.toArray⟩)
   | .list xs => Json.arr (xs.map valToJson).toArray
-  | .record _ fs => Json.mkObj (fs.map (fun p => (p.1, valToJson p.2)))
+  | .map fs | .record _ fs => Json.mkObj (fs.map (fun p => (p.1, valToJson p.2)))
   | .enum _ var => Json.str var
   | .optionSome v => Json.mkObj [("some", valToJson v)]
   | .optionNone => Json.null

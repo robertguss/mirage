@@ -6,6 +6,7 @@ use JsonVal::{Arr, Int, Str};
 
 mod builtins;
 mod bytes;
+mod maps;
 
 type Program = BTreeMap<String, CanonicalBrick>;
 
@@ -78,6 +79,10 @@ fn observed_value(v: &Value) -> JsonVal {
     match v {
         Value::Bytes(bs) => bytes::encoded(bs),
         Value::Budget(n) => JsonVal::obj(vec![("budget", Int(*n))]),
+        Value::Map(m) => {
+            let items = m.iter().map(|(k, v)| (k.clone(), observed_value(v))).collect();
+            JsonVal::obj(vec![("map", JsonVal::Obj(items))])
+        }
         Value::List(xs) => Arr(xs.iter().map(observed_value).collect()),
         Value::Record { name, fields } => {
             let values = fields.iter().map(|(k, v)| (k.clone(), observed_value(v))).collect();
@@ -399,6 +404,7 @@ fn decoded_call_cases() {
     groups.extend(field_cases());
     groups.extend(builtins::groups());
     groups.extend(bytes::groups());
+    groups.extend(maps::groups());
     let mut outcomes = BTreeMap::new();
     for group in &groups {
         for run in group.get("runs").unwrap().as_arr().unwrap() {
@@ -408,12 +414,12 @@ fn decoded_call_cases() {
         }
     }
     assert_eq!(outcomes, BTreeMap::from([
-        ("value", 760),
+        ("value", 929),
         ("E001_RUNTIME_TYPE", 9),
         ("E003_OVERFLOW", 41),
         ("E004_FIELD", 4),
         ("E005_CALLEE_MISSING", 12),
-        ("E006_DIV_ZERO", 62),
+        ("E006_DIV_ZERO", 80),
         ("E007_MATCH_FAIL", 2),
         ("E008_FUEL_EXCEEDED", 16),
         ("E009_BOUNDS", 86),
@@ -423,6 +429,11 @@ fn decoded_call_cases() {
         ("T011_ARITY", 12),
     ]));
     if let Some(path) = std::env::var_os("MIRAGE_CALL_CASES") {
-        std::fs::write(path, Arr(groups).to_compact_string()).unwrap();
+        let names = (u8::MIN..=u8::MAX)
+            .filter_map(BuiltinOp::from_tag)
+            .map(|op| Str(op.name().into()))
+            .collect();
+        let corpus = JsonVal::obj(vec![("builtins", Arr(names)), ("groups", Arr(groups))]);
+        std::fs::write(path, corpus.to_compact_string()).unwrap();
     }
 }

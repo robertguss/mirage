@@ -4,6 +4,13 @@ namespace MirageCore
 
 /-- Shared wire names for the source and decoded call oracles. -/
 def builtinNames : List (String × BuiltinOp) := [
+  ("map_empty", .mapEmpty),
+  ("map_len", .mapLen),
+  ("map_keys", .mapKeys),
+  ("map_contains", .mapContains),
+  ("map_lookup", .mapLookup),
+  ("map_put", .mapPut),
+  ("map_get", .mapGet),
   ("bytes_len", .bytesLen),
   ("bytes_get", .bytesGet),
   ("bytes_eq", .bytesEq),
@@ -48,5 +55,7 @@ theorem builtinNames_complete (op : BuiltinOp) :
   cases op <;> decide
 
 theorem builtinNames_unique : (builtinNames.map Prod.fst).Nodup := by decide
+
+theorem builtinOps_unique : (builtinNames.map Prod.snd).Nodup := by decide
 
 end MirageCore

@@ -21,6 +21,9 @@ def inputValue : Json → Except String Val
   | .arr xs => .list <$> xs.toList.mapM scalar
   | j@(.obj _) =>
     if (j.getObjVal? "bytes").isOk then parseBytes j
+    else if let .ok m := j.getObjVal? "map" then do
+      let entries ← (← m.getObj?).toList.mapM fun (k, v) => do pure (k, ← scalar v)
+      pure (.map entries)
     else .budget <$> j.getObjValAs? Int "budget"
   | j => scalar j
 
@@ -89,6 +92,7 @@ mutual
     | .bool v => pure (toJson v)
     | .str v => pure (toJson v)
     | .enum _ v => pure (toJson v)
+    | .map entries => do pure (.mkObj [("map", .mkObj (← callFields entries))])
     | .record name fields => do
       let values ← callFields fields
       pure (.mkObj [("record", toJson name), ("fields", .mkObj values)])
@@ -116,6 +120,7 @@ def resultShape : Val → String
   | .bytes _ => "Bytes"
   | .budget _ => "Budget"
   | .list _ => "List"
+  | .map _ => "Map"
   | .bool _ => "Bool"
   | .str _ => "Str"
   | .enum name _ => name
@@ -138,10 +143,14 @@ decreasing_by
   all_goals first | omega | (cases f; simp_all; omega)
 
 def checkCalls (data : Json) : Except String (Nat × Json) := do
+  let rust ← data.getObjValAs? (List String) "builtins"
+  let lean := builtinNames.map Prod.fst
+  unless rust.mergeSort (· ≤ ·) == lean.mergeSort (· ≤ ·) do
+    throw s!"builtin name mismatch, Rust {rust}, Lean {lean}"
   let mut count := 0
   let mut seen : List BuiltinOp := []
   let mut outcomes : Std.TreeMap String Nat := {}
-  for group in ← data.getArr? do
+  for group in ← (← data.getObjVal? "groups").getArr? do
     let name ← group.getObjValAs? String "name"
     let table ← (← (← group.getObjVal? "bricks").getArr?).toList.mapM parseBrick
     let hash ← group.getObjValAs? String "entry"

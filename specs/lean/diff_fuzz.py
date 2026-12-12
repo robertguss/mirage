@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Diffo-style differential fuzzer: Lean 4 MirageCore vs. Rust crates/mirage-{lang,world}.
 
-Runs 1,000 seeded programs plus fixed loop, byte and record regressions. Use --z3 to also check UTF-8, byte, range and division contracts.
+Runs 1,000 seeded programs plus fixed loop, byte, map and record regressions. Use --z3 to also check UTF-8, byte, range and division contracts.
   - Checked i64 arithmetic (incl. I64_MIN/-1, negation overflow, div/mod zero, short-circuit &&/||)
   - Strings (len, eq, ==, concat, contains, starts_with, ends_with)
   - Option<T> (Some, None, match, option_is_some, option_unwrap_or)
@@ -43,6 +43,8 @@ def ty_str(t: dict[str, Any]) -> str:
         return f"Option<{ty_str(t['inner'])}>"
     if k == "Result":
         return f"Result<{ty_str(t['ok'])}, {ty_str(t['err'])}>"
+    if k == "Map":
+        return f"Map<{ty_str(t['key'])}, {ty_str(t['value'])}>"
     if k == "List":
         return f"List<{ty_str(t['elem'])}>"
     if k in ("Trusted", "Untrusted", "Pii"):
@@ -140,6 +142,8 @@ def val_to_rust_json(v: dict[str, Any]) -> Any:
         return v["v"]
     if k == "list":
         return [val_to_rust_json(x) for x in v["items"]]
+    if k == "map":
+        return {e["k"]: val_to_rust_json(e["v"]) for e in v["entries"]}
     if k == "record":
         return {f["k"]: val_to_rust_json(f["v"]) for f in v["fields"]}
     if k == "enum":
@@ -197,6 +201,7 @@ T_BYTES = {"kind": "Bytes"}
 T_BUD = {"kind": "Budget"}
 T_OPT = lambda t: {"kind": "Option", "inner": t}
 T_RES = lambda a, b: {"kind": "Result", "ok": a, "err": b}
+T_MAP = lambda t: {"kind": "Map", "key": T_STR, "value": t}
 T_LIST = lambda t: {"kind": "List", "elem": t}
 T_TRUSTED = lambda t: {"kind": "Trusted", "inner": t}
 T_UNTRUSTED = lambda t: {"kind": "Untrusted", "inner": t}
@@ -586,6 +591,60 @@ def byte_cases():
     yield make_case("bytes_decode", param, T_BYTES, data, [V_INT(0)]), failure("E002_JSON_DECODE")
 
 
+def map_cases():
+    def entries(items):
+        return {"kind": "map", "entries": [{"k": key, "v": v} for key, v in items]}
+
+    def success(value):
+        return {"ok": True, "value": value}
+
+    def failure(code):
+        return {"ok": False, "stage": "eval" if code.startswith("E") else "check", "code": code}
+
+    ty = T_MAP(T_INT)
+    m, key = E_VAR("m"), E_VAR("k")
+    empty = E_BI("map_empty")
+    yield make_case("map_empty", [], ty, empty, []), success({})
+    for i, pairs in enumerate([[], [("a", 7)], [("🦀", 5), ("é", 4), ("", 1), ("a", 3), ("é", 8)]]):
+        values = dict(pairs)
+        data = entries((k, V_INT(v)) for k, v in pairs)
+        for j, k in enumerate(("", "a", "é", "e\u0301", "界", "🦀")):
+            params = [("m", ty), ("k", T_STR)]
+            put = E_BI("map_put", m, key, E_INT(-1))
+            updated = {**values, k: -1}
+            for label, ret, expr, expected in [
+                ("len", T_INT, E_BI("map_len", put), len(updated)),
+                ("contains", T_BOOL, E_BI("map_contains", m, key), k in values),
+                ("lookup", T_OPT(T_INT), E_BI("map_lookup", m, key), {"some": values[k]} if k in values else None),
+                ("get", T_INT, E_BI("map_get", m, key, E_INT(64)), values.get(k, 64)),
+                ("put", ty, put, updated),
+                ("keys", T_LIST(T_STR), E_BI("map_keys", put), sorted(updated)),
+                ("replace", T_INT, E_BI("map_get", put, key, E_INT(64)), -1),
+            ]:
+                yield make_case(f"map_{label}_{i}_{j}", params, ret, expr, [data, V_STR(k)]), success(expected)
+    one = entries([("k", V_INT(3))])
+    duplicate = entries([("k", V_BOOL(False)), ("k", V_INT(3))])
+    yield make_case("map_duplicate", [("m", ty)], ty, m, [duplicate]), success({"k": 3})
+    nested = entries([("x", one)])
+    yield make_case("map_nested", [("m", T_MAP(ty))], ty,
+                    E_BI("map_get", m, E_STR("x"), empty), [nested]), success({"k": 3})
+    condition = E_BI("map_contains", m, E_STR("k"))
+    untrusted = T_MAP(T_UNTRUSTED(T_INT))
+    yield make_case("map_plain_branch", [("m", untrusted)], T_INT,
+                    E_IF(condition, E_INT(1), E_INT(0)), [one]), success(1)
+    for label, params, ret, body, arg, code in [
+        ("eager", ty, T_INT, E_BI("map_get", m, E_STR("k"), E_BIN("div", E_INT(1), E_INT(0))), one, "E006_DIV_ZERO"),
+        ("key", ty, T_BOOL, E_BI("map_contains", m, E_INT(1)), one, "T001_TYPE_MISMATCH"),
+        ("value", ty, ty, E_BI("map_put", m, E_STR("k"), E_BOOL(True)), one, "T001_TYPE_MISMATCH"),
+        ("decode", ty, T_INT, E_BI("map_len", m), entries([("k", V_BOOL(True))]), "E002_JSON_DECODE"),
+        ("private", T_MAP(T_PII(T_INT)), T_INT, E_BI("map_len", m), one, "S003_PII_LEAK"),
+        ("untrusted", untrusted, T_TRUSTED(T_INT),
+         E_IF(condition, E_BI("trust_literal", E_INT(1)), E_BI("trust_literal", E_INT(0))),
+         one, "S001_UNTRUSTED_CONTROL"),
+    ]:
+        yield make_case(f"map_{label}", [("m", params)], ret, body, [arg]), failure(code)
+
+
 def record_cases():
     pair = T_REC("Pair")
     box = T_REC("Box")
@@ -665,7 +724,7 @@ def main() -> int:
     args = parser.parse_args()
     corpus = build_corpus()
     fixed_start = len(corpus)
-    fixed = [*record_cases(), *byte_cases()]
+    fixed = [*record_cases(), *byte_cases(), *map_cases()]
     corpus.extend(case for case, _ in fixed)
     contracts = list(contract_cases()) if args.z3 else []
     corpus.extend(case for case, _, _ in contracts)

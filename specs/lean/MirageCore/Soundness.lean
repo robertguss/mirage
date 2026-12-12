@@ -80,6 +80,8 @@ inductive ValHasTy (s : Schema) : Val → Ty → Prop where
   | optionNone {t} : ValHasTy s .optionNone (.option t)
   | resultOk {v okT errT} : ValHasTy s v okT → ValHasTy s (.resultOk v) (.result okT errT)
   | resultErr {v okT errT} : ValHasTy s v errT → ValHasTy s (.resultErr v) (.result okT errT)
+  | map {xs el} : OrderedKeys xs → (∀ p ∈ xs, ValHasTy s p.2 el) →
+      ValHasTy s (.map xs) (.map el)
   | list {xs el} : (∀ v ∈ xs, ValHasTy s v el) → ValHasTy s (.list xs) (.list el)
   | enum {en ed var} : s.findEnum en = some ed → ed.variants.contains var = true →
       ValHasTy s (.enum en var) (.enum en)

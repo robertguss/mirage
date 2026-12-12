@@ -39,6 +39,15 @@ import Lean
 #check MirageCore.Calls.builtin_cost
 #check MirageCore.builtinNames_complete
 #check MirageCore.builtinNames_unique
+#check MirageCore.builtinOps_unique
+#check MirageCore.mapInsert_mem
+#check MirageCore.mapInsert_lookup
+#check MirageCore.mapInsert_other
+#check MirageCore.mapInsert_ordered
+#check MirageCore.mapInsert_length
+#check MirageCore.map_put_lookup
+#check MirageCore.map_put_get_other
+#check MirageCore.map_put_size
 #check MirageCore.bytes_len
 #check MirageCore.bytes_eq
 #check MirageCore.bytes_get_bounds
