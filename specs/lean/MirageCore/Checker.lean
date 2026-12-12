@@ -237,21 +237,21 @@ def checkMatchArmsAux (s : Schema)
     if seen.contains tag then .error .T006_DUPLICATE_ARM
     else do
       let armOut ← go st1 armBody resTy
-      let stAfterPop ← match pushed with
+      let stAfterPop ← (match pushed with
         | none => .ok armOut.state
         | some (bid, isBud) =>
           let popped := armOut.state.popBinding
           if isBud && !popped.isConsumed bid then .error .L002_BUDGET_LEAKED
-          else .ok popped
-      let nextResTy ← match resTy with
+          else .ok popped)
+      let nextResTy ← (match resTy with
         | some rt => do checkAssignable s armOut.ty rt; .ok rt
-        | none => .ok armOut.ty
+        | none => .ok armOut.ty)
       let outer := outerConsumed stAfterPop saved
-      let nextFirst ← match firstOuter with
+      let nextFirst ← (match firstOuter with
         | some fc =>
           if !sameIdSet fc outer then .error .L003_BUDGET_BRANCH_MISMATCH
           else .ok fc
-        | none => .ok outer
+        | none => .ok outer)
       checkMatchArmsAux s go scr saved { stAfterPop with consumed := nextFirst } rest (tag :: seen)
         (some nextResTy) (some nextFirst)
         (unt || armOut.untrustedTaint) (pii || armOut.piiTaint)

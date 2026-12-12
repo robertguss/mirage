@@ -269,6 +269,7 @@ fn copy_dir_files(src: &Path, dst: &Path) -> Result<usize, MirageError> {
 
 pub fn clone_world(src_dir: &Path, dst_dir: &Path, scrub_pii: bool) -> Result<JsonVal, MirageError> {
     let src_store = WorldStore::open(src_dir);
+    let _guard = src_store.lock()?;
     let m = src_store.load_manifest()?;
     let schema = src_store.load_schema(&m.schema_hash)?;
     let dst_root = dst_dir.join(".mirage");

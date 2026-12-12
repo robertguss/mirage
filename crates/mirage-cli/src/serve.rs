@@ -14,6 +14,7 @@ fn json_resp(status: u16, body: JsonVal) -> HttpResponse {
 
 fn err_resp(err: MirageError) -> HttpResponse {
     let status = match err.code.as_str() {
+        "W012_RECOVERY" => 503,
         "E020_REVOKED_CREDENTIAL" => 403,
         "E021_BUDGET_QUOTA" => 429,
         "W007_UNKNOWN_BOX" | "W011_EXCISE_SEQ" => 404,
@@ -130,7 +131,7 @@ fn handle_lifecycle_control(rt: &mut OrganismRuntime, world_dir: &Path, req: &Ht
             let z3 = jv.get("z3").and_then(|v| v.as_bool()).unwrap_or(true);
             Some(match cmd_world_swap(world_dir, box_id, source, z3) {
                 Ok(res) => {
-                    let _ = rt.emit_trace("STAGE", JsonVal::obj(vec![("box", JsonVal::Str(box_id.to_string()))]));
+                    if let Err(e) = rt.emit_trace("STAGE", JsonVal::obj(vec![("box", JsonVal::Str(box_id.to_string()))])) { return Some(err_resp(e)); }
                     json_resp(200, res)
                 }
                 Err(e) => err_resp(e),
@@ -144,7 +145,7 @@ fn handle_lifecycle_control(rt: &mut OrganismRuntime, world_dir: &Path, req: &Ht
                 Ok(res) => {
                     let ok = res.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
                     if ok {
-                        let _ = rt.emit_trace("FUZZ_PASS", JsonVal::obj(vec![]));
+                        if let Err(e) = rt.emit_trace("FUZZ_PASS", JsonVal::obj(vec![])) { return Some(err_resp(e)); }
                     }
                     json_resp(if ok { 200 } else { 400 }, res)
                 }
@@ -157,7 +158,7 @@ fn handle_lifecycle_control(rt: &mut OrganismRuntime, world_dir: &Path, req: &Ht
         }),
         ("POST", "/api/_mirage/rollback") => Some(match cmd_world_rollback(world_dir) {
             Ok(res) => {
-                let _ = rt.emit_trace("ROLLBACK_DRAFT", JsonVal::obj(vec![]));
+                if let Err(e) = rt.emit_trace("ROLLBACK_DRAFT", JsonVal::obj(vec![])) { return Some(err_resp(e)); }
                 json_resp(200, res)
             }
             Err(e) => err_resp(e),
@@ -169,7 +170,7 @@ fn handle_lifecycle_control(rt: &mut OrganismRuntime, world_dir: &Path, req: &Ht
         ("POST", "/api/_mirage/admit_scar") => Some(match cmd_world_admit_scar(world_dir, &req.body) {
             Ok(res) => {
                 let sid = res.get("scar_id").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                let _ = rt.emit_trace("ADMIT_SCAR", JsonVal::obj(vec![("scar_id", JsonVal::Str(sid))]));
+                if let Err(e) = rt.emit_trace("ADMIT_SCAR", JsonVal::obj(vec![("scar_id", JsonVal::Str(sid))])) { return Some(err_resp(e)); }
                 json_resp(200, res)
             }
             Err(e) => err_resp(e),
@@ -206,7 +207,8 @@ fn handle_request(rt: &mut OrganismRuntime, world_dir: &Path, req: &HttpRequest)
         return (match rt.check_noninterference(slot, &a1, &a2) { Ok(v) => json_resp(200, v), Err(e) => err_resp(e) }, false);
     }
     if let Some(resp) = handle_lifecycle_control(rt, world_dir, req) {
-        return (resp, false);
+        let stop = resp.status == 503;
+        return (resp, stop);
     }
     if req.method == "POST" {
         if let Some(slot_id) = req.path.strip_prefix("/api/call/") {

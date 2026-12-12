@@ -151,12 +151,31 @@ fn parse_sexpr_node(toks: &[String], pos: &mut usize, depth: usize) -> Option<SE
     }
 }
 
+fn decode_smt_string(mut body: &str) -> Option<String> {
+    let mut bytes = Vec::with_capacity(body.len());
+    while !body.is_empty() {
+        if let Some(rest) = body.strip_prefix(r"\u{") {
+            let (hex, tail) = rest.split_once('}')?;
+            bytes.push(u8::from_str_radix(hex, 16).ok()?);
+            body = tail;
+        } else if let Some(rest) = body.strip_prefix("\"\"") {
+            bytes.push(b'"');
+            body = rest;
+        } else {
+            let ch = body.chars().next()?;
+            bytes.push(u8::try_from(ch).ok()?);
+            body = &body[ch.len_utf8()..];
+        }
+    }
+    String::from_utf8(bytes).ok()
+}
+
 fn sexpr_to_json(node: &SExpr) -> Option<JsonVal> {
     match node {
         SExpr::Atom(s) if s == "true" => Some(JsonVal::Bool(true)),
         SExpr::Atom(s) if s == "false" => Some(JsonVal::Bool(false)),
         SExpr::Atom(s) if s.len() >= 2 && s.starts_with('"') && s.ends_with('"') => {
-            Some(JsonVal::Str(s[1..s.len() - 1].replace("\"\"", "\"")))
+            decode_smt_string(&s[1..s.len() - 1]).map(JsonVal::Str)
         }
         SExpr::Atom(s) => s.parse::<i64>().ok().map(JsonVal::Int),
         SExpr::List(items) if items.len() == 2 => {

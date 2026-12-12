@@ -207,8 +207,15 @@ pub fn audit_brick_rules(
         let rep = verify_brick_z3(mbrick, schema, all_bricks, None)?;
         if rep.ok {
             survived.push(mname.clone());
-        } else {
+        } else if matches!(rep.failed_code.as_deref(), Some("Z001_INT_OVERFLOW" | "Z002_DIV_ZERO"
+            | "Z003_LOOP_BOUNDS" | "Z004_INDEX_BOUNDS" | "Z010_SPEND_LIMIT" | "Z020_POSTCONDITION"
+            | "Z022_CALLEE_PRECONDITION" | "Z023_FIELD_RANGE" | "Z023_CLAMP_RANGE")) {
             killed += 1;
+        } else {
+            return Err(MirageError::new(
+                rep.failed_code.as_deref().unwrap_or("R002_INCONCLUSIVE"),
+                format!("Could not establish an obligation violation for {mname}"),
+            ));
         }
     }
     let ok = survived.is_empty();

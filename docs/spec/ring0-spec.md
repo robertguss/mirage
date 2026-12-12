@@ -129,13 +129,17 @@ Every checked Brick compiles into `CanonicalBrick` whose hash payload:
 1. **Modular-Contract Z3 (`mirage check --z3`):**
    - Translates scalar/boolean/record/enum/bounded-loop IR into SMT-LIB2 and invokes `z3 -in -smt2` with explicit per-query timeout (`2_000 ms`).
    - **Never inlines callees:** replaces `Call(callee, args)` with an uninterpreted result constrained by `callee.requires(args)` (checked as assertion!) and `callee.ensures(args, res)` (assumed as axiom!).
-   - Checks: `i64` overflow/underflow (`Z001`), division/modulo by zero (`Z002`), negative/excessive loop bounds (`Z003`), `Bytes`/`List` index bounds (`Z004`), `budget_spend` non-negative & within `spend_limit` (`Z010`), brick `ensures` postconditions (`Z020`), migration conservation predicates (`Z021`), callee preconditions (`Z022`), schema record field range bounds `Int[LO..=HI]` (`Z023_FIELD_RANGE`, automatically assumed on `declare_ty`/`map_get` loads and validated at `Value::from_json` with `E011_FIELD_RANGE` + VOPR generation), and `int_clamp` ordering (`Z023_CLAMP_RANGE`).
+   - Checks: `i64` overflow/underflow (`Z001`), division/modulo by zero (`Z002`), negative/excessive loop bounds (`Z003`), `Bytes`/`List` index bounds (`Z004`), `budget_spend` non-negative & within `spend_limit` (`Z010`), brick `ensures` postconditions (`Z020`), migration conservation predicates (`Z021`), callee preconditions (`Z022`), schema record field range bounds `Int[LO..=HI]` (`Z023_FIELD_RANGE`, automatically assumed on `declare_ty`/`map_get` loads and validated at `Value::from_json` with `E011_FIELD_RANGE` + VOPR generation), and `lo <= hi` for both `int_clamp` and `sanitize_int_range` (`Z023_CLAMP_RANGE`). Reversed bounds raise `E009_BOUNDS` during evaluation.
+   - For strings, `str_len`, `pii_len` and `untrusted_len` count UTF-8 bytes. For example, `str_len("é")` returns 2. The verifier encodes each byte as one SMT character and constrains symbolic strings to valid UTF-8.
    - Returns exact concrete counterexample inputs (`sat` model) AND non-hashed source spans (`failed_span: {line, col}`, `"at line L:C"` in `failed_desc`) on failure without altering canonical `merkle_hash`; `unknown`/`timeout` emits `Z009_SOLVER_TIMEOUT` and NEVER shrinks bindings into holes.
 2. **Loose-Spec JSON → Z3 Ambiguity Prober (`mirage spec-probe`):**
-   - Compiles declarative Loose-Spec JSON (`inputs`, `preconditions`, `rules`, `allowed_outputs`) into Z3 and queries `exists x, o1, o2: spec(x, o1) && spec(x, o2) && o1 != o2`.
+   - Compiles declarative Loose-Spec JSON (`inputs`, `preconditions`, `rules`, `allowed_outputs`) into Z3. All applicable rules must hold together. An input with no applicable rule permits any integer output.
+   - Checks for an admitted input with **no** permitted output before asking about multiple answers. A conflict returns `ok = realizable = unambiguous = false` and one `conflicting_input` object. An empty input domain yields the same flags with `conflicting_input = null`. For a spec with zero parameters, `{}` identifies the single input tuple.
+   - Otherwise `ok = realizable = true` and `conflicting_input = null`. The probe searches for two distinct permitted integer outputs on the same input. Only a negative result makes `unambiguous = true`. An undecided query returns `Z009_SOLVER_TIMEOUT`. Input and output witnesses must fit the JSON representation.
    - Supports **Dual-Translator Union** (`--union a.json b.json`): merges `allowed_outputs` from two independent AI translators before probing, achieving `100%` ambiguity recall even on compact models (Spike 08).
-   - Emits concrete minimal distinguishing questions `(inputs, output_a, output_b)` so ambiguous boundaries are pinned before coding begins.
-3. **Anti-Gaming Rule Auditor (`mirage audit-rules`):**
+   - Returns up to eight distinguishing questions `(inputs, output_a, output_b)` through the CLI and MCP. The count describes the returned sample. Z3 chooses the witnesses and does not minimize them.
+3. **Rule auditor (`mirage check --audit-rules`)**
+   - Counts a mutant as killed only after a failed verification obligation. An undecided solver query propagates an error.
    - Mutates candidate Bricks with planted vacuous/no-op/boundary-breaking mutants (`M_NOOP`, `M_DROP_CHECK`, `M_OFF_BY_ONE`, `M_LEAK_CONSERVATION`) and rejects weak/tautological specs with `R001_WEAK_SPEC`.
 
 ---
@@ -149,7 +153,9 @@ Every checked Brick compiles into `CanonicalBrick` whose hash payload:
   cas/<sha256>.json      (Immutable content-addressed CanonicalBrick & schema blobs)
   world.json             (Atomic-renamed root manifest: active hashes, candidate hashes, schema version, archetypes)
   snapshot.json          (Durable serialized World state per Box)
-  wal.jsonl              (Append-only deterministic event log + migration/rewind audit records)
+  snapshot_prev.json     (Rewind target while the manifest has previous active hashes)
+  checkpoint.undo        (Temporary undo record for commit and rewind)
+  wal.jsonl              (Lifecycle log, including published commit and rewind records)
   cables.jsonl           (Recorded external HTTP request/response boundary journal)
   scars.json             (Permanent auto-shrunk regression Scars — append-only, never deleted)
 ```
@@ -160,8 +166,10 @@ Every checked Brick compiles into `CanonicalBrick` whose hash payload:
 - `mirage fuzz [--seeds N]`: Clones live state in memory, replays ALL permanent `scars.json` first (`< 1 ms`, reporting actionable `matched_step_index`, `actual_http_status`, `actual_body_preview`, and `violated_predicate` on `ExploitReceipt` Scar blocks), replays `wal.jsonl` + `cables.jsonl` with **0 live network calls**, checks all `@archetype(Ledger)` / `@archetype(Queue)` Universal Laws + world invariants, and runs `N` (default `80`) deterministic seeded randomized VOPR schedules. Any failure delta-shrinks to a `1–6` event Scar with **per-tick causal cable trace** and appends it permanently to `scars.json`.
 - `mirage probe-trace (--file <path> | --stdin)`: Autonomous AI QA fuzzer endpoint — executes a candidate JSON event sequence against a shadow clone; any invariant break auto-shrinks and crystallizes a permanent Scar.
 - `mirage migrate --from <v1> --to <v2>`: Z3-proves per-record migration conservation, executes shadow migration across 100% of live `snapshot.json` accounts/state, replays recorded HTTP cables (`0` live network hits, zero non-upgraded wire drift), writes atomic cutover + WAL rollback checkpoint.
-- `mirage commit`: Succeeds ONLY when `fuzz_passed_hashes == candidate_hashes`. Atomically flips `active_hashes` under `flock`.
-- `mirage rewind`: Bit-for-bit rollback to previous snapshot + `active_hashes` in `< 1 ms`, recording an immutable `REWIND` entry in `wal.jsonl`.
+- `mirage commit` requires approval of the current candidate hashes against the current Scar set. It saves the prior code and snapshot for one rewind.
+- `mirage rewind` consumes that checkpoint, restores the code and business state, resets the candidate and clears approval. Revocations, spent budget and Scars remain in force. In-memory switching time excludes durable I/O.
+
+Both operations update the manifest, snapshots and lifecycle log under the world lock. If `checkpoint.undo` survives interruption, reopening restores the prior revision and removes only the uncommitted log suffix. Success requires a directory sync after removing the undo record. See the [recovery protocol and assumptions](../plans/formal-verification.md#crash-consistency-for-commit-and-rewind).
 
 ---
 

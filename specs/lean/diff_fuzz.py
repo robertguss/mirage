@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
 """Diffo-style differential fuzzer: Lean 4 MirageCore vs. Rust crates/mirage-{lang,world}.
 
-Generates 1,200+ randomized valid and adversarial Mirage programs covering:
+Generates 1,000 seeded programs. Use --z3 to also check UTF-8 and range contracts.
   - Checked i64 arithmetic (incl. I64_MIN/-1, negation overflow, div/mod zero, short-circuit &&/||)
   - Strings (len, eq, ==, concat, contains, starts_with, ends_with)
   - Option<T> (Some, None, match, option_is_some, option_unwrap_or)
-  - Result<T, E> (Ok, Err, match)
   - Records, field access, and Record { ..base, field: v } spread
   - Enums and exhaustive/non-exhaustive match
   - Bounded for-fold loops (valid + fuel exceeded + untrusted-bound CaMeL isolation)
@@ -16,10 +15,12 @@ Generates 1,200+ randomized valid and adversarial Mirage programs covering:
 """
 from __future__ import annotations
 
+import argparse
 import json
 import random
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import Any
@@ -50,7 +51,7 @@ def ty_str(t: dict[str, Any]) -> str:
 
 
 def lit_str(s: str) -> str:
-    return json.dumps(s)
+    return json.dumps(s, ensure_ascii=False)
 
 
 def expr_str(e: dict[str, Any]) -> str:
@@ -152,7 +153,7 @@ def val_to_rust_json(v: dict[str, Any]) -> Any:
     raise ValueError(f"unknown val: {v}")
 
 
-def render_mirage_source(case: dict[str, Any]) -> str:
+def render_mirage_source(case: dict[str, Any], contract: str = "") -> str:
     lines: list[str] = []
     schema = case.get("schema", {})
     for en in schema.get("enums", []):
@@ -161,7 +162,8 @@ def render_mirage_source(case: dict[str, Any]) -> str:
         fs = ", ".join(f"{f['k']}: {ty_str(f['ty'])}" for f in rec["fields"])
         lines.append(f"record {rec['name']} {{ {fs} }}")
     params = ", ".join(f"{p['name']}: {ty_str(p['ty'])}" for p in case["params"])
-    lines.append(f"brick {case['name']}({params}) -> {ty_str(case['return_ty'])} {{")
+    clause = f" {contract}" if contract else ""
+    lines.append(f"brick {case['name']}({params}) -> {ty_str(case['return_ty'])}{clause} {{")
     lines.append(f"  {expr_str(case['body'])}")
     lines.append("}")
     return "\n".join(lines)
@@ -448,6 +450,50 @@ def build_corpus(seed: int = 20261211) -> list[tuple[str, dict[str, Any]]]:
     return cases
 
 
+def contract_cases():
+    for i, text in enumerate(["", "abc", "é", "e\u0301", "界", "🦀", "é界🦀"]):
+        size = len(text.encode("utf-8"))
+        for suffix in ("", "界"):
+            arg = E_BI("str_concat", E_VAR("s"), E_STR(suffix)) if suffix else E_VAR("s")
+            n = size + len(suffix.encode("utf-8"))
+            case = make_case(f"utf8_{i}_{len(suffix)}", [("s", T_STR)], T_INT, E_BI("str_len", arg), [V_STR(text)])
+            req = f"requires s == {lit_str(text)}"
+            wrong = len(text + suffix) if n != len(text + suffix) else n + 1
+            yield case, {"ok": True, "value": n}, [
+                (f"{req} ensures result == {n}", None),
+                (f"{req} ensures result == {wrong}", "Z020_POSTCONDITION"),
+            ]
+
+    for x, lo, hi in [(1, 2, 4), (3, 2, 4), (5, 2, 4), (3, 4, 4), (3, 6, 2)]:
+        body = E_BI("unwrap_trusted", E_BI("sanitize_int_range", E_VAR("u"), E_INT(lo), E_INT(hi)))
+        case = make_case(f"range_{x}_{lo}_{hi}", [("u", T_UNTRUSTED(T_INT))], T_INT, body, [V_INT(x)])
+        if lo > hi:
+            yield case, {"ok": False, "stage": "eval", "code": "E009_BOUNDS"}, [("", "Z023_CLAMP_RANGE")]
+        else:
+            yield case, {"ok": True, "value": max(lo, min(x, hi))}, [
+                (f"ensures result >= {lo} && result <= {hi}", None),
+            ]
+
+
+def check_contracts(cases, results) -> None:
+    count = 0
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "contract.mir"
+        for ((label, case), expected, checks), actual in zip(cases, results, strict=True):
+            if actual != expected:
+                raise AssertionError(f"{label}: expected {expected}, got {actual}")
+            for contract, error in checks:
+                path.write_text(render_mirage_source(case, contract), encoding="utf-8")
+                run = subprocess.run([str(RUST_BIN), "check", str(path), "--z3"], capture_output=True, text=True)
+                if run.returncode != int(error is not None):
+                    raise AssertionError(f"{label}: {run.stdout} {run.stderr}")
+                report = json.loads(run.stdout)["bricks"][0]["z3"]
+                if not report["obligations_checked"] or report["failed_code"] != error or report["ok"] != (error is None):
+                    raise AssertionError(f"{label}: unexpected Z3 report {report}")
+                count += 1
+    print(f"CONTRACT_CHECKS oracle_cases={len(cases)} z3_checks={count}")
+
+
 def main() -> int:
     if not LEAN_BIN.exists():
         print(f"ERROR: Lean oracle binary missing at {LEAN_BIN}", file=sys.stderr)
@@ -456,7 +502,12 @@ def main() -> int:
         print(f"ERROR: Rust mirage binary missing at {RUST_BIN}", file=sys.stderr)
         return 2
 
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--z3", action="store_true", help="check UTF-8 and range contracts with Z3")
+    args = parser.parse_args()
     corpus = build_corpus()
+    contracts = list(contract_cases()) if args.z3 else []
+    corpus.extend(case for case, _, _ in contracts)
     lean_payload = [c for _, c in corpus]
     rust_payload = [
         {"source": render_mirage_source(c), "brick": c["name"], "args": [val_to_rust_json(a) for a in c["args"]]}
@@ -466,7 +517,7 @@ def main() -> int:
     t0 = time.perf_counter()
     lean_proc = subprocess.run(
         [str(LEAN_BIN)],
-        input=json.dumps(lean_payload),
+        input=json.dumps(lean_payload, ensure_ascii=False),
         text=True,
         capture_output=True,
         check=True,
@@ -477,7 +528,7 @@ def main() -> int:
     t1 = time.perf_counter()
     rust_proc = subprocess.run(
         [str(RUST_BIN), "diff-oracle"],
-        input=json.dumps(rust_payload),
+        input=json.dumps(rust_payload, ensure_ascii=False),
         text=True,
         capture_output=True,
         check=True,
@@ -515,6 +566,8 @@ def main() -> int:
         for label, lr, rr, src, args in mismatches[:10]:
             print(f"\nMISMATCH [{label}]:\n  LEAN: {lr}\n  RUST: {rr}\n  ARGS: {args}\n  SRC:\n{src}")
         return 1
+    if contracts:
+        check_contracts(contracts, lean_out[-len(contracts):])
     return 0
 
 

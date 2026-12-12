@@ -3,7 +3,7 @@ use mirage_core::json::{JsonVal, parse_json};
 use mirage_ir::hash::compute_schema_hash;
 use mirage_ir::ir::CanonicalBrick;
 use mirage_ir::project::{project_brick_r4, project_brick_signature_r4};
-use mirage_ir::types::Schema;
+use mirage_ir::types::{Schema, Ty};
 use mirage_lang::checker::{CheckOptions, CheckedModule, check_source};
 use mirage_world::cas::{WorldManifest, WorldStore, sorted_scar_ids};
 use mirage_world::eval::{
@@ -13,7 +13,7 @@ use mirage_world::fuzz::{
     SplitMix64, TraceRunOutcome, TraceStep, gen_random_value_for_ty, run_vopr_fuzz_opts,
 };
 use mirage_world::reality::{clone_world, diff_reality_wal, trace_brick_branches};
-use mirage_z3::frame_proof::prove_frame_equivalence_z3;
+use mirage_z3::frame_proof::{FrameProofReport, prove_frame_equivalence_z3};
 use mirage_z3::loose_spec::{merge_loose_specs, probe_loose_spec};
 use mirage_z3::rule_audit::audit_brick_rules;
 use mirage_z3::verify::verify_brick_z3;
@@ -671,6 +671,62 @@ pub fn cmd_world_why_not(
     ]))
 }
 
+fn frame_input(
+    name: &str,
+    ty: &Ty,
+    model: &BTreeMap<String, JsonVal>,
+    schema: &Schema,
+) -> Option<JsonVal> {
+    match ty {
+        Ty::Int | Ty::Bool | Ty::Budget | Ty::Str => model.get(name).cloned(),
+        Ty::Enum(en) => {
+            let index = usize::try_from(model.get(name)?.as_i64()?).ok()?;
+            Some(JsonVal::Str(schema.enums.get(en)?.variants.get(index)?.clone()))
+        }
+        Ty::Record(rn) => {
+            let mut fields = BTreeMap::new();
+            for (key, field_ty) in &schema.records.get(rn)?.fields {
+                fields.insert(key.clone(), frame_input(&format!("{name}__{key}"), field_ty, model, schema)?);
+            }
+            Some(JsonVal::Obj(fields))
+        }
+        Ty::Trusted(t) | Ty::Pii(t) | Ty::Untrusted(t) => frame_input(name, t, model, schema),
+        Ty::Option(t) => {
+            if model.get(&format!("{name}__is_some"))?.as_bool()? {
+                Some(JsonVal::obj(vec![("some", frame_input(&format!("{name}__val"), t, model, schema)?)]))
+            } else {
+                Some(JsonVal::Null)
+            }
+        }
+        Ty::Result(a, b) => {
+            let ok = model.get(&format!("{name}__is_ok"))?.as_bool()?;
+            let (tag, t) = if ok { ("ok", a) } else { ("err", b) };
+            Some(JsonVal::obj(vec![(tag, frame_input(&format!("{name}__{tag}"), t, model, schema)?)]))
+        }
+        Ty::Bytes | Ty::List(_) | Ty::Map(_, _) => None,
+    }
+}
+
+fn replay_frame(
+    report: &FrameProofReport,
+    old: &CanonicalBrick,
+    new: &CanonicalBrick,
+    schema: &Schema,
+    bricks: &BTreeMap<String, CanonicalBrick>,
+) -> Option<bool> {
+    let mut args = Vec::new();
+    for (name, ty) in old.param_names.iter().zip(&old.param_types) {
+        let input = frame_input(name, ty, &report.witness, schema)?;
+        args.push(Value::from_json(&input, ty, schema).ok()?);
+    }
+    let a = eval_brick_requires(old, &args, bricks).ok()?;
+    let b = eval_brick_requires(new, &args, bricks).ok()?;
+    if report.status == "DOMAIN_CHANGED" {
+        return Some(a != b);
+    }
+    Some(a && b && eval_brick(old, args.clone(), bricks).ok()? != eval_brick(new, args, bricks).ok()?)
+}
+
 pub fn cmd_world_diff_reality(
     dir: &Path,
     box_filter: Option<&str>,
@@ -683,8 +739,8 @@ pub fn cmd_world_diff_reality(
         let m = store.load_manifest()?;
         let schema = store.load_schema(&m.schema_hash)?;
         let mut all_bricks = store.load_bricks_map(&m.active_hashes)?;
-        for (k, v) in store.load_bricks_map(&m.candidate_hashes)? {
-            all_bricks.insert(k, v);
+        for v in store.load_bricks_map(&m.candidate_hashes)?.into_values() {
+            all_bricks.insert(v.merkle_hash.clone(), v);
         }
         for (slot_id, cand_h) in &m.candidate_hashes {
             if let Some(bf) = box_filter {
@@ -694,7 +750,12 @@ pub fn cmd_world_diff_reality(
             if box_filter.is_none() && act_h == cand_h { continue; }
             let old_b = store.load_brick(act_h)?;
             let new_b = store.load_brick(cand_h)?;
-            let rep = prove_frame_equivalence_z3(&old_b, &new_b, &schema, &all_bricks, None)?;
+            let mut rep = prove_frame_equivalence_z3(&old_b, &new_b, &schema, &all_bricks, None)?;
+            if matches!(rep.status.as_str(), "DIVERGENCE_WITNESS" | "DOMAIN_CHANGED")
+                && replay_frame(&rep, &old_b, &new_b, &schema, &all_bricks) != Some(true)
+            {
+                rep.status = "UNCONFIRMED_WITNESS".to_owned();
+            }
             frame_proofs.insert(slot_id.clone(), rep.to_json());
         }
     }

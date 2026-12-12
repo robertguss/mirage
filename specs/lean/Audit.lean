@@ -1,0 +1,45 @@
+import MirageCore
+import Lean
+
+-- Keep the published result names in the build contract.
+#check MirageCore.pii_cannot_assign_non_pii
+#check MirageCore.camel_untrusted_cannot_assign_trusted
+#check MirageCore.camel_trust_literal_rejects_untrusted
+#check MirageCore.camel_budget_spend_rejects_untrusted
+#check MirageCore.camel_sanitize_int_range_rejects_untrusted_bounds
+#check MirageCore.pii_direct_eq_rejected
+#check MirageCore.camel_for_control_isolation
+#check MirageCore.budget_no_use_after_move
+#check MirageCore.budget_let_rejects_unconsumed
+#check MirageCore.budget_spend_conservation
+#check MirageCore.budget_spend_rejects_overspend
+#check MirageCore.budget_spend_rejects_negative
+#check MirageCore.guard_desugar_eval_equiv
+#check MirageCore.checked_i64_neg_min_overflows
+#check MirageCore.checked_i64_div_min_neg1_overflows
+#check MirageCore.alpha_rename_let_var_ir_identical
+#check MirageCore.pii_noninterference_tini
+#check MirageCore.camel_dynamic_integrity_tini
+#check MirageCore.checkExprAux_sound
+#check MirageCore.checkExprAux_stack_eq
+#check MirageCore.checkExprAux_type_safety
+#check MirageCore.checkExprAux_pii_noninterference
+#check MirageCore.checkExprAux_camel_integrity
+#check MirageCore.checkBrick_type_safety
+#check MirageCore.checkBrick_pii_noninterference
+#check MirageCore.checkBrick_camel_integrity
+
+open Lean in
+run_cmd do
+  let env ← getEnv
+  let mut count : Nat := 0
+  for (name, info) in env.constants do
+    let some idx := env.getModuleIdxFor? name | continue
+    unless (`MirageCore).isPrefixOf env.header.moduleNames[idx.toNat]! do continue
+    if info.isAxiom then throwError "Unexpected axiom {name}"
+    unless info.isTheorem do continue
+    for ax in ← collectAxioms name do
+      unless #[`propext, `Classical.choice, `Quot.sound].contains ax do
+        throwError "{name} depends on unapproved axiom {ax}"
+    count := count + 1
+  logInfo m!"Checked axiom dependencies of {count} MirageCore theorems (including generated lemmas)"

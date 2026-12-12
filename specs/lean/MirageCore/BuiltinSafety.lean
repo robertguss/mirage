@@ -1,0 +1,162 @@
+import MirageCore.Soundness
+
+namespace MirageCore
+
+set_option maxHeartbeats 8000000
+set_option maxRecDepth 4096
+
+-- Invert checked arguments in evaluation order. Only successful arguments
+-- advance to the next one. Each trap is propagated by the evaluator.
+macro "oneArg " h:ident ha:ident ta:ident va:ident : tactic =>
+  `(tactic| (
+    startEval $h $ha f env he
+    simp only [CheckOut.fromSub, evalIr, evalArgsAux]
+    runSub $ta f he $va))
+macro "twoArgs " h:ident ha:ident ta:ident hb:ident tb:ident va:ident vb:ident : tactic =>
+  `(tactic| (
+    rw [($ha)] at $hb:ident $tb:ident
+    startEval $h $hb f env he
+    simp only [CheckOut.fromTwo, evalIr, evalArgsAux]
+    runSub $ta f he $va
+    runSub $tb f he $vb))
+
+theorem builtin_safe {s : Schema} {n : Nat} (ih : Sound s (checkExprAux s n))
+    {st op args ex o} (h : checkExprAux s (n+1) st (.builtin op args) ex = .ok o) :
+    o.state.stack = st.stack ∧ Typed s st.stack o.ir o.ty := by
+  simp only [checkExprAux] at h
+  split at h
+  case h_1 | h_29 =>
+    subcheck h ih a ha ta
+    assign h ta
+    oneArg h ha ta va
+    cases va
+    exact ValHasTy.int
+  case h_2 | h_3 | h_4 | h_5 | h_6 | h_7 | h_8 | h_28 =>
+    subcheck h ih a ha ta
+    assign h ta
+    subcheck h ih b hb tb
+    assign h tb
+    repeat' first | contradiction | split at h
+    twoArgs h ha ta hb tb va vb
+    cases va
+    cases vb
+    first
+    | exact ValHasTy.bool
+    | exact ValHasTy.str
+    | exact ValHasTy.int
+    | simp only [bind, Except.bind, evalBuiltin, Val.asInt]; split
+      · exact True.intro
+      · exact ValHasTy.budget
+  case h_9 | h_22 =>
+    subcheck h ih a ha ta
+    assign h ta
+    subcheck h ih b hb tb
+    assign h tb
+    subcheck h ih c hc tc
+    assign h tc
+    repeat' first | contradiction | split at h
+    rw [hb, ha] at hc tc
+    rw [ha] at tb
+    startEval h hc f env he
+    simp only [CheckOut.fromThree, evalIr, evalArgsAux]
+    runSub ta f he va
+    runSub tb f he vb
+    runSub tc f he vc
+    cases va
+    cases vb
+    cases vc
+    try cases ‹ValHasTy _ _ .int›
+    simp only [bind, Except.bind, evalBuiltin, Val.asInt]
+    split
+    · exact True.intro
+    · first | exact ValHasTy.int | exact ValHasTy.trusted .int
+  case h_10 | h_13 | h_19 | h_20 | h_23 | h_25 =>
+    subcheck h ih a ha ta
+    split at h <;> try contradiction
+    rename_i hty
+    rw [hty] at ta
+    repeat' first | contradiction | split at h
+    oneArg h ha ta va
+    cases va <;> first
+      | exact ValHasTy.bool
+      | exact ValHasTy.int
+      | exact ValHasTy.str
+      | assumption
+      | cases ‹ValHasTy _ _ .str›; first | exact ValHasTy.int | exact ValHasTy.pii .int
+  case h_11 | h_14 | h_15 | h_16 | h_17 =>
+    subcheck h ih a ha ta
+    split at h <;> try contradiction
+    rename_i hty
+    rw [hty] at ta
+    try split at h <;> try contradiction
+    subcheck h ih b hb tb
+    assign h tb
+    twoArgs h ha ta hb tb va vb
+    cases va <;> first
+      | exact vb
+      | exact ValHasTy.bool
+      | simpa only [bind, Except.bind, evalBuiltin, Safe] using (by assumption : ValHasTy _ _ _)
+      | apply ValHasTy.list
+        simp only [List.mem_append, List.mem_singleton]
+        intro x hx
+        rcases hx with hx | rfl
+        · exact (by assumption : ∀ v ∈ _, ValHasTy _ v _) x hx
+        · assumption
+      | cases vb
+        simp only [bind, Except.bind, evalBuiltin, Val.asInt]
+        split
+        · first | exact True.intro | exact ValHasTy.optionNone
+        · split
+          · rename_i hx
+            have hm := List.mem_of_getElem? hx
+            have hv := (by assumption : ∀ v ∈ _, ValHasTy _ v _) _ hm
+            first | exact hv | exact ValHasTy.optionSome hv
+          · first | exact True.intro | exact ValHasTy.optionNone
+  case h_12 =>
+    split at h <;> try contradiction
+    cases Except.ok.inj h
+    refine ⟨rfl, ?_⟩
+    intro f env he
+    cases f
+    · exact True.intro
+    · exact ValHasTy.list (by simp)
+  case h_18 | h_24 =>
+    subcheck h ih a ha ta
+    repeat' first | contradiction | split at h
+    oneArg h ha ta va
+    first | exact ValHasTy.trusted va | exact ValHasTy.pii va
+  case h_21 =>
+    subcheck h ih a ha ta
+    assign h ta
+    split at h <;> try contradiction
+    oneArg h ha ta va
+    cases va
+    cases ‹ValHasTy _ _ .str›
+    exact ValHasTy.trusted .str
+  case h_26 =>
+    subcheck h ih a ha ta
+    split at h <;> try contradiction
+    split at h <;> try contradiction
+    all_goals
+      subcheck h ih b hb tb
+      assign h tb
+      twoArgs h ha ta hb tb va vb
+      exact ValHasTy.pii .bool
+  case h_27 =>
+    split at h <;> try contradiction
+    split at h <;> try contradiction
+    rename_i idx b hl
+    split at h <;> try contradiction
+    rename_i ht
+    split at h <;> try contradiction
+    have ta := typed_var (s := s) hl
+    have heq : b.ty = .budget := by
+      cases hb : b.ty <;> rw [hb] at ht <;> first | rfl | exact absurd rfl ht
+    rw [heq] at ta
+    have ha : st.stack = st.stack := rfl
+    oneArg h ha ta va
+    cases va
+    exact ValHasTy.int
+  case h_30 => contradiction
+
+end MirageCore

@@ -1,0 +1,131 @@
+# Formal verification implementation plan
+
+The [audit](../audits/formal-verification.md) records the baseline at `13ccd03` on 12 December 2026. This page records the follow-up implementation and the remaining proof boundaries.
+
+## Completed fixes
+
+Run [the complete suite](../../specs/check.sh) from the repository root with Cargo, Python 3, Lean 4.36.0 via Lake, Kani, Java and Z3 on PATH. The TLC script checks the jar checksum. On this VM the run used the following Java limits.
+
+```sh
+JAVA_TOOL_OPTIONS="-Xmx5g -XX:ActiveProcessorCount=4" bash specs/check.sh
+```
+
+| Evidence | Result on the updated tree |
+| --- | --- |
+| [Rust workspace](../../crates/mirage-cli/tests/verification_regressions.rs) and [gateway](../../spikes/11-multitenant-rbac-gateway/test_spike11.py) | 54 tests and 7 gateway stages passed with Z3 5.5.0 and 4.15.4. |
+| [Lean](../../specs/lean/check.sh) | Clean build. All imported MirageCore theorem dependencies checked. 1,019 Lean/Rust comparisons with zero differences and 33 contract checks on each Z3 version. |
+| [TLA+](../../specs/tla/check.sh) | Five positive configurations and fourteen expected failures. Eight independent trace mutations rejected. |
+| Kani | Six codec harnesses and five new Rust harnesses passed. The build warns of unsupported constructs outside the verified paths. |
+
+### 1. Restore the same checkpoint everywhere — P0
+
+[Live runtime](../../crates/mirage-world/src/organism.rs#L362) · [Persistent store](../../crates/mirage-world/src/cas.rs#L385) · [Rewind model](../../specs/tla/OrganismLifecycle.tla#L431)
+
+- [x] Add the audit's two rewind scenarios to Rust integration tests. Compare the live slot hash, manifest, actual return value, in-memory state and persisted snapshot. Reopen a second time to verify durability. Keep the same-process case as a control.
+- [x] Make the committed checkpoint authoritative across process boundaries. Restore both active brick maps and the business snapshot from the same revision when caches are missing. Prevent stale memory from overwriting restored data. Handle a failed store operation before publishing changes in memory.
+- [x] Check failed commit, rewind without a checkpoint, and restart between commit and rewind. Confirm that Scars, revocations and spent budget survive. Record the live program identity separately from the manifest in test observations.
+
+**Observed.** A separate three-process HTTP run served 2 with state 20 before restart, then 1 with state 10 after rewind and again after a second restart. The in-memory state and file agreed at each step. The daemon now prepares the restored program, dependencies and snapshot under the store lock. The three public runtime cache fields `prev_active_bricks`, `prev_all_active_bricks` and `prev_biz_snap` were removed. External Rust callers that accessed them must migrate. Opening a missing or invalid business snapshot returns an error. The tests cover clean restarts, rejected operations and missing checkpoint files. For interrupted operations, see [crash consistency](#crash-consistency-for-commit-and-rewind).
+
+### 2. Align executable operations with SMT — P0
+
+[SMT encoding](../../crates/mirage-z3/src/verify.rs#L568) · [Rust evaluator](../../crates/mirage-world/src/eval.rs#L346) · [Lean evaluator](../../specs/lean/MirageCore/Eval.lean#L50)
+
+- [x] Preserve the UTF-8 byte semantics shared by the evaluators. Encode byte length exactly where supported. If the input domain or operation cannot be represented faithfully, return an explicit unsupported result for the affected claim. Cover concatenation, symbolic strings, `pii_len` and `untrusted_len` as well as `str_len`.
+- [x] Match the Lean bounds error for reversed `sanitize_int_range` limits in Rust and add the matching SMT ordering obligation. Exercise below, inside and above the range, equal limits, reversed limits and dynamic bounds.
+- [x] Add a three-way regression suite. Evaluate concrete inputs in both oracles and compare with the corresponding postcondition verdict. Keep expected errors per stage so that rejecting every input cannot pass.
+
+**Observed.** The original 1,000 comparisons plus [19 targeted cases and 33 contract checks](../../specs/lean/diff_fuzz.py#L453) passed. Z3 now rejects 1 for the audited `é` example and proves 2. Each character in an SMT string represents one UTF-8 byte. The [domain constraint](../../crates/mirage-z3/src/utf8.smt2) restricts symbolic strings to valid encodings, and model decoding reconstructs the original string. Unused payloads of absent options and inactive result variants need no validity constraints. This keeps the Spike 11 frame query within the existing timeout.
+
+## Expanded proof coverage
+
+### 3. Frame equivalence and loose specifications
+
+- [x] [Frame comparisons](../../crates/mirage-z3/src/frame_proof.rs) now mean symmetric equivalence. For different hashes with matching signatures, check precondition definedness, old-domain satisfiability, then the exclusive OR of both domains. Either narrowing or widening yields `DOMAIN_CHANGED`. An empty old domain yields `EMPTY_OLD_DOMAIN`. Before certifying equal output terms, check each version’s verifier obligations independently. Identical hashes retain their separate identity result.
+- [x] Sequence length alone yields `UNSUPPORTED_OPAQUE` for changed list and byte outputs, including nested outputs. [CLI and MCP](../../crates/mirage-cli/src/commands.rs) replay proposed differences against the selected versions. Incomplete models, evaluation failures or unreproduced differences yield `UNCONFIRMED_WITNESS`. The lower-level SMT API returns solver witnesses before replay.
+- [x] Ported the [loose-specification fix](../../crates/mirage-z3/src/loose_spec.rs), [two tests](../../crates/mirage-cli/tests/ring0_integration.rs) and [specification changes](../spec/ring0-spec.md) from the earlier checkout. Check for an empty domain first, then an admitted input with no output, then ambiguity. The audit example now reports `owed=true` as a conflicting input.
+- [x] The [mutant auditor](../../crates/mirage-z3/src/rule_audit.rs) requires a failed verification obligation. A deterministic solver returning `unknown` makes both probing and rule auditing report `Z009_SOLVER_TIMEOUT` through the CLI and MCP.
+
+**Boundary.** The proof still depends on supported SMT operations, modular callee contracts and loop abstractions. Full sequence contents, asymmetric backward compatibility and general loop equivalence remain open.
+
+### 4. Require all Lean modules
+
+- [x] [MirageCore](../../specs/lean/MirageCore.lean) imports the soundness results. [The audit](../../specs/lean/Audit.lean) checks required declarations and inspects all imported MirageCore theorems, including generated lemmas. The only permitted dependencies are `propext`, `Classical.choice` and `Quot.sound`. The [runner](../../specs/lean/check.sh) checks every source under the library directory against Lean’s actual imports.
+- [x] An isolated build passed. Temporary negative fixtures each failed for the expected reason when a declaration was missing, a module was omitted, an axiom was introduced or a proof used a placeholder.
+
+### 5. Prove the executable Lean checker’s guarantees
+
+- [x] [Type safety](../../specs/lean/MirageCore/TypeSafety.lean) derives stack preservation and typed evaluation directly from successful checking. The induction covers 19 expression forms and 29 builtins. It handles [pattern exhaustiveness](../../specs/lean/MirageCore/MatchSafety.lean), [record order and spread](../../specs/lean/MirageCore/RecordSafety.lean), [loops and bindings](../../specs/lean/MirageCore/ControlSafety.lean) and parameter reversal.
+- [x] [Two-run agreement](../../specs/lean/MirageCore/Noninterference.lean) derives public-output PII noninterference and sanitizer-free trusted-output CaMeL integrity from the checker. Both runs must succeed. Inputs must agree on all arguments classified low by the selected policy. The whole argument is classified using the existing depth-16 containment predicates. No independent typing derivation for the generated IR is required.
+
+The schema must have distinct field names in each record. Type safety requires [well-typed inputs](../../specs/lean/MirageCore/Soundness.lean). The expression result holds for arbitrary checker and evaluator fuel. Brick evaluation uses 2,048 units. Overflow, division by zero, bounds, fuel and budget errors are allowed. Runtime type, missing-field and failed-match errors are excluded. Inspect the public results directly with `lake env lean Audit.lean` from `specs/lean` after building.
+
+- [ ] Relate depth-limited classification to an independently specified schema depth bound. Specify intentional sanitizer behavior, error observability and timing separately.
+- [ ] Prove whole-program budget conservation through branches, matches, loops and returns. Individual arithmetic operations are covered. The Lean results apply to the Lean core. Differential testing samples agreement with Rust.
+
+### 6. Connect recovery to observed execution
+
+[Recovery model](../../specs/tla/Recovery.tla) · [Shared rules](../../specs/tla/RecoveryRules.tla) · [Trace checker](../../specs/tla/validate_trace.py) · [Runtime observations](../../crates/mirage-world/src/organism.rs#L545)
+
+- [x] TLC explored 15,804 distinct recovery states with three program identities, two business-state values, up to two commits, restarts and rewind. Fault configurations violate `LiveAgreement` for stale live code and `CheckpointRestored` for a stale overwrite even when memory and disk agree.
+- [x] `bash specs/tla/check.sh --rust` checks same-process and reopened traces with 11 and 12 observations respectively. Spike 11 checks 19 observations. The trace self-test first accepts its positive control, then rejects eight mutations against named invariants.
+
+| Observed event | Checked relation |
+| --- | --- |
+| Every observation | The loaded slot hashes equal the active manifest. Domain-separated hashes of live business state and the independently read snapshot agree. Checkpoint evidence matches the presence flag. |
+| INIT and RESTART | Start each session at sequence 1 with an empty in-memory log. Restart retains the prior program, checkpoint, snapshot, candidate, approval, version and Sector 2 ledger. Other records advance the session sequence by one. |
+| STAGE, FUZZ_PASS, ROLLBACK_DRAFT, ADMIT_SCAR | Check candidate and approval changes while preserving active code and business state. |
+| COMMIT | Require prior approval. Save the previous program and snapshot, promote the candidate, retain approval, increment the version and clear the live log. |
+| REWIND | Restore the saved pair, reset the candidate, consume the checkpoint, clear approval and the live log, and advance the version. Commit and rewind preserve Scars, revocations and spending. |
+| SET_STATE, RESET_STATE, TX, EXCISE, REVOKE | Allow recorded business-state changes only on the first four. Check the budget and ledger constraints. Excision must remove its target and preserve survivor order relative to the reported drop set. |
+
+The runtime now maintains a private per-session observation counter. Construct it through `OrganismRuntime::open`. Trace write failures are surfaced to callers and can follow an already persisted action. Check the store before retrying. Use a fresh trace path when upgrading from traces that lack these fields. The first observation establishes a baseline. A continuous trace assumes one writer and no out-of-band store changes. These checks do not prove interrupted-write atomicity, trace completeness across lost sessions, the dependency closure of every slot or refinement of every [lifecycle action](../../specs/tla/OrganismLifecycle.tla).
+
+#### Crash consistency for commit and rewind
+
+[Transaction and recovery](../../crates/mirage-world/src/checkpoint.rs) · [Process tests](../../crates/mirage-world/src/checkpoint/tests.rs) · [TLC model](../../specs/tla/CrashConsistency.tla)
+
+A successful operation must survive a restart. After an interruption, reopening must yield either the complete prior revision or the complete new one. The revision includes the previous rewind target, candidate and approval metadata, business snapshot and lifecycle log. Scars, revocations and spent budget remain outside the rollback set.
+
+1. The store holds the world lock and checks for an unfinished operation. Live commit and rewind load the target code and dependencies before changing disk or memory.
+2. The store syncs a checksummed `checkpoint.undo` containing the exact prior manifest, both snapshot files when present and the byte length of `wal.jsonl`. Each atomic replacement syncs the file before rename and the directory afterward.
+3. The store writes the snapshots and manifest, appends and syncs the lifecycle entry, unlinks the undo record and syncs the directory before returning success. The runtime installs its prepared program after publication.
+4. If the undo record is present, recovery verifies its checksum and the newline at the saved log boundary before writing. It restores the files, truncates and syncs the log, then removes the record and syncs the directory. Interruption can repeat this procedure. An unverifiable record or missing log prefix blocks open. A lifecycle request that encounters `W012_RECOVERY` returns HTTP 503 and stops the daemon. Reopen and check the version before retrying an operation with an uncertain outcome.
+
+| Interruption | Expected result on reopen |
+| --- | --- |
+| Before the undo record is removed | Original files and log prefix, including the prior rewind target or its absence |
+| Between unlink and directory sync | A process exit retains the new revision. Power loss may expose either complete revision depending on whether the unlink persisted. |
+| After the directory sync, including after a success response | New revision and exactly one matching lifecycle entry |
+| During rollback | Repeat restoration until the original revision is complete |
+
+- [x] TLC explored 178 distinct states for one offline first commit, replacement commit or rewind, including torn appends and repeated interruptions during recovery. Removing the undo record early and skipping the saved snapshot each violate `CheckpointAtomic`. Skipping truncation violates `LogMatchesCheckpoint`. A premature acknowledgement violates `AcknowledgedSurvives`. `PublicationOrder` also checks the allowed outcome on each side of publication.
+- [x] Run `cargo test --locked -p mirage-world checkpoint::tests` for 28 single-interruption cases and 15 cases with a second exit during recovery. The test worker exits without unwinding. Torn appends are simulated by retaining seven bytes of the new entry. Each case reopens twice, checks loaded code, state, version, lifecycle log and ledger, then exercises the remaining rewind right. Additional tests cover invalid recovery data, an injected write error, a missing candidate brick and version exhaustion.
+
+**Gateway timing.** One run exceeded the 1,000 µs in-memory rewind threshold at 1,038 µs. Five consecutive repeats passed at 52–64 µs with the same threshold. Their durable rewinds took 6.6–7.1 ms. These samples do not establish a latency guarantee.
+
+**Limits.** This assumes one writer, a valid starting world, atomic same-directory rename and a filesystem that honors file and directory sync. TLC models power loss. Rust tests use process exits on a running filesystem. The checks do not cover media damage, arbitrary log-prefix corruption or concurrent out-of-band changes. The undo record temporarily duplicates the manifest and snapshots. Initialization, staging, fuzz approval, Scar admission, ordinary calls and excision do not use this transaction. A crash after publication can omit a diagnostic trace event. The trace checker still rejects an unexplained version change.
+
+- [ ] Reconcile the abstract retained log with the daemon’s session-local log. The durable lifecycle log, call history in `runtime_wal.jsonl` and diagnostic trace have separate roles. Restart clears the in-memory excision history.
+- [ ] Derive excision dependencies independently, check replayed state, and model the interval before Scar admission. Decide whether admission must be atomic.
+
+## Extend coverage
+
+### 7. Verify more of production Rust — P1
+
+[Codec entry points](../../crates/mirage-ir/src/codec.rs#L532) · [Evaluator](../../crates/mirage-world/src/eval.rs) · [Differential generator](../../specs/lean/diff_fuzz.py#L258)
+
+- [x] Five new Kani harnesses exercise production helpers. [Range and budget](../../crates/mirage-world/src/eval.rs) checks cover all signed 64-bit operands. UTF-8 covers one arbitrary Unicode scalar with unwind 5. [Quota charging](../../crates/mirage-world/src/organism.rs) checks the result against a wider sum and rejects overflow at maximum quota. [Rewind](../../crates/mirage-world/src/cas.rs) checks the generic manifest transition with two symbolic byte-sized slot identities, optional approvals and checkpoint, one symbolic Scar token and any signed 64-bit version. It checks unchanged fields on failure. It excludes allocation, serialization, locking and filesystem operations.
+- [ ] **Kani.** Add reverse operation-tag round trips, bounded type and IR trees, then bounded brick and schema encoding and decoding. Compare canonical bytes and semantic fields with explicit treatment of labels and source spans. Check successful full consumption and structured rejection of invalid encodings. Record byte, depth, allocation and unwind bounds per harness.
+- [ ] **Evaluator.** Extend to bounded expression evaluation and the event dependency calculation where feasible. Check reachability so overly restrictive assumptions cannot produce empty successes.
+- [ ] **Correspondence.** Maintain a Rust-to-Lean feature matrix for maps, bytes, calls, contracts, field bounds and resource limits. Add result construction and matching, nested records and options, mixed bindings, boundary depths and multiple deterministic seeds. Save minimized discrepancies with the seed and both oracle outputs.
+
+**Done when** each new property has a named passing harness or an explicit open limitation, and the differential report lists observed constructor and error coverage. Keep counts of proofs, bounded checks and sampled programs separate.
+
+### 8. Keep verification reproducible — start now, maintain throughout
+
+- [x] Added the [repository command](../../specs/check.sh).
+- [ ] Add CI jobs for the [baseline commands](../audits/formal-verification.md#reproduce-the-baseline). Build the Rust oracle before differential testing, provision the checksum-pinned TLC jar before Spike 11, and report unavailable tools as missing evidence. Record the commit, tool versions, configurations, bounds, seeds and results.
+- [ ] Link each roadmap claim to a concrete check and its assumptions. Reconcile the Ring 0 migration and auditing commands with the CLI. Keep the previous change-contract experiment as a candidate history-based fixture. Defer claims about general inductive loop equivalence until there is an actual induction check.
+
+**Decisions to record before expanding the claims.** Choose whether recovery may serve an older version that fails a known Scar, whether excision must teach a Scar atomically and whether a separate backward-compatibility mode is needed. The current frame verdict requires symmetric equivalence.

@@ -31,12 +31,15 @@ run_tlc() {
     local cfg="$1"
     local log_file="$2"
     rm -rf "${META_DIR:?}/"*
+    local module=OrganismLifecycle
+    if [[ "$cfg" == Recovery* ]]; then module=Recovery; fi
+    if [[ "$cfg" == Crash* ]]; then module=CrashConsistency; fi
     java -XX:+UseParallelGC -cp "${JAR_PATH}" tlc2.TLC \
         -workers auto \
         -deadlock \
         -metadir "${META_DIR}" \
         -config "${SPEC_DIR}/${cfg}" \
-        "${SPEC_DIR}/OrganismLifecycle.tla" > "${log_file}" 2>&1
+        "${SPEC_DIR}/${module}.tla" > "${log_file}" 2>&1
 }
 
 run_positive() {
@@ -53,6 +56,8 @@ run_positive() {
 run_positive "OrganismLifecycle.cfg"
 run_positive "OrganismTransitiveExcise.cfg"
 run_positive "OrganismProgress.cfg"
+run_positive "RecoveryNone.cfg"
+run_positive "CrashNone.cfg"
 
 run_negative() {
     local cfg="$1"
@@ -80,4 +85,21 @@ run_negative "OrganismBadScarRollback.cfg" "ScarMonotonicity"
 run_negative "OrganismBadExciseIndependent.cfg" "ExcisePreservesIndependent"
 run_negative "OrganismBadExciseDependent.cfg" "ExciseRemovesCausalCone"
 
-echo "==> ALL TLA+ CHECKS PASSED (3 positive + 8 negative controls)"
+run_negative "RecoveryStale.cfg" "LiveAgreement"
+run_negative "RecoveryOverwrite.cfg" "CheckpointRestored"
+
+run_negative "CrashEarlyClear.cfg" "CheckpointAtomic"
+run_negative "CrashLostPrevious.cfg" "CheckpointAtomic"
+run_negative "CrashSkipTruncate.cfg" "LogMatchesCheckpoint"
+run_negative "CrashEarlyAck.cfg" "AcknowledgedSurvives"
+
+if [[ "${1:-}" == "--rust" ]]; then
+    cd "${ROOT_DIR}"
+    cargo test --locked -p mirage-world checkpoint::tests
+    export TLA2TOOLS_JAR="${JAR_PATH}"
+    python3 specs/tla/validate_trace.py --self-test
+    MIRAGE_TLC_VALIDATOR="${SPEC_DIR}/validate_trace.py" cargo test --locked -p mirage-cli \
+        --test verification_regressions rewind_restores_code_and_snapshot_across_restarts -- --nocapture
+fi
+
+echo "==> ALL TLA+ CHECKS PASSED (5 positive + 14 negative controls)"

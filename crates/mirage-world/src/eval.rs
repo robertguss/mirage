@@ -343,7 +343,7 @@ impl<'a> Evaluator<'a> {
                 _ => Err(MirageError::new("E001_RUNTIME_TYPE", "bytes_get requires Bytes")),
             },
             BuiltinOp::BytesEq => Ok(Value::Bool(vals[0] == vals[1])),
-            BuiltinOp::StrLen => Ok(Value::Int(vals[0].as_str()?.len() as i64)),
+            BuiltinOp::StrLen => Ok(Value::Int(utf8_len(vals[0].as_str()?))),
             BuiltinOp::StrEq => Ok(Value::Bool(vals[0].as_str()? == vals[1].as_str()?)),
             BuiltinOp::StrConcat => Ok(Value::Str(format!("{}{}", vals[0].as_str()?, vals[1].as_str()?))),
             BuiltinOp::StrContains => Ok(Value::Bool(vals[0].as_str()?.contains(vals[1].as_str()?))),
@@ -351,14 +351,13 @@ impl<'a> Evaluator<'a> {
             BuiltinOp::StrEndsWith => Ok(Value::Bool(vals[0].as_str()?.ends_with(vals[1].as_str()?))),
             BuiltinOp::IntMin => Ok(Value::Int(vals[0].as_i64()?.min(vals[1].as_i64()?))),
             BuiltinOp::IntMax => Ok(Value::Int(vals[0].as_i64()?.max(vals[1].as_i64()?))),
-            BuiltinOp::IntClamp => {
+            BuiltinOp::IntClamp | BuiltinOp::SanitizeIntRange => {
                 let x = vals[0].as_i64()?;
                 let lo = vals[1].as_i64()?;
                 let hi = vals[2].as_i64()?;
-                if lo > hi {
-                    return Err(MirageError::new("E009_BOUNDS", format!("int_clamp invalid range [{lo}..={hi}]")));
-                }
-                Ok(Value::Int(x.clamp(lo, hi)))
+                checked_clamp(x, lo, hi).map(Value::Int).ok_or_else(|| {
+                    MirageError::new("E009_BOUNDS", format!("{} invalid range [{lo}..={hi}]", op.name()))
+                })
             }
             BuiltinOp::OptionIsSome => match &vals[0] {
                 Value::OptionSome(_) => Ok(Value::Bool(true)),
@@ -476,11 +475,23 @@ fn eval_map_builtin(op: BuiltinOp, mut vals: Vec<Value>) -> Result<(Value, u64),
     }
 }
 
+fn spend_budget(rem: i64, cost: i64) -> Option<i64> {
+    (cost >= 0 && cost <= rem).then(|| rem - cost)
+}
+
+fn checked_clamp(x: i64, lo: i64, hi: i64) -> Option<i64> {
+    (lo <= hi).then(|| x.clamp(lo, hi))
+}
+
+fn utf8_len(s: &str) -> i64 {
+    s.len() as i64
+}
+
 fn eval_security_builtin(op: BuiltinOp, mut vals: Vec<Value>) -> Result<Value, MirageError> {
     match op {
         BuiltinOp::TrustLiteral | BuiltinOp::UnwrapTrusted => Ok(vals.remove(0)),
         BuiltinOp::UntrustedLen => match &vals[0] {
-            Value::Str(s) => Ok(Value::Int(s.len() as i64)),
+            Value::Str(s) => Ok(Value::Int(utf8_len(s))),
             Value::Bytes(bs) => Ok(Value::Int(bs.len() as i64)),
             _ => Err(MirageError::new("E001_RUNTIME_TYPE", "untrusted_len requires Str/Bytes")),
         },
@@ -488,16 +499,10 @@ fn eval_security_builtin(op: BuiltinOp, mut vals: Vec<Value>) -> Result<Value, M
             let clean: String = vals[0].as_str()?.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
             Ok(Value::Str(clean))
         }
-        BuiltinOp::SanitizeIntRange => {
-            let v = vals[0].as_i64()?;
-            let lo = vals[1].as_i64()?;
-            let hi = vals[2].as_i64()?;
-            Ok(Value::Int(v.clamp(lo, hi)))
-        }
         BuiltinOp::RedactPii => Ok(Value::Str("[REDACTED]".to_string())),
         BuiltinOp::PiiWrap => Ok(vals.remove(0)),
         BuiltinOp::PiiLen => match &vals[0] {
-            Value::Str(s) => Ok(Value::Int(s.len() as i64)),
+            Value::Str(s) => Ok(Value::Int(utf8_len(s))),
             Value::Bytes(bs) => Ok(Value::Int(bs.len() as i64)),
             _ => Err(MirageError::new("E001_RUNTIME_TYPE", "pii_len requires Pii<Str|Bytes>")),
         },
@@ -506,10 +511,9 @@ fn eval_security_builtin(op: BuiltinOp, mut vals: Vec<Value>) -> Result<Value, M
         BuiltinOp::BudgetSpend => {
             let rem = vals[0].as_i64()?;
             let cost = vals[1].as_i64()?;
-            if cost < 0 || cost > rem {
-                return Err(MirageError::new("E010_BUDGET_EXHAUSTED", format!("Cannot spend {cost} from budget {rem}")));
-            }
-            Ok(Value::Budget(rem - cost))
+            spend_budget(rem, cost).map(Value::Budget).ok_or_else(|| {
+                MirageError::new("E010_BUDGET_EXHAUSTED", format!("Cannot spend {cost} from budget {rem}"))
+            })
         }
         _ => unreachable!(),
     }
@@ -583,4 +587,47 @@ pub fn eval_brick_ensures(
         }
     }
     Ok(true)
+}
+
+#[cfg(kani)]
+mod proofs {
+    use super::*;
+
+    #[kani::proof]
+    fn budget_conservation() {
+        let (rem, cost) = (kani::any(), kani::any());
+        match spend_budget(rem, cost) {
+            None => assert!(cost < 0 || cost > rem),
+            Some(next) => {
+                assert!(cost >= 0 && next >= 0 && next <= rem);
+                assert_eq!(next + cost, rem);
+            }
+        }
+    }
+
+    #[kani::proof]
+    fn clamp_contract() {
+        let (x, lo, hi) = (kani::any(), kani::any(), kani::any());
+        match checked_clamp(x, lo, hi) {
+            None => assert!(lo > hi),
+            Some(v) => {
+                assert!(lo <= v && v <= hi);
+                assert_eq!(v, if x < lo { lo } else if x > hi { hi } else { x });
+            }
+        }
+    }
+
+    #[kani::proof]
+    #[kani::unwind(5)]
+    fn utf8_scalar_length() {
+        let c: char = kani::any();
+        let mut buf = [0; 4];
+        let expected = match c as u32 {
+            0..=0x7f => 1,
+            0x80..=0x7ff => 2,
+            0x800..=0xffff => 3,
+            _ => 4,
+        };
+        assert_eq!(utf8_len(c.encode_utf8(&mut buf)), expected);
+    }
 }

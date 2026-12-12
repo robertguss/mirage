@@ -1,3 +1,4 @@
+use crate::checkpoint::{self, boundary};
 use mirage_core::error::MirageError;
 use mirage_core::fs_lock::{
     FileLock, append_jsonl, atomic_write_bytes, atomic_write_json, now_unix_ms,
@@ -24,6 +25,24 @@ pub struct WorldManifest {
     pub fuzz_passed_hashes: Option<BTreeMap<String, String>>,
     pub fuzz_passed_scars: Option<Vec<String>>,
     pub prev_active_hashes: Option<BTreeMap<String, String>>,
+}
+
+fn restore_checkpoint<H: Clone, S>(
+    version: &mut i64,
+    active: &mut H,
+    candidate: &mut H,
+    previous: &mut Option<H>,
+    approved: &mut Option<H>,
+    scars: &mut Option<S>,
+) -> Result<(), &'static str> {
+    let next = version.checked_add(1).ok_or("Manifest version exhausted")?;
+    let saved = previous.take().ok_or("No previous committed checkpoint available for rewind")?;
+    *active = saved.clone();
+    *candidate = saved;
+    *version = next;
+    *approved = None;
+    *scars = None;
+    Ok(())
 }
 
 impl WorldManifest {
@@ -171,7 +190,20 @@ impl WorldStore {
     }
 
     pub fn lock(&self) -> Result<FileLock, MirageError> {
-        FileLock::acquire(&self.root.join("lock"))
+        let guard = FileLock::acquire(&self.root.join("lock"))?;
+        checkpoint::recover(&self.root)?;
+        Ok(guard)
+    }
+
+    fn read_checkpoint<T>(&self, read: impl Fn() -> Result<T, MirageError>) -> Result<T, MirageError> {
+        if !checkpoint::pending(&self.root)? {
+            let result = read();
+            if !checkpoint::pending(&self.root)? {
+                return result;
+            }
+        }
+        let _guard = self.lock()?;
+        read()
     }
 
     pub fn init(
@@ -266,9 +298,11 @@ impl WorldStore {
     }
 
     pub fn load_manifest(&self) -> Result<WorldManifest, MirageError> {
-        let raw = fs::read_to_string(self.root.join("world.json"))
-            .map_err(|e| MirageError::new("W002_NOT_INIT", format!("Read world.json failed: {e}")))?;
-        WorldManifest::from_json(&parse_json(&raw)?)
+        self.read_checkpoint(|| {
+            let raw = fs::read_to_string(self.root.join("world.json"))
+                .map_err(|e| MirageError::new("W002_NOT_INIT", format!("Read world.json failed: {e}")))?;
+            WorldManifest::from_json(&parse_json(&raw)?)
+        })
     }
 
     pub fn save_manifest(&self, m: &WorldManifest) -> Result<(), MirageError> {
@@ -276,9 +310,11 @@ impl WorldStore {
     }
 
     pub fn load_snapshot(&self) -> Result<JsonVal, MirageError> {
-        let raw = fs::read_to_string(self.root.join("snapshot.json"))
-            .map_err(|e| MirageError::new("W002_NOT_INIT", format!("Read snapshot.json failed: {e}")))?;
-        parse_json(&raw)
+        self.read_checkpoint(|| {
+            let raw = fs::read_to_string(self.root.join("snapshot.json"))
+                .map_err(|e| MirageError::new("W002_NOT_INIT", format!("Read snapshot.json failed: {e}")))?;
+            parse_json(&raw)
+        })
     }
 
     pub fn load_scars(&self) -> Result<Vec<JsonVal>, MirageError> {
@@ -347,6 +383,14 @@ impl WorldStore {
     }
 
     pub fn commit_candidate(&self, next_snapshot: Option<&JsonVal>) -> Result<WorldManifest, MirageError> {
+        self.commit_with(next_snapshot, |_| Ok(())).map(|(m, ())| m)
+    }
+
+    pub(crate) fn commit_with<T>(
+        &self,
+        next_snapshot: Option<&JsonVal>,
+        prepare: impl FnOnce(&WorldManifest) -> Result<T, MirageError>,
+    ) -> Result<(WorldManifest, T), MirageError> {
         let _guard = self.lock()?;
         let mut m = self.load_manifest()?;
         let cur_scars = self.current_scar_ids()?;
@@ -359,16 +403,35 @@ impl WorldStore {
             ));
         }
         let cur_snap = self.load_snapshot()?;
-        atomic_write_json(&self.root.join("snapshot_prev.json"), &cur_snap)?;
-        if let Some(ns) = next_snapshot {
-            atomic_write_json(&self.root.join("snapshot.json"), ns)?;
-        }
         m.prev_active_hashes = Some(m.active_hashes.clone());
         m.active_hashes = m.candidate_hashes.clone();
-        m.version += 1;
-        self.save_manifest(&m)?;
-        self.append_wal("COMMIT", &m, &cur_scars)?;
-        Ok(m)
+        m.version = m.version.checked_add(1)
+            .ok_or_else(|| MirageError::new("W001_MANIFEST", "Manifest version exhausted"))?;
+        let prepared = prepare(&m)?;
+        checkpoint::publish(&self.root, || {
+            atomic_write_json(&self.root.join("snapshot_prev.json"), &cur_snap)?;
+            boundary("previous");
+            self.publish_checkpoint("COMMIT", &m, next_snapshot, &cur_scars)
+        })?;
+        Ok((m, prepared))
+    }
+
+    fn publish_checkpoint(
+        &self,
+        op: &str,
+        m: &WorldManifest,
+        snapshot: Option<&JsonVal>,
+        scars: &[String],
+    ) -> Result<(), MirageError> {
+        if let Some(value) = snapshot {
+            atomic_write_json(&self.root.join("snapshot.json"), value)?;
+            boundary("snapshot");
+        }
+        self.save_manifest(m)?;
+        boundary("manifest");
+        self.append_wal(op, m, scars)?;
+        boundary("wal");
+        Ok(())
     }
 
     pub fn rollback_draft(&self) -> Result<WorldManifest, MirageError> {
@@ -384,44 +447,47 @@ impl WorldStore {
     }
 
     pub fn rewind(&self) -> Result<WorldManifest, MirageError> {
+        self.rewind_with(|_, _| Ok(())).map(|(manifest, ())| manifest)
+    }
+
+    pub(crate) fn rewind_with<T>(
+        &self,
+        prepare: impl FnOnce(&WorldManifest, &JsonVal) -> Result<T, MirageError>,
+    ) -> Result<(WorldManifest, T), MirageError> {
         let _guard = self.lock()?;
         let mut m = self.load_manifest()?;
-        let Some(ph) = m.prev_active_hashes.take() else {
-            return Err(MirageError::new("W005_NO_REWIND", "No previous committed checkpoint available for rewind"));
-        };
-        let prev_snap_path = self.root.join("snapshot_prev.json");
-        if prev_snap_path.exists() {
-            let prev_raw = fs::read_to_string(&prev_snap_path)
-                .map_err(|e| MirageError::new("W005_NO_REWIND", format!("Read snapshot_prev failed: {e}")))?;
-            let prev_snap = parse_json(&prev_raw)?;
-            atomic_write_json(&self.root.join("snapshot.json"), &prev_snap)?;
-        }
-        m.active_hashes = ph.clone();
-        m.candidate_hashes = ph;
-        m.fuzz_passed_hashes = None;
-        m.fuzz_passed_scars = None;
-        m.version += 1;
+        restore_checkpoint(
+            &mut m.version, &mut m.active_hashes, &mut m.candidate_hashes,
+            &mut m.prev_active_hashes, &mut m.fuzz_passed_hashes, &mut m.fuzz_passed_scars,
+        ).map_err(|msg| MirageError::new("W005_NO_REWIND", msg))?;
+        let prev_raw = fs::read_to_string(self.root.join("snapshot_prev.json"))
+            .map_err(|e| MirageError::new("W005_NO_REWIND", format!("Read snapshot_prev failed: {e}")))?;
+        let prev_snap = parse_json(&prev_raw)?;
         let cur_scars = self.current_scar_ids()?;
-        self.save_manifest(&m)?;
-        self.append_wal("REWIND", &m, &cur_scars)?;
-        Ok(m)
+        let prepared = prepare(&m, &prev_snap)?;
+        checkpoint::publish(&self.root, || {
+            self.publish_checkpoint("REWIND", &m, Some(&prev_snap), &cur_scars)
+        })?;
+        Ok((m, prepared))
     }
 
     pub fn load_wal(&self) -> Result<Vec<JsonVal>, MirageError> {
-        let path = self.root.join("wal.jsonl");
-        if !path.exists() {
-            return Ok(Vec::new());
-        }
-        let raw = fs::read_to_string(&path)
-            .map_err(|e| MirageError::new("W009_WAL", format!("Read wal.jsonl failed: {e}")))?;
-        let mut out = Vec::new();
-        for line in raw.lines() {
-            let t = line.trim();
-            if !t.is_empty() {
-                out.push(parse_json(t)?);
+        self.read_checkpoint(|| {
+            let path = self.root.join("wal.jsonl");
+            if !path.exists() {
+                return Ok(Vec::new());
             }
-        }
-        Ok(out)
+            let raw = fs::read_to_string(&path)
+                .map_err(|e| MirageError::new("W009_WAL", format!("Read wal.jsonl failed: {e}")))?;
+            let mut out = Vec::new();
+            for line in raw.lines() {
+                let t = line.trim();
+                if !t.is_empty() {
+                    out.push(parse_json(t)?);
+                }
+            }
+            Ok(out)
+        })
     }
 
     fn append_wal(&self, op: &str, m: &WorldManifest, scar_ids: &[String]) -> Result<(), MirageError> {
@@ -446,5 +512,33 @@ impl WorldStore {
                 ("ts_ms", JsonVal::Int(now_unix_ms())),
             ]),
         )
+    }
+}
+
+#[cfg(kani)]
+mod proofs {
+    use super::*;
+
+    #[kani::proof]
+    fn rewind_manifest_contract() {
+        let mut version: i64 = kani::any();
+        let mut active: [u8; 2] = kani::any();
+        let mut candidate = kani::any();
+        let mut saved = kani::any();
+        let mut approved = kani::any();
+        let mut scars: Option<u8> = kani::any();
+        let before = (version, active, candidate, saved, approved, scars);
+        match restore_checkpoint(&mut version, &mut active, &mut candidate, &mut saved, &mut approved, &mut scars) {
+            Ok(()) => {
+                assert_eq!(version, before.0 + 1);
+                assert_eq!(Some(active), before.3);
+                assert_eq!(Some(candidate), before.3);
+                assert!(saved.is_none() && approved.is_none() && scars.is_none());
+            }
+            Err(_) => {
+                assert!(before.3.is_none() || before.0 == i64::MAX);
+                assert_eq!((version, active, candidate, saved, approved, scars), before);
+            }
+        }
     }
 }

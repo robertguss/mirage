@@ -14,7 +14,8 @@ Start here to navigate Mirage's vocabulary, thesis, empirical evidence, formal s
 
 ## Technical Specifications & Formal Models
 - [`spec/ring0-spec.md`](spec/ring0-spec.md) — Ring-0 grammar (`R4-E2` + Step 2 `guard`, `..base` spread, `Int[LO..=HI]` bounds, math/string builtins), alpha-equivalent de Bruijn Merkle IR, Layer-1 CaMeL/PII/Budget rules, Layer-2 Modular Z3 with spans, Layer-3 runtime + actionable Scar diffs, and JSON CLI + MCP server protocol *(retains pre-rename Phase-0 identifiers matching `crates/`)*.
-- [`../specs/tla/OrganismLifecycle.tla`](../specs/tla/OrganismLifecycle.tla) & [`../specs/tla/check.sh`](../specs/tla/check.sh) — **TLA+ Formal Protocol Model (`TLC` 2.19):** Exhaustively verifies `2.2M` distinct states across 12 Organism lifecycle & Two-Sector State invariants (incl. 3-hop transitive causal excision and liveness `EventuallyHardened`) plus 8 negative-control fault injections proving each invariant catches real implementation bugs.
+- [Formal verification audit](audits/formal-verification.md) and [implementation plan](plans/formal-verification.md) cover Lean 4, TLA+/TLC, Kani and Z3. They separate the `13ccd03` baseline from the expanded proofs, results and remaining gaps. Run [the full suite](../specs/check.sh) with `bash specs/check.sh`.
+- [TLA+ lifecycle model](../specs/tla/OrganismLifecycle.tla) and [TLC driver](../specs/tla/check.sh) check bounded lifecycle safety, conditional progress and eight deliberately faulty model variants.
 
 ## Independent Forensic Audits & Gate Reports
 - [`audits/spike-09-pilot-v3-audit.md`](audits/spike-09-pilot-v3-audit.md) — **Latest Forensic Audit:** Independent adversarial audit of Spike 09 Pilot v3 (`90` mutations, `90` Scars, `22` Strix scans, de-confounded Bet #1 & `R4-E2` ergonomics diagnosis).
