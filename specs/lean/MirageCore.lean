@@ -10,6 +10,7 @@ import MirageCore.CallFuel
 import MirageCore.Calls
 import MirageCore.CallAgreement
 import MirageCore.Embed
+import MirageCore.CallSafety
 import MirageCore.Theorems
 import MirageCore.TypeSafety
 import MirageCore.Noninterference

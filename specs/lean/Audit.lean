@@ -33,6 +33,9 @@ import Lean
 #check MirageCore.Calls.invoke_cost
 #check MirageCore.Calls.invoke_success
 #check MirageCore.Calls.invoke_typed
+#check MirageCore.Calls.Acyclic.iterations_safe
+#check MirageCore.Calls.Acyclic.program_safe
+#check MirageCore.Calls.Acyclic.checkProgram_safe
 #check MirageCore.Calls.invoke_pii_noninterference
 #check MirageCore.Calls.invoke_camel_integrity
 #check MirageCore.Calls.builtin_argument_failure
@@ -103,3 +106,55 @@ open MirageCore MirageCore.Calls in
   body.depth == 5 &&
     (match (eval [] 4 [] body.term).result with | .error "MODEL_DEPTH" => true | _ => false) &&
     (match (eval [] 5 [] body.term).result with | .ok (.int 4) => true | _ => false)
+
+namespace AcyclicTests
+open MirageCore MirageCore.Calls MirageCore.Calls.Acyclic
+
+private def inc : Declaration :=
+  { hash := "inc", params := [("n", .int)], result := .int
+    body := .core (.binary .add (.var "n") (.intLit 1)) }
+
+private def entry (body : Source) : Declaration :=
+  { hash := "entry", params := [], result := .int, body }
+
+-- Two nested calls each add a level to the depth-two core expression.
+#guard
+  let main := entry (.call "inc" [.call "inc" [.core (.intLit 40)]])
+  match checkProgram {} [inc, main] with
+  | .ok p =>
+    match p.sigs.lookup "entry", p.table.lookup "entry" with
+    | some sig, some brick =>
+      let run := fun d => (invoke (Calls.eval p.table d) brick []).result
+      sig.depth == 4 &&
+        (match run 3 with | .error "MODEL_DEPTH" => true | _ => false) &&
+        (match run 4 with | .ok (.int 42) => true | _ => false)
+    | _, _ => false
+  | _ => false
+
+private def rejects (code : String) (decls : List Declaration) : Bool :=
+  match checkProgram {} decls with
+  | .error e => e == code
+  | .ok _ => false
+
+#guard rejects "DUPLICATE_HASH" [inc, inc]
+#guard rejects "E005_CALLEE_MISSING" [entry (.call "entry" [])]
+#guard rejects "E005_CALLEE_MISSING" [entry (.call "inc" [.core (.intLit 0)]), inc]
+#guard rejects "E005_CALLEE_MISSING" [entry (.ifE (.core (.boolLit true))
+  (.core (.intLit 1)) (.call "missing" []))]
+#guard rejects "T011_ARITY" [inc, entry (.call "inc" [])]
+#guard rejects "T011_ARITY" [inc, entry (.call "inc" [.core (.intLit 0), .core (.intLit 1)])]
+#guard rejects "T001_TYPE_MISMATCH" [inc, entry (.call "inc" [.core (.boolLit true)])]
+#guard rejects "T001_TYPE_MISMATCH" [inc, { entry (.call "inc" [.core (.intLit 0)]) with result := .bool }]
+#guard rejects "T001_TYPE_MISMATCH" [inc, { entry (.core (.intLit 0)) with
+  pre := [.call "inc" [.core (.intLit 1)]] }]
+#guard rejects "T001_TYPE_MISMATCH" [{ inc with post := [.core (.var "result")] }]
+
+private def loop (cap : Int) (step : Source) : Declaration :=
+  entry (.fold "i" (.core (.intLit 0)) (.core (.intLit 2)) cap "acc" (.core (.intLit 0)) step)
+
+#guard rejects "F001_LOOP_FUEL_EXCEEDED" [loop 0 (.core (.var "acc"))]
+#guard rejects "F001_LOOP_FUEL_EXCEEDED" [loop (LOOP_FUEL_HARD_MAX + 1) (.core (.var "acc"))]
+#guard rejects "T001_TYPE_MISMATCH" [loop 2 (.core (.boolLit false))]
+#guard rejects "E005_CALLEE_MISSING" [loop 2 (.call "entry" [])]
+
+end AcyclicTests

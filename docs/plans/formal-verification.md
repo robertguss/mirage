@@ -13,7 +13,7 @@ JAVA_TOOL_OPTIONS="-Xmx5g -XX:ActiveProcessorCount=4" bash specs/check.sh
 | Evidence | Result on the updated tree |
 | --- | --- |
 | [Rust workspace](../../crates/mirage-cli/tests/verification_regressions.rs) and [gateway](../../spikes/11-multitenant-rbac-gateway/test_spike11.py) | 86 tests and 7 gateway stages passed with Z3 5.5.0 and 4.15.4. |
-| [Lean](../../specs/lean/check.sh) | Clean build. Checked 74 required declarations and the dependencies of 2,407 imported MirageCore theorems, including generated lemmas. 1,454 core comparisons and 1,402 decoded call executions agreed with Rust. All 115 contract checks passed on each Z3 version. |
+| [Lean](../../specs/lean/check.sh) | Clean build. Checked 77 required declarations and the dependencies of 2,484 imported MirageCore theorems, including generated lemmas. 1,454 core comparisons and 1,402 decoded call executions agreed with Rust. All 115 contract checks passed on each Z3 version. |
 | [TLA+](../../specs/tla/check.sh) | Six positive configurations and seventeen expected failures. Twenty independent trace mutations rejected. |
 | Kani | Twelve codec harnesses and twenty runtime harnesses passed. All 55 cover properties were reached. The build warns of unsupported constructs outside the verified paths. |
 
@@ -265,7 +265,7 @@ All 1,098 values and 304 errors matched. The `CALL_OUTCOMES` report separates su
 | Integer, Boolean, string and enum literals, variables, binary operators, lets and branches | All related terms, including short-circuit logic | Selected inputs and branches |
 | Options, results and matches | Both constructors of each type and all five pattern forms | Nested returned values, shadowing, enum branches and a missing arm |
 | Folds | Initializer, range limit, iteration and accumulator bindings | Repeated calls and invalid spans |
-| Calls and contracts | Separate dispatch and cost theorems. The core has no calls or contract execution. | Hash resolution, error order, preconditions, postconditions and exact body fuel |
+| Calls and contracts | Dispatch and cost theorems, plus [type safety for acyclic calls](#type-safety-for-acyclic-calls) in a separate Lean checker. | Hash resolution, error order, preconditions, postconditions and exact body fuel |
 | Unary operators | Negation and Boolean complement | Signed minimum, successful negation and Boolean fields |
 | Record construction and access | Ordered fields, arbitrary nested expressions, projections and errors | Nested calls, options, record names, first error and exact costs |
 | Builtins | All 39 Lean operators, arbitrary argument lists and first errors | Each operator occurs on a successful path. Tests compare values, first errors and fuel. |
@@ -273,7 +273,17 @@ All 1,098 values and 304 errors matched. The `CALL_OUTCOMES` report separates su
 
 **Negative controls.** In temporary copies, Lean rejected wrapping a value in `Ok` in place of `Some`, omitting the payload binding, charging for clauses and replacing the body value with zero after a successful postcondition. The decoded comparison independently rejected six changes to a nested result, a binder index, an enum pattern, a precondition, a postcondition and a failed call's fuel.
 
-**Boundary.** The 1,402 executions use scalar, byte sequence, scalar-list, map and budget entry arguments, a hand-written translation of decoded Rust IR, supplied hashes and a Lean recursion limit of 128. The runner rejects depth exhaustion. The proof does not verify this translation, the Rust dispatcher or hash computation. The transferred guarantees exclude calls inside the body. They do not establish that two runs both succeed, fail identically or consume equal fuel. Contract rejection can depend on inputs. Cyclic call graphs remain outside these checks.
+**Boundary.** The 1,402 executions use scalar, byte sequence, scalar-list, map and budget entry arguments, a hand-written translation of decoded Rust IR, supplied hashes and a Lean recursion limit of 128. The runner rejects depth exhaustion. The proof does not verify this translation, the Rust dispatcher or hash computation. The two-run guarantees require a body without calls. The separate type theorem below allows calls inside the body. They do not establish that two runs both succeed, fail identically or consume equal fuel. Contract rejection can depend on inputs. Cyclic call graphs remain outside these checks.
+
+#### Type safety for acyclic calls
+
+- [x] The [Lean checker](../../specs/lean/MirageCore/CallSafety.lean#L314) checks declarations in dependency order. Calls can appear in arguments, typed lets, branches, folds, preconditions and postconditions. Each core block goes through `checkExpr`. The checker requires the exact parameter types, argument count and result type. It rejects duplicate keys, forward references and cycles, even in unselected branches.
+- [x] [`checkProgram_safe`](../../specs/lean/MirageCore/CallSafety.lean#L366) proves that **every input declaration** resolves in the final table with its original parameter and return types. Given distinct field names in each record schema, typed inputs and at least the computed depth, invocation returns a value of the declared type, a core trap (overflow, division by zero, loop limit, bounds or budget) or a contract rejection. This excludes missing callees, arity errors, runtime type errors, missing fields, failed matches and model depth exhaustion. The depth bound takes the maximum across siblings and includes callee bodies and clauses. Body fuel remains a separate count.
+- [x] [`iterations_safe`](../../specs/lean/MirageCore/CallSafety.lean#L111) proves that every successful step preserves the accumulator type. Iterations reuse the same call depth. Calls can supply either range bound, the initializer or the step. The checker rejects invalid static caps and accumulator types flagged by `containsBudget`.
+- [x] The [audit](../../specs/lean/Audit.lean#L110) checks that two nested increments return 42 at depth four and exhaust the model at three. Fourteen negative cases cover duplicate keys, unresolved references, too many or too few arguments, wrong argument and result types, non-Boolean clauses, invalid loop caps and an ill-typed step.
+- [x] The [comparison](../../specs/lean/CheckCalls.lean#L155) independently rebuilds three Rust fixtures through the checker. All 20 ordered argument runs, 24 nested contract runs and 88 fold runs matched Rust at the computed depth, including first errors and body fuel. These 132 runs are a subset of the 1,402 decoded cases. Temporary changes to subtraction order, a postcondition and the order of step arguments broke the comparison. Omitting the callee depth broke the Lean proof.
+
+**Boundary.** This is a type-only composition checker for Lean. It accepts calls at the positions above. Other operators and matches can appear inside a core block, which contains no calls. The three fixtures use symbolic keys and hand-written source expressions. Cross-call privacy, trust and linear budget use, Rust compilation and hash computation remain outside the proof.
 
 #### Record order and input decoding
 
@@ -321,7 +331,8 @@ All 1,098 values and 304 errors matched. The `CALL_OUTCOMES` report separates su
 #### Remaining verification work
 
 - [ ] **Kani.** Extend the fixed layouts to variable tree shapes and owned mixed values. Connect the proofs to full type and expression dispatch, multiple records, contracts, hash checks and label restoration.
-- [ ] **Evaluator.** Extend checker soundness to calls inside a checked body. Start with acyclic tables, matching argument types and a result bound for each callee.
+- [x] **Evaluator.** Proved [type safety for acyclic calls](#type-safety-for-acyclic-calls), including nested arguments and contracts.
+- [ ] **Matches.** Allow calls in match scrutinees and arms. Prove that payload bindings have the expected types and replay the option, result and enum fixtures at the computed depth.
 - [ ] **Correspondence.** Extend the feature matrix to resource limits. Add nested structured entry arguments to the decoded call suite, boundary depths and multiple deterministic seeds. Save minimized discrepancies with the seed and both oracle outputs.
 
 **Done when** each new property has a named passing harness or an explicit open limitation, and the differential report lists observed constructor and error coverage. Keep counts of proofs, bounded checks and sampled programs separate.

@@ -1,6 +1,6 @@
 import Lean.Data.Json
 import Std.Data.TreeMap
-import MirageCore.Calls
+import MirageCore.CallSafety
 import MirageCore.MapKeys
 import MirageCore.BuiltinNames
 
@@ -148,12 +148,71 @@ decreasing_by
   all_goals try have lt := List.sizeOf_lt_of_mem (by assumption : _ ∈ _)
   all_goals first | omega | (cases f; simp_all; omega)
 
-def checkCalls (data : Json) : Except String (Nat × Json) := do
+/- Rebuild three Rust fixtures through the type checker independently of the
+   decoded table. Symbolic keys stand in for hashes. In the clauses fixture,
+   lets name call results and branches implement short-circuiting. This changes
+   syntax only inside contracts, where work is excluded from body fuel. -/
+namespace CheckedFixtures
+open MirageCore.Calls.Acyclic
+
+private def ordered : List Acyclic.Declaration :=
+  let xy : List (String × Ty) := [("x", .int), ("y", .int)]
+  [{ hash := "delta", params := xy, result := .int
+     body := .core (.binary .sub (.var "x") (.var "y")) },
+   { hash := "divide", params := [("x", .int)], result := .int
+     body := .core (.binary .div (.intLit 10) (.var "x")) },
+   { hash := "increment", params := [("y", .int)], result := .int
+     body := .core (.binary .add (.var "y") (.intLit 1)) },
+   { hash := "entry", params := xy, result := .int
+     body := .call "delta" [.call "divide" [.core (.var "x")],
+                            .call "increment" [.core (.var "y")]] }]
+
+private def contracts : List Acyclic.Declaration :=
+  let x : List (String × Ty) := [("x", .int)]
+  let unlessSkipped := fun term => Source.ifE (.core (.var "skip")) (.core (.boolLit true)) term
+  [{ hash := "probe", params := x, result := .int
+     pre := [.core (.binary .ge (.var "x") (.intLit 0))]
+     body := .core (.binary .div (.intLit 10) (.var "x"))
+     post := [.core (.binary .gt (.var "result") (.intLit 0))] },
+   { hash := "check", params := x, result := .bool
+     body := .letE "v" .int (.call "probe" [.core (.var "x")])
+       (.core (.binary .gt (.var "v") (.intLit 1))) },
+   { hash := "entry", params := [("x", .int), ("skip", .bool)], result := .int
+     pre := [unlessSkipped (.call "check" [.core (.var "x")])]
+     body := .core (.binary .sub (.var "x") (.intLit 2))
+     post := [unlessSkipped (.ifE (.call "check" [.core (.var "result")])
+       (.core (.binary .ne (.var "result") (.intLit 3))) (.core (.boolLit false)))] }]
+
+private def folding : List Acyclic.Declaration :=
+  [{ hash := "zero", params := [], result := .int, body := .core (.intLit 0) },
+   { hash := "add", params := [("x", .int), ("y", .int)], result := .int
+     body := .core (.binary .add (.var "x") (.var "y")) },
+   { hash := "step", params := [("acc", .int), ("i", .int), ("x", .int)], result := .int
+     body := .call "add" [.core (.var "acc"),
+       .core (.binary .div (.intLit 12) (.binary .sub (.var "x") (.var "i")))] },
+   { hash := "entry", params := [("n", .int), ("x", .int)], result := .int
+     body := .fold "i" (.core (.intLit 0)) (.core (.var "n")) 8 "acc" (.call "zero" [])
+       (.call "step" [.core (.var "acc"), .core (.var "i"), .core (.var "x")]) }]
+
+def runner (decls : List Acyclic.Declaration) : Except String (List Val → Step Val) := do
+  let p ← checkProgram {} decls
+  let some sig := p.sigs.lookup "entry" | throw "unchecked entry"
+  let some entry := p.table.lookup "entry" | throw "missing checked entry"
+  pure (invoke (Calls.eval p.table sig.depth) entry)
+
+def programs : List (String × List Acyclic.Declaration) :=
+  [("ordered", ordered), ("clauses", contracts), ("fold", folding)]
+
+end CheckedFixtures
+
+def checkCalls (data : Json) : Except String (Nat × Nat × Json) := do
   let rust ← data.getObjValAs? (List String) "builtins"
   let lean := builtinNames.map Prod.fst
   unless rust.mergeSort (· ≤ ·) == lean.mergeSort (· ≤ ·) do
     throw s!"builtin name mismatch, Rust {rust}, Lean {lean}"
   let mut count := 0
+  let mut checked := 0
+  let mut pending := CheckedFixtures.programs.map Prod.fst
   let mut seen : List BuiltinOp := []
   let mut outcomes : Std.TreeMap String Nat := {}
   for group in ← (← data.getObjVal? "groups").getArr? do
@@ -161,6 +220,7 @@ def checkCalls (data : Json) : Except String (Nat × Json) := do
     let table ← (← (← group.getObjVal? "bricks").getArr?).toList.mapM parseBrick
     let hash ← group.getObjValAs? String "entry"
     let some entry := table.lookup hash | throw s!"missing entry in {name}"
+    let replay ← (CheckedFixtures.programs.lookup name).mapM CheckedFixtures.runner
     let mut passed := false
     for test in ← (← group.getObjVal? "runs").getArr? do
       let args ← (← (← test.getObjVal? "args").getArr?).toList.mapM inputValue
@@ -170,23 +230,32 @@ def checkCalls (data : Json) : Except String (Nat × Json) := do
       unless actual == (← test.getObjVal? "outcome") && fuel == (← test.getObjValAs? Nat "fuel") &&
           success == succeeded obs.result do
         throw s!"{name} mismatch, Rust {test.compress}, Lean {actual.compress} fuel {fuel}"
+      if let some run := replay then
+        let other := run args
+        unless (← outcome other.result) == actual && CallFuel.run other.trace 0 == (fuel, success) do
+          throw s!"{name} checked program disagrees with Rust on {test.compress}"
+        checked := checked + 1
       let label := match obs.result with
         | .ok v => resultShape v
         | .error code => code
       outcomes := outcomes.insert label (outcomes.getD label 0 + 1)
       passed := passed || success
       count := count + 1
-    if passed then seen := strictBuiltins entry.body ++ seen
+    if passed then
+      seen := strictBuiltins entry.body ++ seen
+      pending := pending.erase name
+  unless pending.isEmpty do throw s!"missing successful checked program cases: {pending}"
   if count == 0 then throw "empty call corpus"
   let missing := builtinNames.filter fun (_, op) => !seen.contains op
   unless missing.isEmpty do throw s!"missing successful builtin cases: {missing.map Prod.fst}"
-  pure (count, .mkObj (outcomes.toList.map fun (key, n) => (key, toJson n)))
+  pure (count, checked, .mkObj (outcomes.toList.map fun (key, n) => (key, toJson n)))
 
 def main (args : List String) : IO Unit := do
   let [path] := args | throw (IO.userError "expected a call corpus file")
   match Json.parse (← IO.FS.readFile path) >>= checkCalls with
   | .error e => throw (IO.userError e)
-  | .ok (count, outcomes) =>
+  | .ok (count, checked, outcomes) =>
+    IO.println s!"[lean] {checked} calls also matched at the depth computed by the acyclic checker"
     IO.println s!"[lean] {count} Rust/Lean call outcomes and fuel totals matched"
     IO.println s!"[lean] exercised {builtinNames.length} builtins in successful entries"
     IO.println s!"CALL_OUTCOMES {outcomes.compress}"
