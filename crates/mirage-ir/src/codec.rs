@@ -10,6 +10,9 @@ use mirage_core::error::MirageError;
 use mirage_core::sha256::domain_hash_hex;
 use std::collections::BTreeMap;
 
+const TY_BOOL: u8 = 2;
+const IR_BOOL: u8 = 2;
+const IR_BINARY: u8 = 7;
 const TY_DEPTH_MAX: usize = 32;
 const RECORDS_MAX: usize = 512;
 const ENUMS_MAX: usize = 512;
@@ -28,7 +31,7 @@ fn push_str(buf: &mut Vec<u8>, s: &str) {
 pub fn encode_ty(buf: &mut Vec<u8>, ty: &Ty) {
     match ty {
         Ty::Int => buf.push(1),
-        Ty::Bool => buf.push(2),
+        Ty::Bool => buf.push(TY_BOOL),
         Ty::Str => buf.push(3),
         Ty::Bytes => buf.push(4),
         Ty::Budget => buf.push(5),
@@ -163,6 +166,18 @@ fn encode_ir_compound(buf: &mut Vec<u8>, kind: &IrKind) {
     }
 }
 
+fn encode_bool(buf: &mut Vec<u8>, value: bool) {
+    buf.push(IR_BOOL);
+    buf.push(u8::from(value));
+}
+
+fn encode_binary<T>(buf: &mut Vec<u8>, op: BinOp, left: &T, right: &T, encode: impl Fn(&mut Vec<u8>, &T)) {
+    buf.push(IR_BINARY);
+    buf.push(op.tag());
+    encode(buf, left);
+    encode(buf, right);
+}
+
 pub fn encode_ir(buf: &mut Vec<u8>, expr: &IrExpr) {
     encode_ty(buf, &expr.ty);
     match &expr.kind {
@@ -170,10 +185,7 @@ pub fn encode_ir(buf: &mut Vec<u8>, expr: &IrExpr) {
             buf.push(1);
             buf.extend_from_slice(&v.to_be_bytes());
         }
-        IrKind::BoolLit(b) => {
-            buf.push(2);
-            buf.push(u8::from(*b));
-        }
+        IrKind::BoolLit(b) => encode_bool(buf, *b),
         IrKind::StrLit(s) => {
             buf.push(3);
             push_str(buf, s);
@@ -192,12 +204,7 @@ pub fn encode_ir(buf: &mut Vec<u8>, expr: &IrExpr) {
             buf.push(op.tag());
             encode_ir(buf, expr);
         }
-        IrKind::Binary { op, left, right } => {
-            buf.push(7);
-            buf.push(op.tag());
-            encode_ir(buf, left);
-            encode_ir(buf, right);
-        }
+        IrKind::Binary { op, left, right } => encode_binary(buf, *op, left.as_ref(), right.as_ref(), encode_ir),
         IrKind::Let { value, body } => {
             buf.push(8);
             encode_ir(buf, value);
@@ -358,7 +365,7 @@ impl<'a> Cursor<'a> {
         }
         match self.read_u8()? {
             1 => Ok(Ty::Int),
-            2 => Ok(Ty::Bool),
+            TY_BOOL => Ok(Ty::Bool),
             3 => Ok(Ty::Str),
             4 => Ok(Ty::Bytes),
             5 => Ok(Ty::Budget),
@@ -477,6 +484,21 @@ impl<'a> Cursor<'a> {
         }
     }
 
+    fn read_bool(&mut self) -> Result<bool, CodecErr> {
+        match self.read_u8()? {
+            0 => Ok(false),
+            1 => Ok(true),
+            _ => Err(CodecErr("Invalid canonical Bool byte")),
+        }
+    }
+
+    fn read_binary<T>(&mut self, child: impl Fn(&mut Self) -> Result<T, CodecErr>) -> Result<(BinOp, T, T), CodecErr> {
+        let op = BinOp::from_tag(self.read_u8()?).ok_or(CodecErr("Unknown BinOp tag"))?;
+        let left = child(self)?;
+        let right = child(self)?;
+        Ok((op, left, right))
+    }
+
     fn read_ir(
         &mut self,
         depth: usize,
@@ -493,11 +515,7 @@ impl<'a> Cursor<'a> {
         let tag = self.read_u8()?;
         let kind = match tag {
             1 => IrKind::IntLit(self.read_i64()?),
-            2 => match self.read_u8()? {
-                0 => IrKind::BoolLit(false),
-                1 => IrKind::BoolLit(true),
-                _ => return Err(CodecErr("Invalid canonical Bool byte")),
-            },
+            IR_BOOL => IrKind::BoolLit(self.read_bool()?),
             3 => IrKind::StrLit(self.read_str()?),
             4 => {
                 let n = self.read_len(SOURCE_BYTES_MAX)?;
@@ -508,10 +526,8 @@ impl<'a> Cursor<'a> {
                 let op = UnOp::from_tag(self.read_u8()?).ok_or(CodecErr("Unknown UnOp tag"))?;
                 IrKind::Unary { op, expr: Box::new(self.read_ir(depth + 1, callees)?) }
             }
-            7 => {
-                let op = BinOp::from_tag(self.read_u8()?).ok_or(CodecErr("Unknown BinOp tag"))?;
-                let left = Box::new(self.read_ir(depth + 1, callees)?);
-                let right = Box::new(self.read_ir(depth + 1, callees)?);
+            IR_BINARY => {
+                let (op, left, right) = self.read_binary(|cur| cur.read_ir(depth + 1, callees).map(Box::new))?;
                 IrKind::Binary { op, left, right }
             }
             8 => IrKind::Let {
@@ -744,5 +760,57 @@ mod kani_proofs {
         kani::assume(len <= 8);
         let mut cur = Cursor::new(&data[..len]);
         let _ = cur.read_nonempty_str();
+    }
+}
+
+#[cfg(kani)]
+pub mod roundtrip;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nested_types_and_depth_limit() {
+        let mut ty = Ty::Map(Box::new(Ty::Str), Box::new(Ty::Option(Box::new(Ty::Bool))));
+        for depth in 2..=TY_DEPTH_MAX + 1 {
+            let mut bytes = Vec::new();
+            encode_ty(&mut bytes, &ty);
+            if depth > TY_DEPTH_MAX {
+                assert_eq!(decode_ty(&bytes).unwrap_err().code, "C010_CODEC_DECODE");
+                break;
+            }
+            let decoded = decode_ty(&bytes).unwrap();
+            assert_eq!(decoded, ty);
+            let mut again = Vec::new();
+            encode_ty(&mut again, &decoded);
+            assert_eq!(again, bytes);
+            for end in 0..bytes.len() {
+                assert_eq!(decode_ty(&bytes[..end]).unwrap_err().code, "C010_CODEC_DECODE");
+            }
+            again.push(0);
+            assert_eq!(decode_ty(&again).unwrap_err().code, "C010_CODEC_DECODE");
+            ty = Ty::Result(Box::new(Ty::Int), Box::new(ty));
+        }
+    }
+
+    #[test]
+    fn expression_depth_and_invalid_payloads() {
+        let mut bytes = [2, 6, 2].repeat(EXPR_DEPTH_MAX);
+        bytes.extend_from_slice(&[2, 2, 0]);
+        let decoded = decode_ir(&bytes).unwrap();
+        let mut again = Vec::new();
+        encode_ir(&mut again, &decoded);
+        assert_eq!(again, bytes);
+        let too_deep = [&[2, 6, 2][..], &bytes].concat();
+        assert_eq!(decode_ir(&too_deep).unwrap_err().code, "C010_CODEC_DECODE");
+        for bad in [0, 14, 255] {
+            let data = [2, 7, bad, 2, 2, 0, 2, 2, 1];
+            assert_eq!(decode_ir(&data).unwrap_err().code, "C010_CODEC_DECODE");
+        }
+        for bad in [2, 128, 255] {
+            let data = [2, 7, 12, 2, 2, 1, 2, 2, bad];
+            assert_eq!(decode_ir(&data).unwrap_err().code, "C010_CODEC_DECODE");
+        }
     }
 }

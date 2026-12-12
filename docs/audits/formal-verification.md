@@ -2,7 +2,7 @@
 
 12 December 2026 · Audited `main` at `13ccd039d49be5a9d4dbbe96d78fc21bd531fa45`, also the remote head at review time. [Implementation plan](../plans/formal-verification.md) · [Roadmap](../ROADMAP.md)
 
-**Follow-up.** This audit describes the original revision. The [implementation results](../plans/formal-verification.md#expanded-proof-coverage) cover the restart and UTF-8 fixes, direct Lean soundness and two-run proofs, TLC recovery checks and [interrupted commit and rewind tests](../plans/formal-verification.md#crash-consistency-for-commit-and-rewind), revised Z3 verdicts and six additional Kani harnesses including a [bounded dependency check](../plans/formal-verification.md#dependency-completeness-for-managed-state). The follow-up also [couples excision to durable Scar admission](../plans/formal-verification.md#causal-excision-and-scar-admission). Run `bash specs/check.sh` on the updated tree.
+**Follow-up.** This audit describes the original revision. The [implementation results](../plans/formal-verification.md#expanded-proof-coverage) cover the restart and UTF-8 fixes, direct Lean soundness and two-run proofs, TLC recovery checks and [interrupted commit and rewind tests](../plans/formal-verification.md#crash-consistency-for-commit-and-rewind), revised Z3 verdicts and twelve additional Kani harnesses including [bounded expression round trips](../plans/formal-verification.md#bounded-expression-round-trips) and a [bounded dependency check](../plans/formal-verification.md#dependency-completeness-for-managed-state). The follow-up also [couples excision to durable Scar admission](../plans/formal-verification.md#causal-excision-and-scar-admission). Run `bash specs/check.sh` on the updated tree.
 
 ## What ran
 
@@ -13,7 +13,7 @@
 | [Lean and Rust differential run](../../specs/lean/diff_fuzz.py#L258) | 1,000 matches, including 763 values, 157 checker errors and 80 evaluation errors across 13 error codes. | One deterministic corpus, seed 20261211. No Z3 comparison. |
 | [TLA+ with TLC 2.19](../../specs/tla/check.sh) | All three positive configurations passed. All eight fault variants violated the expected invariant. | 2,198,102 distinct states summed across three finite runs. |
 | [Spike 11](../../spikes/11-multitenant-rbac-gateway/test_spike11.py#L134) | Seven stages passed, including a 13-entry daemon trace. The separate bad-rewind self-test also failed as intended. | One integration scenario and selected trace conditions. |
-| [Kani 0.68.0, CBMC 6.11.0](../../crates/mirage-ir/src/codec.rs#L667) | Six of six proof harnesses verified. | Specific Rust wire-format and cursor properties. |
+| [Kani 0.68.0, CBMC 6.11.0](../../crates/mirage-ir/src/codec.rs#L684) | Six of six proof harnesses verified. | Specific Rust wire-format and cursor properties. |
 | Rust workspace with Z3 5.5.0 on PATH | 37 tests passed. | Includes Z3 integration, runtime and regression tests. The count includes tests unrelated to Z3. |
 
 The [Wave 1B](../ROADMAP.md#L30) commit `ed9547a` added the codec proofs and coupled Scar checks to the store. `d614103` added the executable Lean core, daemon and trace checks. `b35213e` tracked the Lake manifest. Only three Lean files changed between that revision and the audited head. The [earlier checkout](#work-outside-main) has additional unpublished work.
@@ -66,9 +66,9 @@ This example passed `mirage check --z3` with one obligation. The [Rust CLI evalu
 brick width() -> Int ensures result == 1 { str_len("é") }
 ```
 
-The same happened with a parameter constrained by `requires s == "é"`. [The encoding](../../crates/mirage-z3/src/verify.rs#L99) uses SMT `str.len`, which counts one character here. [Rust](../../crates/mirage-world/src/eval.rs#L346) and [Lean](../../specs/lean/MirageCore/Eval.lean#L50) count two UTF-8 bytes. The default differential string pool is ASCII, and that harness never asks Z3. The defect is in the translation between Mirage and SMT.
+The same happened with a parameter constrained by `requires s == "é"`. [The encoding](../../crates/mirage-z3/src/verify.rs#L99) uses SMT `str.len`, which counts one character here. [Rust](../../crates/mirage-world/src/eval.rs#L358) and [Lean](../../specs/lean/MirageCore/Eval.lean#L50) count two UTF-8 bytes. The default differential string pool is ASCII, and that harness never asks Z3. The defect is in the translation between Mirage and SMT.
 
-**Related source finding.** The latest [Lean evaluator](../../specs/lean/MirageCore/Eval.lean#L103) returns `E009_BOUNDS` for reversed `sanitize_int_range` bounds. [Rust](../../crates/mirage-world/src/eval.rs#L354) calls `clamp` without the explicit ordering check used for `int_clamp`. [Z3](../../crates/mirage-z3/src/verify.rs#L607) passes `false` for the range obligation. The default positive generator uses 0 and 100. This discrepancy was identified by source inspection.
+**Related source finding.** The latest [Lean evaluator](../../specs/lean/MirageCore/Eval.lean#L103) returns `E009_BOUNDS` for reversed `sanitize_int_range` bounds. [Rust](../../crates/mirage-world/src/eval.rs#L366) calls `clamp` without the explicit ordering check used for `int_clamp`. [Z3](../../crates/mirage-z3/src/verify.rs#L607) passes `false` for the range obligation. The default positive generator uses 0 and 100. This discrepancy was identified by source inspection.
 
 ### Frame equivalence can be too strong
 
@@ -108,7 +108,7 @@ The checked results include local assignment and control restrictions, budget us
 
 ## 4. Kani on Rust
 
-All six [proof harnesses](../../crates/mirage-ir/src/codec.rs#L667) target the codec. Kani reported unsupported constructs in the build, with no harness failures. The bounds are material.
+All six [proof harnesses](../../crates/mirage-ir/src/codec.rs#L684) target the codec. Kani reported unsupported constructs in the build, with no harness failures. The bounds are material.
 
 | Verified property | Boundary |
 | --- | --- |

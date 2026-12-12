@@ -154,6 +154,23 @@ struct Evaluator<'a> {
     fuel_used: u64,
 }
 
+fn loop_range(lo: i64, hi: i64, fuel_max: i64) -> Result<std::ops::Range<i64>, i64> {
+    let cap = fuel_max.min(LOOP_FUEL_HARD_MAX);
+    match hi.checked_sub(lo) {
+        Some(span) if span >= 0 && span <= cap => Ok(lo..hi),
+        _ => Err(cap),
+    }
+}
+
+fn eval_logic<E>(op: BinOp, left: bool, right: impl FnOnce() -> Result<bool, E>) -> Result<bool, E> {
+    match op {
+        BinOp::And if !left => Ok(false),
+        BinOp::Or if left => Ok(true),
+        BinOp::And | BinOp::Or => right(),
+        _ => unreachable!(),
+    }
+}
+
 impl<'a> Evaluator<'a> {
     fn eval(&mut self, expr: &IrExpr) -> Result<Value, MirageError> {
         self.fuel_used = self.fuel_used.saturating_add(1);
@@ -233,13 +250,9 @@ impl<'a> Evaluator<'a> {
     }
 
     fn eval_binary(&mut self, op: BinOp, left: &IrExpr, right: &IrExpr) -> Result<Value, MirageError> {
-        if matches!(op, BinOp::And) {
+        if matches!(op, BinOp::And | BinOp::Or) {
             let lv = self.eval(left)?.as_bool()?;
-            return Ok(Value::Bool(if !lv { false } else { self.eval(right)?.as_bool()? }));
-        }
-        if matches!(op, BinOp::Or) {
-            let lv = self.eval(left)?.as_bool()?;
-            return Ok(Value::Bool(if lv { true } else { self.eval(right)?.as_bool()? }));
+            return eval_logic(op, lv, || self.eval(right)?.as_bool()).map(Value::Bool);
         }
         let lv = self.eval(left)?;
         let rv = self.eval(right)?;
@@ -308,12 +321,11 @@ impl<'a> Evaluator<'a> {
     fn eval_for(&mut self, start: &IrExpr, end: &IrExpr, fuel_max: i64, init: &IrExpr, step: &IrExpr) -> Result<Value, MirageError> {
         let lo = self.eval(start)?.as_i64()?;
         let hi = self.eval(end)?.as_i64()?;
-        let cap = fuel_max.min(LOOP_FUEL_HARD_MAX);
-        if hi < lo || hi - lo > cap {
-            return Err(MirageError::new("E008_FUEL_EXCEEDED", format!("Loop range {lo}..{hi} exceeds cap {cap}")));
-        }
+        let range = loop_range(lo, hi, fuel_max).map_err(|cap| {
+            MirageError::new("E008_FUEL_EXCEEDED", format!("Loop range {lo}..{hi} exceeds cap {cap}"))
+        })?;
         let mut acc = self.eval(init)?;
-        for idx in lo..hi {
+        for idx in range {
             self.env.push(Value::Int(idx));
             self.env.push(acc);
             let next_res = self.eval(step);
@@ -594,10 +606,77 @@ mod proofs {
     use super::*;
 
     #[kani::proof]
+    fn loop_range_matches_integer_span() {
+        let (lo, hi, fuel): (i64, i64, i64) = kani::any();
+        let span = i128::from(hi) - i128::from(lo);
+        let fits = span >= 0 && span <= i128::from(fuel) && span <= i128::from(LOOP_FUEL_HARD_MAX);
+        let range = loop_range(lo, hi, fuel);
+        assert_eq!(range.is_ok(), fits);
+        if let Ok(r) = range {
+            assert_eq!((r.start, r.end), (lo, hi));
+        }
+        kani::cover!(lo == i64::MIN && hi == i64::MAX && !fits);
+        kani::cover!(span == i128::from(LOOP_FUEL_HARD_MAX) && fits);
+    }
+
+    #[kani::proof]
+    fn nested_logic_short_circuits() {
+        let (a, b, c, fail): (bool, bool, bool, bool) = kani::any();
+        let outer = if kani::any() { BinOp::And } else { BinOp::Or };
+        let inner = if kani::any() { BinOp::And } else { BinOp::Or };
+        let mut visits = 0;
+        let result = eval_logic(outer, a, || {
+            visits += 1;
+            eval_logic(inner, b, || {
+                visits += 1;
+                if fail { Err(()) } else { Ok(c) }
+            })
+        });
+        let needs_b = a == (outer == BinOp::And);
+        let needs_c = needs_b && b == (inner == BinOp::And);
+        assert_eq!(visits, u8::from(needs_b) + u8::from(needs_c));
+        let rhs = if inner == BinOp::And { b && c } else { b || c };
+        let value = if outer == BinOp::And { a && rhs } else { a || rhs };
+        assert_eq!(result, if needs_c && fail { Err(()) } else { Ok(value) });
+        kani::cover!(fail && visits == 0);
+        kani::cover!(fail && visits == 1);
+        kani::cover!(result.is_err());
+    }
+
+    fn run_logic_tree(tree: mirage_ir::codec::roundtrip::Tree, fail_at: u8) -> (Result<bool, u8>, u8) {
+        let (op, (left, a, b), (right, c, d)) = tree;
+        let mut visited = 0;
+        let mut leaf = |index: u8, value| {
+            visited |= 1 << index;
+            if index == fail_at { Err(index) } else { Ok(value) }
+        };
+        let result = (|| {
+            let lhs = eval_logic(left, leaf(0, a)?, || leaf(1, b))?;
+            eval_logic(op, lhs, || eval_logic(right, leaf(2, c)?, || leaf(3, d)))
+        })();
+        (result, visited)
+    }
+
+    #[kani::proof]
+    #[kani::unwind(3)]
+    fn serialized_logic_preserves_execution() {
+        let op = || if kani::any() { BinOp::And } else { BinOp::Or };
+        let tree = (op(), (op(), kani::any(), kani::any()), (op(), kani::any(), kani::any()));
+        let fail_at: u8 = kani::any();
+        let decoded = mirage_ir::codec::roundtrip::roundtrip_tree(&tree);
+        let before = run_logic_tree(tree, fail_at);
+        let after = run_logic_tree(decoded, fail_at);
+        assert_eq!(after, before);
+        kani::cover!(after.0.is_err());
+        kani::cover!(after.0.is_ok() && after.1 == 1 && fail_at == 3);
+        kani::cover!(after.0.is_ok() && after.1 == 15);
+    }
+
+    #[kani::proof]
     fn budget_conservation() {
         let (rem, cost) = (kani::any(), kani::any());
         match spend_budget(rem, cost) {
-            None => assert!(cost < 0 || cost > rem),
+            None => { assert!(cost < 0 || cost > rem); }
             Some(next) => {
                 assert!(cost >= 0 && next >= 0 && next <= rem);
                 assert_eq!(next + cost, rem);
@@ -609,7 +688,7 @@ mod proofs {
     fn clamp_contract() {
         let (x, lo, hi) = (kani::any(), kani::any(), kani::any());
         match checked_clamp(x, lo, hi) {
-            None => assert!(lo > hi),
+            None => { assert!(lo > hi); }
             Some(v) => {
                 assert!(lo <= v && v <= hi);
                 assert_eq!(v, if x < lo { lo } else if x > hi { hi } else { x });
@@ -631,3 +710,6 @@ mod proofs {
         assert_eq!(utf8_len(c.encode_utf8(&mut buf)), expected);
     }
 }
+
+#[cfg(test)]
+mod roundtrip;

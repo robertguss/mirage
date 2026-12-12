@@ -326,6 +326,12 @@ def build_corpus(seed: int = 20261211) -> list[tuple[str, dict[str, Any]]]:
                 "init": E_INT(0), "step": E_BIN("add", E_VAR("acc"), E_BIN("mul", E_VAR("k"), E_INT(2)))}
         cases.append(make_case(f"for_{i}", [("lo", T_INT), ("hi", T_INT)], T_INT, body, [V_INT(lo), V_INT(hi)]))
 
+    extreme_loop = {"kind": "for", "idx": "k", "lo": E_VAR("lo"), "hi": E_VAR("hi"), "fuel": 1,
+                    "acc": "acc", "init": E_INT(0), "step": E_VAR("k")}
+    for lo, hi in [(I64_MIN, I64_MAX), (I64_MAX, I64_MIN), (I64_MIN, I64_MIN + 1), (I64_MAX - 1, I64_MAX)]:
+        cases.append(make_case(f"for_extreme_{lo}_{hi}", [("lo", T_INT), ("hi", T_INT)], T_INT,
+                               extreme_loop, [V_INT(lo), V_INT(hi)]))
+
     # 4. 150 CaMeL Integrity (S001), PII Non-Interference (S003), and Linear Budget (L001/L002/L003/E010) tests
     for i in range(50):
         s_in = rng.choice(["abc_123", "drop;table--", "hello!@#world", "", "Admin_42"])

@@ -12,10 +12,10 @@ JAVA_TOOL_OPTIONS="-Xmx5g -XX:ActiveProcessorCount=4" bash specs/check.sh
 
 | Evidence | Result on the updated tree |
 | --- | --- |
-| [Rust workspace](../../crates/mirage-cli/tests/verification_regressions.rs) and [gateway](../../spikes/11-multitenant-rbac-gateway/test_spike11.py) | 62 tests and 7 gateway stages passed with Z3 5.5.0 and 4.15.4. |
-| [Lean](../../specs/lean/check.sh) | Clean build. All imported MirageCore theorem dependencies checked. 1,019 Lean/Rust comparisons with zero differences and 33 contract checks on each Z3 version. |
+| [Rust workspace](../../crates/mirage-cli/tests/verification_regressions.rs) and [gateway](../../spikes/11-multitenant-rbac-gateway/test_spike11.py) | 68 tests and 7 gateway stages passed with Z3 5.5.0 and 4.15.4. |
+| [Lean](../../specs/lean/check.sh) | Clean build. All imported MirageCore theorem dependencies checked. 1,023 Lean/Rust comparisons with zero differences and 33 contract checks on each Z3 version. |
 | [TLA+](../../specs/tla/check.sh) | Six positive configurations and seventeen expected failures. Twenty independent trace mutations rejected. |
-| Kani | Six codec harnesses and six runtime harnesses passed. The build warns of unsupported constructs outside the verified paths. |
+| Kani | Nine codec harnesses and nine runtime harnesses passed. The build warns of unsupported constructs outside the verified paths. |
 
 ### 1. Restore the same checkpoint everywhere — P0
 
@@ -29,13 +29,13 @@ JAVA_TOOL_OPTIONS="-Xmx5g -XX:ActiveProcessorCount=4" bash specs/check.sh
 
 ### 2. Align executable operations with SMT — P0
 
-[SMT encoding](../../crates/mirage-z3/src/verify.rs#L568) · [Rust evaluator](../../crates/mirage-world/src/eval.rs#L346) · [Lean evaluator](../../specs/lean/MirageCore/Eval.lean#L50)
+[SMT encoding](../../crates/mirage-z3/src/verify.rs#L568) · [Rust evaluator](../../crates/mirage-world/src/eval.rs#L358) · [Lean evaluator](../../specs/lean/MirageCore/Eval.lean#L50)
 
 - [x] Preserve the UTF-8 byte semantics shared by the evaluators. Encode byte length exactly where supported. If the input domain or operation cannot be represented faithfully, return an explicit unsupported result for the affected claim. Cover concatenation, symbolic strings, `pii_len` and `untrusted_len` as well as `str_len`.
 - [x] Match the Lean bounds error for reversed `sanitize_int_range` limits in Rust and add the matching SMT ordering obligation. Exercise below, inside and above the range, equal limits, reversed limits and dynamic bounds.
 - [x] Add a three-way regression suite. Evaluate concrete inputs in both oracles and compare with the corresponding postcondition verdict. Keep expected errors per stage so that rejecting every input cannot pass.
 
-**Observed.** The original 1,000 comparisons plus [19 targeted cases and 33 contract checks](../../specs/lean/diff_fuzz.py#L453) passed. Z3 now rejects 1 for the audited `é` example and proves 2. Each character in an SMT string represents one UTF-8 byte. The [domain constraint](../../crates/mirage-z3/src/utf8.smt2) restricts symbolic strings to valid encodings, and model decoding reconstructs the original string. Unused payloads of absent options and inactive result variants need no validity constraints. This keeps the Spike 11 frame query within the existing timeout.
+**Observed.** The original 1,000 comparisons plus [19 targeted cases and 33 contract checks](../../specs/lean/diff_fuzz.py#L459) passed. Z3 now rejects 1 for the audited `é` example and proves 2. Each character in an SMT string represents one UTF-8 byte. The [domain constraint](../../crates/mirage-z3/src/utf8.smt2) restricts symbolic strings to valid encodings, and model decoding reconstructs the original string. Unused payloads of absent options and inactive result variants need no validity constraints. This keeps the Spike 11 frame query within the existing timeout.
 
 ## Expanded proof coverage
 
@@ -141,11 +141,37 @@ The runtime follows each state value it inserts into a slot argument, including 
 
 ### 7. Verify more of production Rust — P1
 
-[Codec entry points](../../crates/mirage-ir/src/codec.rs#L532) · [Evaluator](../../crates/mirage-world/src/eval.rs) · [Differential generator](../../specs/lean/diff_fuzz.py#L258)
+[Codec entry points](../../crates/mirage-ir/src/codec.rs#L548) · [Evaluator](../../crates/mirage-world/src/eval.rs) · [Differential generator](../../specs/lean/diff_fuzz.py#L258)
 
-- [x] In addition to the dependency scan, five Kani harnesses exercise production helpers. [Range and budget](../../crates/mirage-world/src/eval.rs) checks cover all signed 64-bit operands. UTF-8 covers one arbitrary Unicode scalar with unwind 5. [Quota charging](../../crates/mirage-world/src/organism.rs) checks the result against a wider sum and rejects overflow at maximum quota. [Rewind](../../crates/mirage-world/src/cas.rs) checks the generic manifest transition with two symbolic byte-sized slot identities, optional approvals and checkpoint, one symbolic Scar token and any signed 64-bit version. It checks unchanged fields on failure. It excludes allocation, serialization, locking and filesystem operations.
-- [ ] **Kani.** Add reverse operation-tag round trips, bounded type and IR trees, then bounded brick and schema encoding and decoding. Compare canonical bytes and semantic fields with explicit treatment of labels and source spans. Check successful full consumption and structured rejection of invalid encodings. Record byte, depth, allocation and unwind bounds per harness.
-- [ ] **Evaluator.** Extend to bounded expression evaluation. Check reachability so overly restrictive assumptions cannot produce empty successes.
+- [x] The first five runtime harnesses exercise production helpers. [Range and budget](../../crates/mirage-world/src/eval.rs) checks cover all signed 64-bit operands. UTF-8 covers one arbitrary Unicode scalar with unwind 5. [Quota charging](../../crates/mirage-world/src/organism.rs) checks the result against a wider sum and rejects overflow at maximum quota. [Rewind](../../crates/mirage-world/src/cas.rs) checks the generic manifest transition with two symbolic byte-sized slot identities, optional approvals and checkpoint, one symbolic Scar token and any signed 64-bit version. It checks unchanged fields on failure. It excludes allocation, serialization, locking and filesystem operations.
+
+#### Bounded expression round trips
+
+[Codec proofs](../../crates/mirage-ir/src/codec/roundtrip.rs) · [Evaluator proofs](../../crates/mirage-world/src/eval.rs#L605) · [End-to-end Rust tests](../../crates/mirage-world/src/eval/roundtrip.rs)
+
+The first direct Kani runs on heap-allocated recursive types and expressions exceeded a 100-second limit. The passing harnesses use fixed tuples for the tree shape and call the same binary and Boolean payload functions as the production codec. They use the runtime’s short-circuit function. The full enum dispatch, recursive allocation, type decoding and fuel counter are exercised separately by Rust tests.
+
+| Kani harness | Property and bounds |
+| --- | --- |
+| `reverse_operation_tags` | Every binary, unary and built-in operation decodes from its own tag. This complements the existing check starting from arbitrary bytes. |
+| `binary_tree_roundtrip` | A balanced depth-two tree with three independent binary operations and four Boolean leaves preserves all fields and re-encodes identically. Each of the two buffers has capacity 21 bytes. Unwind 22 covers byte comparison. This checks representation even for ill-typed operators. |
+| `binary_tree_framing` | For the same fixed node headers, arbitrary operation and leaf bytes, a spare byte and lengths 0 through 22, acceptance requires exactly 21 bytes, operation tags 1 through 13 and leaf bytes 0 or 1. Uses a stack array. |
+| `nested_logic_short_circuits` | Two independent AND/OR choices, three Boolean operands and a possible error on the last operand. Checks the truth table, error propagation and the number of right operands visited. |
+| `serialized_logic_preserves_execution` | Three AND/OR nodes and four Boolean leaves. One symbolic byte selects a failing leaf or no failure. Before and after serialization, the result or failing index and the set of visited leaves agree. Covers failure, skipping a failing leaf and visiting all leaves. One 21-byte buffer, unwind 3. |
+| `loop_range_matches_integer_span` | Every signed 64-bit start, end and fuel limit. Compares checked subtraction against a signed 128-bit span and both fuel caps. Covers a full-width rejected span and acceptance at the hard cap. |
+
+Harnesses without a stated unwind use the default checks and have no input-dependent loops. Only the two harnesses that write bytes allocate buffers. No unwind or panic checks were disabled.
+
+**Negative controls.** In a temporary source copy, swapping the encoder’s left and right children broke structural equality and execution preservation. Forcing the right operand of a false AND broke the visit count. Replacing the checked difference with wrapping subtraction and the old ordering test broke agreement with the 128-bit span. The unmodified harnesses satisfied all twelve new cover properties.
+
+**Runtime fix.** The [fold evaluator](../../crates/mirage-world/src/eval.rs#L321) previously computed a signed difference that could overflow before checking fuel. Oversized spans now return `E008_FUEL_EXCEEDED` before evaluating the initializer or step. [Four additional Lean/Rust cases](../../specs/lean/diff_fuzz.py#L329) cover both directions between the signed extremes and one-step loops at each end.
+
+**Full Rust path.** The debug and release tests enumerate all 1,024 balanced depth-two Boolean programs over AND, OR, equality and inequality. They check wire layout, structure, canonical re-encoding, truth-table results and fuel. Additional cases exercise overflow, skipped division by zero, bindings, conditionals, folds and a metered brick call with contracts and external labels. Source spans are discarded. The expression tests reject every strict prefix and an extra byte. [Codec tests](../../crates/mirage-ir/src/codec.rs#L770) check types at depths 2 through 33 and expressions at depths 128 and 129, including rejection one level beyond each limit.
+
+#### Remaining verification work
+
+- [ ] **Kani.** Extend from the fixed Boolean shape to mixed types and variable tree shapes. Prove the full type and expression dispatch, then bounded brick and schema decoding, including label restoration and malformed input rejection.
+- [ ] **Evaluator.** Connect arithmetic, bindings, branch selection and the fuel counter to the serialized execution proof. State bounds and cover successful and failing paths for each shape.
 - [ ] **Correspondence.** Maintain a Rust-to-Lean feature matrix for maps, bytes, calls, contracts, field bounds and resource limits. Add result construction and matching, nested records and options, mixed bindings, boundary depths and multiple deterministic seeds. Save minimized discrepancies with the seed and both oracle outputs.
 
 **Done when** each new property has a named passing harness or an explicit open limitation, and the differential report lists observed constructor and error coverage. Keep counts of proofs, bounded checks and sampled programs separate.

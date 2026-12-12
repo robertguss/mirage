@@ -4,6 +4,7 @@ use mirage_core::error::{MirageError, Span};
 use mirage_core::json::JsonVal;
 use std::collections::BTreeMap;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(kani, derive(kani::Arbitrary))]
 pub enum BinOp {
     Add,
     Sub,
@@ -78,6 +79,7 @@ impl BinOp {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(kani, derive(kani::Arbitrary))]
 pub enum UnOp {
     Neg,
     Not,
@@ -101,6 +103,7 @@ impl UnOp {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(kani, derive(kani::Arbitrary))]
 pub enum BuiltinOp {
     BytesLen,
     BytesGet,
