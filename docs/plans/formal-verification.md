@@ -12,10 +12,10 @@ JAVA_TOOL_OPTIONS="-Xmx5g -XX:ActiveProcessorCount=4" bash specs/check.sh
 
 | Evidence | Result on the updated tree |
 | --- | --- |
-| [Rust workspace](../../crates/mirage-cli/tests/verification_regressions.rs) and [gateway](../../spikes/11-multitenant-rbac-gateway/test_spike11.py) | 80 tests and 7 gateway stages passed with Z3 5.5.0 and 4.15.4. |
-| [Lean](../../specs/lean/check.sh) | Clean build. Checked dependencies of 1,838 imported MirageCore theorems, including generated lemmas. 1,051 Lean/Rust comparisons with zero differences and 85 contract checks on each Z3 version. |
+| [Rust workspace](../../crates/mirage-cli/tests/verification_regressions.rs) and [gateway](../../spikes/11-multitenant-rbac-gateway/test_spike11.py) | 81 tests and 7 gateway stages passed with Z3 5.5.0 and 4.15.4. |
+| [Lean](../../specs/lean/check.sh) | Clean build. Checked dependencies of 1,884 imported MirageCore theorems, including generated lemmas. 1,051 core comparisons and 222 decoded call executions agreed with Rust. All 85 contract checks passed on each Z3 version. |
 | [TLA+](../../specs/tla/check.sh) | Six positive configurations and seventeen expected failures. Twenty independent trace mutations rejected. |
-| Kani | Twelve codec harnesses and eighteen runtime harnesses passed. All 47 cover properties were reached. The build warns of unsupported constructs outside the verified paths. |
+| Kani | Twelve codec harnesses and twenty runtime harnesses passed. All 55 cover properties were reached. The build warns of unsupported constructs outside the verified paths. |
 
 ### 1. Restore the same checkpoint everywhere — P0
 
@@ -29,7 +29,7 @@ JAVA_TOOL_OPTIONS="-Xmx5g -XX:ActiveProcessorCount=4" bash specs/check.sh
 
 ### 2. Align executable operations with SMT — P0
 
-[SMT encoding](../../crates/mirage-z3/src/verify.rs#L568) · [Rust evaluator](../../crates/mirage-world/src/eval.rs#L459) · [Lean evaluator](../../specs/lean/MirageCore/Eval.lean#L50)
+[SMT encoding](../../crates/mirage-z3/src/verify.rs#L568) · [Rust evaluator](../../crates/mirage-world/src/eval.rs#L473) · [Lean evaluator](../../specs/lean/MirageCore/Eval.lean#L50)
 
 - [x] Preserve the UTF-8 byte semantics shared by the evaluators. Encode byte length exactly where supported. If the input domain or operation cannot be represented faithfully, return an explicit unsupported result for the affected claim. Cover concatenation, symbolic strings, `pii_len` and `untrusted_len` as well as `str_len`.
 - [x] Match the Lean bounds error for reversed `sanitize_int_range` limits in Rust and add the matching SMT ordering obligation. Exercise below, inside and above the range, equal limits, reversed limits and dynamic bounds.
@@ -148,7 +148,7 @@ The runtime follows each state value it inserts into a slot argument, including 
 
 #### Bounded expression round trips
 
-[Codec proofs](../../crates/mirage-ir/src/codec/roundtrip.rs) · [Evaluator proofs](../../crates/mirage-world/src/eval.rs#L715) · [End-to-end Rust tests](../../crates/mirage-world/src/eval/roundtrip.rs)
+[Codec proofs](../../crates/mirage-ir/src/codec/roundtrip.rs) · [Evaluator proofs](../../crates/mirage-world/src/eval.rs#L729) · [End-to-end Rust tests](../../crates/mirage-world/src/eval/roundtrip.rs)
 
 The first direct Kani runs on heap-allocated recursive types and expressions exceeded a 100-second limit. The passing harnesses use fixed tuples for the tree shape and call the same binary and Boolean payload functions as the production codec. They use the runtime’s short-circuit function. The full enum dispatch, recursive allocation, type decoding and fuel counter are exercised separately by Rust tests.
 
@@ -165,7 +165,7 @@ Harnesses without a stated unwind use the default checks and have no input-depen
 
 **Negative controls.** In a temporary source copy, swapping the encoder’s left and right children broke structural equality and execution preservation. Forcing the right operand of a false AND broke the visit count. Replacing the checked difference with wrapping subtraction and the old ordering test broke agreement with the 128-bit span. The unmodified harnesses satisfied all twelve new cover properties.
 
-**Runtime fix.** The [fold evaluator](../../crates/mirage-world/src/eval.rs#L427) previously computed a signed difference that could overflow before checking fuel. Oversized spans now return `E008_FUEL_EXCEEDED` before evaluating the initializer or step. [Four additional Lean/Rust cases](../../specs/lean/diff_fuzz.py#L329) cover both directions between the signed extremes and one-step loops at each end.
+**Runtime fix.** The [fold evaluator](../../crates/mirage-world/src/eval.rs#L441) previously computed a signed difference that could overflow before checking fuel. Oversized spans now return `E008_FUEL_EXCEEDED` before evaluating the initializer or step. [Four additional Lean/Rust cases](../../specs/lean/diff_fuzz.py#L329) cover both directions between the signed extremes and one-step loops at each end.
 
 **Full Rust path.** The debug and release tests enumerate all 1,024 balanced depth-two Boolean programs over AND, OR, equality and inequality. They check wire layout, structure, canonical re-encoding, truth-table results and fuel. Additional cases exercise overflow, skipped division by zero, bindings, conditionals, folds and a metered brick call with contracts and external labels. Source spans are discarded. The expression tests reject every strict prefix and an extra byte. [Codec tests](../../crates/mirage-ir/src/codec.rs#L800) check types at depths 2 through 33 and expressions at depths 128 and 129, including rejection one level beyond each limit.
 
@@ -196,11 +196,11 @@ Harnesses without a stated unwind use the default checks and have no input-depen
 
 #### Nested calls, contracts and fuel
 
-[Evaluator](../../crates/mirage-world/src/eval.rs#L228) · [Kani checks](../../crates/mirage-world/src/eval/calls.rs) · [Source and world tests](../../crates/mirage-cli/tests/call_verification.rs) · [Runtime contract](../spec/ring0-spec.md#65-nested-calls-and-metering)
+[Evaluator](../../crates/mirage-world/src/eval.rs#L243) · [Kani checks](../../crates/mirage-world/src/eval/calls.rs) · [Source and world tests](../../crates/mirage-cli/tests/call_verification.rs) · [Runtime contract](../spec/ring0-spec.md#65-nested-calls-and-metering)
 
 **Observed bug.** A slot calling an intermediate brick that called a leaf requiring a nonnegative argument returned −10 for −1. Only the outer contract ran. A second example failed at runtime after the fix but still passed world fuzzing. The fuzzer now checks nested calls while retaining its separate treatment of the entry contract. An ordinary false entry precondition filters the input. An error evaluating a clause now reports its own code instead of dropping the input or reporting a generic postcondition failure. The regression verifies rejection before charging the world budget, logging an event or changing stored state, including after reopening the world.
 
-**Production checks.** Kani uses integer environments and symbolic clause outcomes. All three harnesses use unwind 4 and reach all ten cover properties. They exercise production control flow after argument evaluation and callee resolution.
+**Production checks.** Kani uses integer environments and symbolic clause outcomes. The three harnesses below use unwind 4 and reach all ten cover properties. They exercise production control flow after argument evaluation and callee resolution.
 
 | Harness | Inputs and result |
 | --- | --- |
@@ -210,7 +210,7 @@ Harnesses without a stated unwind use the default checks and have no input-depen
 
 [Lean fuel theorem](../../specs/lean/MirageCore/CallFuel.lean). For every finite trace of work, sequencing and nested calls, starting a fresh meter for each call and adding the child cost on return gives the same status and count as summing executed work without bounds and capping once. The proof includes early failure. This is an abstract accounting model. The [Rust regression](../../crates/mirage-world/src/eval/roundtrip.rs#L258) checks actual charge sites across three frames, including an initial count near saturation. The integration tests also compile repeated shadowing, run 201 inputs and check skipped branches and calls inside clauses.
 
-**Boundary.** The proof assumes a finite execution trace. The actual Rust dispatcher, hash lookup, argument evaluation and the construction of the trace from a program remain outside the induction. The slot API still returns an error without a fuel total on failure. The internal counter includes the work performed. Body fuel, world budget and static spend limits are separate quantities.
+**Boundary.** The proof assumes a finite execution trace. The [decoded call checks](#decoded-calls-and-execution-traces) now construct traces for a subset of programs and compare them with Rust. The slot API still returns an error without a fuel total on failure. The internal counter includes the work performed. Body fuel, world budget and static spend limits are separate quantities.
 
 #### Full-width division and remainder
 
@@ -221,10 +221,28 @@ Harnesses without a stated unwind use the default checks and have no input-depen
 
 **Boundary.** Lean proves the mathematical property and Kani checks the Rust implementation against language primitives. The Lean formula mirrors the SMT definitions by hand. The differential checks exercise the generated queries. There is no machine-checked translation between those systems. Independent full-width Kani comparisons using widened and unsigned magnitude calculations still timed out, even with the Z3 backend.
 
+#### Decoded calls and execution traces
+
+[Lean semantics and proofs](../../specs/lean/MirageCore/Calls.lean) · [Rust cases](../../crates/mirage-world/src/eval/call_cases.rs) · [Comparison](../../specs/lean/CheckCalls.lean) · [Production dispatch](../../crates/mirage-world/src/eval.rs#L367) · [Kani](../../crates/mirage-world/src/eval/calls.rs)
+
+- [x] **Lean.** Each modeled evaluation returns a result and a trace whose success flag agrees with it. `meter_agrees` applies the saturation theorem at any initial count. `arguments_stop` makes the suffix after a failing argument irrelevant. `argument_failure` preserves the argument error and trace through dispatch. After successful arguments, `missing_callee` adds zero body cost and `resolved_callee` adds precisely the invoked body's cost, including failures. The call expression itself costs one unit before dispatch. Preconditions and postconditions can fail without adding fuel.
+- [x] **Kani.** `argument_order_and_resolution` exercises the [shared call helper](../../crates/mirage-world/src/eval.rs#L228) with three symbolic integer arguments, independent failure bits and two possible successful resolutions. A step counter detects skipped, reordered or extra operations. `mixed_call_bindings` checks a Boolean and an integer in a child frame, a shadowing Boolean and the caller's restored integer. Both harnesses use unwind 4 and reach all eight cover properties. The resolver is symbolic. The mixed harness borrows scalar Rust values and omits destruction. The owned recursive value experiment exceeded 100 seconds. In temporary Rust copies, the two harnesses caught reversed argument evaluation and reversed binding lookup respectively.
+- [x] **Rust and Lean.** The Rust test compiles source, encodes and decodes the bricks with their label sidecars, runs the checked evaluator and exports its decoded expressions and observed outcomes. Lean independently executes those expressions, using the core evaluator for variables and binary operations. The runner compares the exact value or first error and the body fuel, including failed calls. It rejects unsupported syntax, an empty corpus and model depth exhaustion.
+
+| Program group | Executions | What distinguishes the cases |
+| --- | ---: | --- |
+| Ordered, different label, wrong arity, missing | 80 | Two nested argument calls can fail independently. Relinking keeps the original label while the hash selects reversed subtraction or a single-argument brick. Removing the target tests a missing hash. |
+| Mixed bindings | 54 | Integers, Booleans and strings, including a Unicode tag, shadowing, short-circuit logic, conditional calls, preconditions and result-dependent postconditions. |
+| Fold | 88 | Zero-argument initializer, zero through eight iterations, invalid ranges, repeated child calls and errors in a later iteration. |
+
+All 116 values and 106 errors matched. The errors comprised 41 divisions by zero, 22 overflows, 16 loop bounds failures, 12 missing callees, 12 arity failures, two rejected preconditions and one rejected postcondition. For `delta(divide(0), increment(i64::MAX))` with a missing target, both evaluators stopped at division by zero after six units. In temporary copies, the comparison rejected independent changes to fuel, output, target hash, argument order, postconditions and fold cap.
+
+**Boundary.** These comparisons use a hand-written translation of decoded IR, a table of supplied hashes and a Lean depth limit of 128. The model handles scalar literals, variables, binary expressions, lets, branches, folds and checked calls. The existing checker soundness proofs apply to the original core. The tests sample the Rust dispatcher and real hash lookup. They do not prove correspondence for every Rust program, validate hash computation in Lean or cover recursive cycles.
+
 #### Remaining verification work
 
-- [ ] **Kani.** Extend the fixed layouts to variable tree shapes and mixed types. Connect the proofs to full type and expression dispatch, multiple records, contracts, hash checks and label restoration.
-- [ ] **Evaluator.** Connect the recursive dispatcher to the fuel trace model. Extend the checks to argument evaluation order, callee resolution, missing callees and repeated calls inside folds.
+- [ ] **Kani.** Extend the fixed layouts to variable tree shapes and owned mixed values. Connect the proofs to full type and expression dispatch, multiple records, contracts, hash checks and label restoration.
+- [ ] **Evaluator.** Extend the call model and comparisons to option and result construction, matching and calls inside contract clauses. Prove agreement with the core evaluator on the shared call-free fragment under sufficient recursion depth.
 - [ ] **Correspondence.** Maintain a Rust-to-Lean feature matrix for maps, bytes, calls, contracts, field bounds and resource limits. Add result construction and matching, nested records and options, mixed bindings, boundary depths and multiple deterministic seeds. Save minimized discrepancies with the seed and both oracle outputs.
 
 **Done when** each new property has a named passing harness or an explicit open limitation, and the differential report lists observed constructor and error coverage. Keep counts of proofs, bounded checks and sampled programs separate.

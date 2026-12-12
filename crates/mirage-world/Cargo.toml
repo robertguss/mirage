@@ -10,3 +10,6 @@ mirage-ir = { path = "../mirage-ir" }
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }
+
+[dev-dependencies]
+mirage-lang = { path = "../mirage-lang" }

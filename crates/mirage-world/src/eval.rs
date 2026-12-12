@@ -225,6 +225,21 @@ fn arithmetic(op: BinOp, left: Option<i64>, right: Option<i64>) -> Result<i64, A
 }
 
 impl<V> Evaluator<'_, V> {
+    fn call<T, C, E>(
+        &mut self,
+        args: &[T],
+        eval: impl Fn(&mut Self, &T) -> Result<V, E>,
+        resolve: impl FnOnce() -> Result<C, E>,
+        invoke: impl FnOnce(&mut Self, C) -> Result<V, E>,
+    ) -> Result<V, E> {
+        let mut values = Vec::with_capacity(args.len());
+        for arg in args {
+            values.push(eval(self, arg)?);
+        }
+        let callee = resolve()?;
+        self.call_frame(values, |child| invoke(child, callee))
+    }
+
     fn call_frame<R>(&mut self, args: Vec<V>, run: impl FnOnce(&mut Self) -> R) -> R {
         let mut child = Self {
             bricks_by_hash: self.bricks_by_hash,
@@ -350,16 +365,15 @@ impl<'a> Evaluator<'a> {
     }
 
     fn eval_call_brick(&mut self, callee_hash: &str, args: &[IrExpr]) -> Result<Value, MirageError> {
-        let mut vals = Vec::with_capacity(args.len());
-        for a in args {
-            vals.push(self.eval(a)?);
-        }
-        let callee = self
-            .bricks_by_hash
-            .get(callee_hash)
-            .copied()
-            .ok_or_else(|| MirageError::new("E005_CALLEE_MISSING", format!("Missing callee hash {callee_hash}")))?;
-        self.call_frame(vals, |child| child.eval_brick_body(callee))
+        let index = self.bricks_by_hash;
+        self.call(
+            args,
+            Self::eval,
+            || index.get(callee_hash).copied().ok_or_else(|| {
+                MirageError::new("E005_CALLEE_MISSING", format!("Missing callee hash {callee_hash}"))
+            }),
+            Self::eval_brick_body,
+        )
     }
 
     fn eval_clause(&mut self, expr: &IrExpr) -> Result<bool, MirageError> {
@@ -823,6 +837,9 @@ mod proofs {
 
 #[cfg(test)]
 mod roundtrip;
+
+#[cfg(test)]
+mod call_cases;
 
 #[cfg(kani)]
 mod scoped;

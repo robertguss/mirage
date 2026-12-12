@@ -24,6 +24,11 @@ import Lean
 #check MirageCore.smt_quotient_eq_tdiv
 #check MirageCore.checked_div_rem_smt
 #check MirageCore.CallFuel.run_eq_exact
+#check MirageCore.Calls.meter_agrees
+#check MirageCore.Calls.arguments_stop
+#check MirageCore.Calls.argument_failure
+#check MirageCore.Calls.resolved_callee
+#check MirageCore.Calls.missing_callee
 #check MirageCore.alpha_rename_let_var_ir_identical
 #check MirageCore.pii_noninterference_tini
 #check MirageCore.camel_dynamic_integrity_tini
