@@ -34,10 +34,10 @@ Each phase below is locked at the macro level and will be broken into a dedicate
 
 ### Phase 0 — Identity Alignment, Repo Pruning & CI Gate
 *Eliminate split-brain docs, unify repo entrypoints around Direction A, and put automated verification on every commit.*
-- [ ] **Unify repo entrypoints:** Align `README.md`, `AGENTS.md`, `docs/vision.md`, and `docs/philosophy.md` to Direction A so a fresh agent sees one coherent system (moving superseded framing into `docs/archive/`).
-- [ ] **Reconcile vocabulary & surface:** Decide and enforce one consistent terminology across docs, lexer (`brick` vs. `fn`), CLI, and MCP schemas (`box`/`world` vs. `cell`/`organism`).
-- [ ] **Green formatting & lint baseline:** Resolve existing `cargo fmt --all -- --check` diffs and `cargo clippy --workspace --all-targets --locked -- -D warnings` failures across all 6 crates.
-- [ ] **Automated CI (`.github/workflows/ci.yml`):** Install `z3`, run `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test --workspace --locked`, `specs/lean/check.sh`, and Python harness unit tests on every push/PR.
+- [x] **Unify repo entrypoints:** Aligned `README.md`, `AGENTS.md`, `docs/vision.md`, and `docs/README.md` to Direction A (preserving `docs/philosophy.md` and moving frozen horizon scope into `docs/archive/horizon.md`).
+- [x] **Reconcile vocabulary & surface:** Locked Option 1 in `docs/glossary.md` — keep live `brick`/`box`/`world`/`cable` code/CLI identifiers through Phases 0–1 (avoiding churn during soundness cleanup) and map them truthfully to conceptual Organism terminology, deferring any surface rename until Phase 2 reshapes CLI/MCP schemas.
+- [x] **Green formatting & lint baseline:** Resolved all `cargo fmt --all -- --check` diffs, all 55 `cargo clippy --workspace --all-targets --locked -- -D warnings` issues, and kept all 39 Rust tests (including `test_tigerstyle_zero_comments_and_70_line_cap`) passing.
+- [x] **Automated CI (`.github/workflows/ci.yml`):** Added GitHub Actions CI installing `z3` and `elan` to run `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test --workspace --locked`, `mirage-host` check, `specs/lean/check.sh`, Python harness unit tests, and relative markdown link verification on every push/PR.
 
 ### Phase 1 — Close Verification, Soundness & Runtime Debt (`crates/` & `specs/`)
 *Fix every known mismatch between formal models, docs, and live Rust code before adding new primitives.*

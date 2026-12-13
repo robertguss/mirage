@@ -1,0 +1,104 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust:
+    name: Rust fmt, clippy, tests (Z3)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Z3
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y z3
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Workspace tests
+        run: cargo test --workspace --locked
+      - name: Check mirage-host compatibility
+        run: cargo check --manifest-path spikes/09-antifragile-organism/mirage-host/Cargo.toml --locked
+
+  python-and-docs:
+    name: Python harnesses and doc links
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cafe knowledge pilot tests
+        run: python3 -m unittest discover -s spikes/cafe-knowledge/pilot -v
+      - name: Cafe handoff impact tests
+        run: python3 -m unittest discover -s spikes/cafe-handoff -p "test_*.py" -v
+      - name: Verify Direction A markdown links
+        run: |
+          python3 - <<'EOF'
+          import re
+          from pathlib import Path
+
+          root = Path(".")
+          docs = [
+              root / "README.md",
+              root / "AGENTS.md",
+              root / "docs/ROADMAP.md",
+              root / "docs/vision.md",
+              root / "docs/glossary.md",
+              root / "docs/README.md",
+              root / "docs/archive/horizon.md",
+          ]
+          link_re = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
+          broken = []
+          for doc in docs:
+              for match in link_re.finditer(doc.read_text()):
+                  target = match.group(1)
+                  if target.startswith(("http://", "https://", "mailto:", "#")):
+                      continue
+                  resolved = (doc.parent / target.split("#", 1)[0]).resolve()
+                  if not resolved.exists():
+                      broken.append((str(doc), target))
+          if broken:
+              for item in broken:
+                  print("BROKEN:", item)
+              raise SystemExit(1)
+          print(f"Verified {len(docs)} documents with 0 broken relative links.")
+          EOF
+
+  lean:
+    name: Lean 4 MirageCore and differential oracle
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build mirage binary for differential oracle
+        run: cargo build --bin mirage --locked
+      - name: Install elan
+        run: |
+          curl -sSf https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Cache Lean build and toolchain
+        uses: actions/cache@v4
+        with:
+          path: |
+            specs/lean/.lake
+            ~/.elan/toolchains
+          key: lean-${{ runner.os }}-${{ hashFiles('specs/lean/lean-toolchain', 'specs/lean/lakefile.toml', 'specs/lean/lake-manifest.json') }}
+      - name: Run Lean 4 proofs and Rust differential oracle
+        run: bash specs/lean/check.sh
