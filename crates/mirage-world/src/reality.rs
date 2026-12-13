@@ -44,10 +44,18 @@ fn trace_expr_branches(
                 env.pop();
             }
         }
-        IrKind::If { cond, then_br, else_br } => {
+        IrKind::If {
+            cond,
+            then_br,
+            else_br,
+        } => {
             trace_expr_branches(cond, env, all_bricks, steps);
             if let Ok(Value::Bool(b)) = eval_sub(cond, env, all_bricks) {
-                steps.push(BranchStep { line: expr.span.line, col: expr.span.col, took: b });
+                steps.push(BranchStep {
+                    line: expr.span.line,
+                    col: expr.span.col,
+                    took: b,
+                });
                 if b {
                     trace_expr_branches(then_br, env, all_bricks, steps);
                 } else {
@@ -60,7 +68,10 @@ fn trace_expr_branches(
             if let Ok(sv) = eval_sub(scrutinee, env, all_bricks) {
                 for arm in arms {
                     match (&arm.pat, &sv) {
-                        (MatchPatIr::EnumVariant { variant, .. }, Value::Enum { variant: got, .. }) if variant == got => {
+                        (
+                            MatchPatIr::EnumVariant { variant, .. },
+                            Value::Enum { variant: got, .. },
+                        ) if variant == got => {
                             trace_expr_branches(&arm.body, env, all_bricks, steps);
                             break;
                         }
@@ -114,6 +125,62 @@ pub fn trace_brick_branches(
     steps
 }
 
+#[derive(Default)]
+struct DiffCounters {
+    total: i64,
+    unchanged: i64,
+    newly_rejected: i64,
+    newly_accepted: i64,
+    output_changed: i64,
+    samples: Vec<JsonVal>,
+}
+
+impl DiffCounters {
+    fn record(
+        &mut self,
+        entry: &JsonVal,
+        action: &str,
+        raw_args: &[JsonVal],
+        out_a: JsonVal,
+        out_c: JsonVal,
+    ) {
+        self.total += 1;
+        if out_a == out_c {
+            self.unchanged += 1;
+            return;
+        }
+        let a_err = out_a.get("err").is_some() || out_a.get("runtime_error").is_some();
+        let c_err = out_c.get("err").is_some() || out_c.get("runtime_error").is_some();
+        if !a_err && c_err {
+            self.newly_rejected += 1;
+        } else if a_err && !c_err {
+            self.newly_accepted += 1;
+        } else {
+            self.output_changed += 1;
+        }
+        if self.samples.len() < 20 {
+            self.samples.push(JsonVal::obj(vec![
+                ("seq", entry.get("seq").cloned().unwrap_or(JsonVal::Null)),
+                ("action", JsonVal::Str(action.to_string())),
+                ("args", JsonVal::Arr(raw_args.to_vec())),
+                ("active_output", out_a),
+                ("candidate_output", out_c),
+            ]));
+        }
+    }
+}
+
+fn load_slots(
+    store: &WorldStore,
+    hashes: &BTreeMap<String, String>,
+) -> Result<BTreeMap<String, CanonicalBrick>, MirageError> {
+    let mut out = BTreeMap::new();
+    for (sid, h) in hashes {
+        out.insert(sid.clone(), store.load_brick(h)?);
+    }
+    Ok(out)
+}
+
 pub fn diff_reality_wal(dir: &Path, slot_filter: Option<&str>) -> Result<JsonVal, MirageError> {
     let t0 = Instant::now();
     let store = WorldStore::open(dir);
@@ -121,66 +188,38 @@ pub fn diff_reality_wal(dir: &Path, slot_filter: Option<&str>) -> Result<JsonVal
     let schema = store.load_schema(&m.schema_hash)?;
     let active_all = store.load_bricks_map(&m.active_hashes)?;
     let cand_all = store.load_bricks_map(&m.candidate_hashes)?;
-    let mut active_slots = BTreeMap::new();
-    let mut cand_slots = BTreeMap::new();
-    for (sid, h) in &m.active_hashes {
-        active_slots.insert(sid.clone(), store.load_brick(h)?);
-    }
-    for (sid, h) in &m.candidate_hashes {
-        cand_slots.insert(sid.clone(), store.load_brick(h)?);
-    }
-    let wal_path = store.dir().join("runtime_wal.jsonl");
-    let entries = load_jsonl_file(&wal_path)?;
-    let mut total = 0i64;
-    let mut unchanged = 0i64;
-    let mut newly_rejected = 0i64;
-    let mut newly_accepted = 0i64;
-    let mut output_changed = 0i64;
-    let mut samples = Vec::new();
+    let active_slots = load_slots(&store, &m.active_hashes)?;
+    let cand_slots = load_slots(&store, &m.candidate_hashes)?;
+    let entries = load_jsonl_file(&store.dir().join("runtime_wal.jsonl"))?;
+    let mut cnt = DiffCounters::default();
     for entry in &entries {
-        let Some(action) = entry.get("action").and_then(|v| v.as_str()) else { continue };
-        if let Some(sf) = slot_filter {
-            if action != sf { continue; }
+        let Some(action) = entry.get("action").and_then(|v| v.as_str()) else {
+            continue;
+        };
+        if let Some(sf) = slot_filter
+            && action != sf
+        {
+            continue;
         }
-        let (Some(ab), Some(cb)) = (active_slots.get(action), cand_slots.get(action)) else { continue };
+        let (Some(ab), Some(cb)) = (active_slots.get(action), cand_slots.get(action)) else {
+            continue;
+        };
         let empty = Vec::new();
         let raw_args = entry.get("args").and_then(|v| v.as_arr()).unwrap_or(&empty);
-        total += 1;
         let out_a = eval_slot_json(ab, raw_args, &schema, &active_all);
         let out_c = eval_slot_json(cb, raw_args, &schema, &cand_all);
-        if out_a == out_c {
-            unchanged += 1;
-        } else {
-            let a_err = out_a.get("err").is_some() || out_a.get("runtime_error").is_some();
-            let c_err = out_c.get("err").is_some() || out_c.get("runtime_error").is_some();
-            if !a_err && c_err {
-                newly_rejected += 1;
-            } else if a_err && !c_err {
-                newly_accepted += 1;
-            } else {
-                output_changed += 1;
-            }
-            if samples.len() < 20 {
-                samples.push(JsonVal::obj(vec![
-                    ("seq", entry.get("seq").cloned().unwrap_or(JsonVal::Null)),
-                    ("action", JsonVal::Str(action.to_string())),
-                    ("args", JsonVal::Arr(raw_args.to_vec())),
-                    ("active_output", out_a),
-                    ("candidate_output", out_c),
-                ]));
-            }
-        }
+        cnt.record(entry, action, raw_args, out_a, out_c);
     }
-    let changed = newly_rejected + newly_accepted + output_changed;
+    let changed = cnt.newly_rejected + cnt.newly_accepted + cnt.output_changed;
     Ok(JsonVal::obj(vec![
         ("ok", JsonVal::Bool(true)),
-        ("total_replayed", JsonVal::Int(total)),
-        ("unchanged", JsonVal::Int(unchanged)),
+        ("total_replayed", JsonVal::Int(cnt.total)),
+        ("unchanged", JsonVal::Int(cnt.unchanged)),
         ("changed", JsonVal::Int(changed)),
-        ("newly_rejected", JsonVal::Int(newly_rejected)),
-        ("newly_accepted", JsonVal::Int(newly_accepted)),
-        ("output_changed", JsonVal::Int(output_changed)),
-        ("samples", JsonVal::Arr(samples)),
+        ("newly_rejected", JsonVal::Int(cnt.newly_rejected)),
+        ("newly_accepted", JsonVal::Int(cnt.newly_accepted)),
+        ("output_changed", JsonVal::Int(cnt.output_changed)),
+        ("samples", JsonVal::Arr(cnt.samples)),
         ("elapsed_ms", JsonVal::Int(t0.elapsed().as_millis() as i64)),
     ]))
 }
@@ -245,44 +284,69 @@ fn scrub_json_by_fields(jv: &JsonVal, pii_fields: &BTreeSet<String>, count: &mut
             }
             JsonVal::Obj(out)
         }
-        JsonVal::Arr(xs) => JsonVal::Arr(xs.iter().map(|x| scrub_json_by_fields(x, pii_fields, count)).collect()),
+        JsonVal::Arr(xs) => JsonVal::Arr(
+            xs.iter()
+                .map(|x| scrub_json_by_fields(x, pii_fields, count))
+                .collect(),
+        ),
         other => other.clone(),
     }
 }
 
 fn copy_dir_files(src: &Path, dst: &Path) -> Result<usize, MirageError> {
-    fs::create_dir_all(dst).map_err(|e| MirageError::new("IO001_DIR", format!("mkdir failed: {e}")))?;
+    fs::create_dir_all(dst)
+        .map_err(|e| MirageError::new("IO001_DIR", format!("mkdir failed: {e}")))?;
     let mut copied = 0usize;
-    for entry in fs::read_dir(src).map_err(|e| MirageError::new("IO009_READ", format!("read_dir failed: {e}")))? {
-        let entry = entry.map_err(|e| MirageError::new("IO009_READ", format!("dir entry failed: {e}")))?;
+    for entry in fs::read_dir(src)
+        .map_err(|e| MirageError::new("IO009_READ", format!("read_dir failed: {e}")))?
+    {
+        let entry =
+            entry.map_err(|e| MirageError::new("IO009_READ", format!("dir entry failed: {e}")))?;
         let path = entry.path();
-        if path.is_file() {
-            if let Some(name) = path.file_name() {
-                fs::copy(&path, dst.join(name))
-                    .map_err(|e| MirageError::new("IO002_WRITE", format!("copy failed: {e}")))?;
-                copied += 1;
-            }
+        if path.is_file()
+            && let Some(name) = path.file_name()
+        {
+            fs::copy(&path, dst.join(name))
+                .map_err(|e| MirageError::new("IO002_WRITE", format!("copy failed: {e}")))?;
+            copied += 1;
         }
     }
     Ok(copied)
 }
 
-pub fn clone_world(src_dir: &Path, dst_dir: &Path, scrub_pii: bool) -> Result<JsonVal, MirageError> {
+pub fn clone_world(
+    src_dir: &Path,
+    dst_dir: &Path,
+    scrub_pii: bool,
+) -> Result<JsonVal, MirageError> {
     let src_store = WorldStore::open(src_dir);
     let m = src_store.load_manifest()?;
     let schema = src_store.load_schema(&m.schema_hash)?;
     let dst_root = dst_dir.join(".mirage");
     let cas_copied = copy_dir_files(&src_store.dir().join("cas"), &dst_root.join("cas"))?;
     atomic_write_json(&dst_root.join("world.json"), &m.to_json())?;
-    let pii_fields = if scrub_pii { collect_pii_field_names(&schema) } else { BTreeSet::new() };
+    let pii_fields = if scrub_pii {
+        collect_pii_field_names(&schema)
+    } else {
+        BTreeSet::new()
+    };
     let mut scrubbed_count = 0usize;
-    for fname in ["snapshot.json", "snapshot_prev.json", "scars.json", "sector2.json"] {
+    for fname in [
+        "snapshot.json",
+        "snapshot_prev.json",
+        "scars.json",
+        "sector2.json",
+    ] {
         let sp = src_store.dir().join(fname);
         if sp.exists() {
             let raw = fs::read_to_string(&sp)
                 .map_err(|e| MirageError::new("IO009_READ", format!("Read {fname} failed: {e}")))?;
             let jv = parse_json(&raw)?;
-            let out = if scrub_pii { scrub_json_by_fields(&jv, &pii_fields, &mut scrubbed_count) } else { jv };
+            let out = if scrub_pii {
+                scrub_json_by_fields(&jv, &pii_fields, &mut scrubbed_count)
+            } else {
+                jv
+            };
             atomic_write_json(&dst_root.join(fname), &out)?;
         }
     }
@@ -293,13 +357,18 @@ pub fn clone_world(src_dir: &Path, dst_dir: &Path, scrub_pii: bool) -> Result<Js
             let entries = load_jsonl_file(&sp)?;
             let mut lines = String::new();
             for e in &entries {
-                let out = if scrub_pii { scrub_json_by_fields(e, &pii_fields, &mut scrubbed_count) } else { e.clone() };
+                let out = if scrub_pii {
+                    scrub_json_by_fields(e, &pii_fields, &mut scrubbed_count)
+                } else {
+                    e.clone()
+                };
                 lines.push_str(&out.to_compact_string());
                 lines.push('\n');
                 wal_cloned += 1;
             }
-            fs::write(dst_root.join(jname), lines)
-                .map_err(|e| MirageError::new("IO002_WRITE", format!("Write {jname} failed: {e}")))?;
+            fs::write(dst_root.join(jname), lines).map_err(|e| {
+                MirageError::new("IO002_WRITE", format!("Write {jname} failed: {e}"))
+            })?;
         }
     }
     Ok(JsonVal::obj(vec![
@@ -307,7 +376,10 @@ pub fn clone_world(src_dir: &Path, dst_dir: &Path, scrub_pii: bool) -> Result<Js
         ("dst_dir", JsonVal::Str(dst_dir.display().to_string())),
         ("scrub_pii", JsonVal::Bool(scrub_pii)),
         ("cas_files_copied", JsonVal::Int(cas_copied as i64)),
-        ("pii_schema_fields", JsonVal::Arr(pii_fields.into_iter().map(JsonVal::Str).collect())),
+        (
+            "pii_schema_fields",
+            JsonVal::Arr(pii_fields.into_iter().map(JsonVal::Str).collect()),
+        ),
         ("pii_values_scrubbed", JsonVal::Int(scrubbed_count as i64)),
         ("wal_entries_cloned", JsonVal::Int(wal_cloned as i64)),
     ]))

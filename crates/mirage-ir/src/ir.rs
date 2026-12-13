@@ -313,7 +313,11 @@ impl IrExpr {
     }
 
     pub fn synth(ty: Ty, kind: IrKind) -> Self {
-        Self { ty, kind, span: Span::default() }
+        Self {
+            ty,
+            kind,
+            span: Span::default(),
+        }
     }
 }
 
@@ -425,17 +429,32 @@ impl BrickLabels {
         }
         JsonVal::obj(vec![
             ("name", JsonVal::Str(self.name.clone())),
-            ("param_names", JsonVal::Arr(self.param_names.iter().cloned().map(JsonVal::Str).collect())),
-            ("local_names", JsonVal::Arr(self.local_names.iter().cloned().map(JsonVal::Str).collect())),
+            (
+                "param_names",
+                JsonVal::Arr(self.param_names.iter().cloned().map(JsonVal::Str).collect()),
+            ),
+            (
+                "local_names",
+                JsonVal::Arr(self.local_names.iter().cloned().map(JsonVal::Str).collect()),
+            ),
             ("callee_names", JsonVal::Obj(cm)),
-            ("uses_privileged_sink", JsonVal::Bool(self.uses_privileged_sink)),
+            (
+                "uses_privileged_sink",
+                JsonVal::Bool(self.uses_privileged_sink),
+            ),
         ])
     }
 
     pub fn from_json(jv: &JsonVal) -> Result<Self, MirageError> {
-        let err = |k: &str| MirageError::new("C011_LABEL_DECODE", format!("Label sidecar missing '{k}'"));
-        let name = jv.get("name").and_then(|v| v.as_str()).ok_or_else(|| err("name"))?.to_string();
-        let param_names = decode_str_list(jv.get("param_names").ok_or_else(|| err("param_names"))?)?;
+        let err =
+            |k: &str| MirageError::new("C011_LABEL_DECODE", format!("Label sidecar missing '{k}'"));
+        let name = jv
+            .get("name")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| err("name"))?
+            .to_string();
+        let param_names =
+            decode_str_list(jv.get("param_names").ok_or_else(|| err("param_names"))?)?;
         let local_names = match jv.get("local_names") {
             Some(v) => decode_str_list(v)?,
             None => Vec::new(),
@@ -443,20 +462,35 @@ impl BrickLabels {
         let mut callee_names = BTreeMap::new();
         if let Some(obj) = jv.get("callee_names").and_then(|v| v.as_obj()) {
             for (k, v) in obj {
-                let s = v.as_str().ok_or_else(|| MirageError::new("C011_LABEL_DECODE", "callee_names must be strings"))?;
+                let s = v.as_str().ok_or_else(|| {
+                    MirageError::new("C011_LABEL_DECODE", "callee_names must be strings")
+                })?;
                 callee_names.insert(k.clone(), s.to_string());
             }
         }
-        let uses_privileged_sink = jv.get("uses_privileged_sink").and_then(|v| v.as_bool()).unwrap_or(false);
-        Ok(Self { name, param_names, local_names, callee_names, uses_privileged_sink })
+        let uses_privileged_sink = jv
+            .get("uses_privileged_sink")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        Ok(Self {
+            name,
+            param_names,
+            local_names,
+            callee_names,
+            uses_privileged_sink,
+        })
     }
 }
 
 fn decode_str_list(jv: &JsonVal) -> Result<Vec<String>, MirageError> {
-    let arr = jv.as_arr().ok_or_else(|| MirageError::new("C011_LABEL_DECODE", "Expected string array"))?;
+    let arr = jv
+        .as_arr()
+        .ok_or_else(|| MirageError::new("C011_LABEL_DECODE", "Expected string array"))?;
     let mut out = Vec::with_capacity(arr.len());
     for item in arr {
-        let s = item.as_str().ok_or_else(|| MirageError::new("C011_LABEL_DECODE", "Expected string entry"))?;
+        let s = item
+            .as_str()
+            .ok_or_else(|| MirageError::new("C011_LABEL_DECODE", "Expected string entry"))?;
         out.push(s.to_string());
     }
     Ok(out)
@@ -464,15 +498,26 @@ fn decode_str_list(jv: &JsonVal) -> Result<Vec<String>, MirageError> {
 
 pub fn collect_callees_ir(expr: &IrExpr, out: &mut BTreeMap<String, String>) {
     match &expr.kind {
-        IrKind::Unary { expr: sub, .. } | IrKind::FieldAccess { base: sub, .. }
-        | IrKind::ResultOk(sub) | IrKind::ResultErr(sub) | IrKind::OptionSome(sub) => {
+        IrKind::Unary { expr: sub, .. }
+        | IrKind::FieldAccess { base: sub, .. }
+        | IrKind::ResultOk(sub)
+        | IrKind::ResultErr(sub)
+        | IrKind::OptionSome(sub) => {
             collect_callees_ir(sub, out);
         }
-        IrKind::Binary { left, right, .. } | IrKind::Let { value: left, body: right } => {
+        IrKind::Binary { left, right, .. }
+        | IrKind::Let {
+            value: left,
+            body: right,
+        } => {
             collect_callees_ir(left, out);
             collect_callees_ir(right, out);
         }
-        IrKind::If { cond, then_br, else_br } => {
+        IrKind::If {
+            cond,
+            then_br,
+            else_br,
+        } => {
             collect_callees_ir(cond, out);
             collect_callees_ir(then_br, out);
             collect_callees_ir(else_br, out);
@@ -483,7 +528,13 @@ pub fn collect_callees_ir(expr: &IrExpr, out: &mut BTreeMap<String, String>) {
                 collect_callees_ir(&a.body, out);
             }
         }
-        IrKind::ForFold { start, end, init, step, .. } => {
+        IrKind::ForFold {
+            start,
+            end,
+            init,
+            step,
+            ..
+        } => {
             collect_callees_ir(start, out);
             collect_callees_ir(end, out);
             collect_callees_ir(init, out);
@@ -499,7 +550,11 @@ pub fn collect_callees_ir(expr: &IrExpr, out: &mut BTreeMap<String, String>) {
                 collect_callees_ir(a, out);
             }
         }
-        IrKind::CallBrick { callee_hash, callee_name, args } => {
+        IrKind::CallBrick {
+            callee_hash,
+            callee_name,
+            args,
+        } => {
             out.insert(callee_hash.clone(), callee_name.clone());
             for a in args {
                 collect_callees_ir(a, out);
@@ -515,26 +570,44 @@ pub fn relink_ir_callees(expr: &IrExpr, name_to_hash: &BTreeMap<String, String>)
         IrKind::Unary { op, expr: sub } => {
             let (s, c) = relink_ir_callees(sub, name_to_hash);
             changed |= c;
-            IrKind::Unary { op: *op, expr: Box::new(s) }
+            IrKind::Unary {
+                op: *op,
+                expr: Box::new(s),
+            }
         }
         IrKind::Binary { op, left, right } => {
             let (l, cl) = relink_ir_callees(left, name_to_hash);
             let (r, cr) = relink_ir_callees(right, name_to_hash);
             changed |= cl || cr;
-            IrKind::Binary { op: *op, left: Box::new(l), right: Box::new(r) }
+            IrKind::Binary {
+                op: *op,
+                left: Box::new(l),
+                right: Box::new(r),
+            }
         }
         IrKind::Let { value, body } => {
             let (v, cv) = relink_ir_callees(value, name_to_hash);
             let (b, cb) = relink_ir_callees(body, name_to_hash);
             changed |= cv || cb;
-            IrKind::Let { value: Box::new(v), body: Box::new(b) }
+            IrKind::Let {
+                value: Box::new(v),
+                body: Box::new(b),
+            }
         }
-        IrKind::If { cond, then_br, else_br } => {
+        IrKind::If {
+            cond,
+            then_br,
+            else_br,
+        } => {
             let (c0, cc) = relink_ir_callees(cond, name_to_hash);
             let (t, ct) = relink_ir_callees(then_br, name_to_hash);
             let (e, ce) = relink_ir_callees(else_br, name_to_hash);
             changed |= cc || ct || ce;
-            IrKind::If { cond: Box::new(c0), then_br: Box::new(t), else_br: Box::new(e) }
+            IrKind::If {
+                cond: Box::new(c0),
+                then_br: Box::new(t),
+                else_br: Box::new(e),
+            }
         }
         IrKind::Match { scrutinee, arms } => {
             let (sc, cs) = relink_ir_callees(scrutinee, name_to_hash);
@@ -543,25 +616,64 @@ pub fn relink_ir_callees(expr: &IrExpr, name_to_hash: &BTreeMap<String, String>)
             for a in arms {
                 let (ab, ca) = relink_ir_callees(&a.body, name_to_hash);
                 changed |= ca;
-                new_arms.push(MatchArmIr { pat: a.pat.clone(), body: ab });
+                new_arms.push(MatchArmIr {
+                    pat: a.pat.clone(),
+                    body: ab,
+                });
             }
-            IrKind::Match { scrutinee: Box::new(sc), arms: new_arms }
+            IrKind::Match {
+                scrutinee: Box::new(sc),
+                arms: new_arms,
+            }
         }
         other => relink_ir_compound(other, name_to_hash, &mut changed),
     };
     (IrExpr::new(expr.ty.clone(), kind, expr.span), changed)
 }
 
-fn relink_ir_compound(kind: &IrKind, name_to_hash: &BTreeMap<String, String>, changed: &mut bool) -> IrKind {
+fn relink_args(
+    args: &[IrExpr],
+    name_to_hash: &BTreeMap<String, String>,
+    changed: &mut bool,
+) -> Vec<IrExpr> {
+    let mut out = Vec::with_capacity(args.len());
+    for a in args {
+        let (aa, ca) = relink_ir_callees(a, name_to_hash);
+        *changed |= ca;
+        out.push(aa);
+    }
+    out
+}
+
+fn relink_one(
+    sub: &IrExpr,
+    name_to_hash: &BTreeMap<String, String>,
+    changed: &mut bool,
+) -> Box<IrExpr> {
+    let (s, c) = relink_ir_callees(sub, name_to_hash);
+    *changed |= c;
+    Box::new(s)
+}
+
+fn relink_ir_compound(
+    kind: &IrKind,
+    name_to_hash: &BTreeMap<String, String>,
+    changed: &mut bool,
+) -> IrKind {
     match kind {
-        IrKind::ForFold { start, end, fuel_max, init, step } => {
-            let (s, cs) = relink_ir_callees(start, name_to_hash);
-            let (e, ce) = relink_ir_callees(end, name_to_hash);
-            let (i, ci) = relink_ir_callees(init, name_to_hash);
-            let (st, cst) = relink_ir_callees(step, name_to_hash);
-            *changed |= cs || ce || ci || cst;
-            IrKind::ForFold { start: Box::new(s), end: Box::new(e), fuel_max: *fuel_max, init: Box::new(i), step: Box::new(st) }
-        }
+        IrKind::ForFold {
+            start,
+            end,
+            fuel_max,
+            init,
+            step,
+        } => IrKind::ForFold {
+            start: relink_one(start, name_to_hash, changed),
+            end: relink_one(end, name_to_hash, changed),
+            fuel_max: *fuel_max,
+            init: relink_one(init, name_to_hash, changed),
+            step: relink_one(step, name_to_hash, changed),
+        },
         IrKind::RecordLit { name, fields } => {
             let mut nf = Vec::with_capacity(fields.len());
             for (k, v) in fields {
@@ -569,49 +681,40 @@ fn relink_ir_compound(kind: &IrKind, name_to_hash: &BTreeMap<String, String>, ch
                 *changed |= cv;
                 nf.push((k.clone(), nv));
             }
-            IrKind::RecordLit { name: name.clone(), fields: nf }
-        }
-        IrKind::FieldAccess { base, field } => {
-            let (b, cb) = relink_ir_callees(base, name_to_hash);
-            *changed |= cb;
-            IrKind::FieldAccess { base: Box::new(b), field: field.clone() }
-        }
-        IrKind::ResultOk(sub) => {
-            let (s, c) = relink_ir_callees(sub, name_to_hash);
-            *changed |= c;
-            IrKind::ResultOk(Box::new(s))
-        }
-        IrKind::ResultErr(sub) => {
-            let (s, c) = relink_ir_callees(sub, name_to_hash);
-            *changed |= c;
-            IrKind::ResultErr(Box::new(s))
-        }
-        IrKind::OptionSome(sub) => {
-            let (s, c) = relink_ir_callees(sub, name_to_hash);
-            *changed |= c;
-            IrKind::OptionSome(Box::new(s))
-        }
-        IrKind::Builtin { op, args } => {
-            let mut na = Vec::with_capacity(args.len());
-            for a in args {
-                let (aa, ca) = relink_ir_callees(a, name_to_hash);
-                *changed |= ca;
-                na.push(aa);
+            IrKind::RecordLit {
+                name: name.clone(),
+                fields: nf,
             }
-            IrKind::Builtin { op: *op, args: na }
         }
-        IrKind::CallBrick { callee_hash, callee_name, args } => {
-            let mut na = Vec::with_capacity(args.len());
-            for a in args {
-                let (aa, ca) = relink_ir_callees(a, name_to_hash);
-                *changed |= ca;
-                na.push(aa);
-            }
-            let next_hash = name_to_hash.get(callee_name).cloned().unwrap_or_else(|| callee_hash.clone());
+        IrKind::FieldAccess { base, field } => IrKind::FieldAccess {
+            base: relink_one(base, name_to_hash, changed),
+            field: field.clone(),
+        },
+        IrKind::ResultOk(sub) => IrKind::ResultOk(relink_one(sub, name_to_hash, changed)),
+        IrKind::ResultErr(sub) => IrKind::ResultErr(relink_one(sub, name_to_hash, changed)),
+        IrKind::OptionSome(sub) => IrKind::OptionSome(relink_one(sub, name_to_hash, changed)),
+        IrKind::Builtin { op, args } => IrKind::Builtin {
+            op: *op,
+            args: relink_args(args, name_to_hash, changed),
+        },
+        IrKind::CallBrick {
+            callee_hash,
+            callee_name,
+            args,
+        } => {
+            let na = relink_args(args, name_to_hash, changed);
+            let next_hash = name_to_hash
+                .get(callee_name)
+                .cloned()
+                .unwrap_or_else(|| callee_hash.clone());
             if next_hash != *callee_hash {
                 *changed = true;
             }
-            IrKind::CallBrick { callee_hash: next_hash, callee_name: callee_name.clone(), args: na }
+            IrKind::CallBrick {
+                callee_hash: next_hash,
+                callee_name: callee_name.clone(),
+                args: na,
+            }
         }
         other => other.clone(),
     }
@@ -689,7 +792,11 @@ impl CanonicalBrick {
         if !changed {
             return None;
         }
-        let contract = BrickContract { requires: reqs, ensures: enss, spend_limit: self.contract.spend_limit };
+        let contract = BrickContract {
+            requires: reqs,
+            ensures: enss,
+            spend_limit: self.contract.spend_limit,
+        };
         Some(
             Self::finalize(
                 self.name.clone(),
@@ -726,9 +833,18 @@ impl CanonicalBrick {
             ("short_hash", JsonVal::Str(self.short_hash().to_string())),
             ("params", JsonVal::Arr(params)),
             ("return_ty", JsonVal::Str(self.return_ty.canonical_str())),
-            ("canonical_bytes", JsonVal::Int(self.canonical_bytes_len as i64)),
-            ("requires_count", JsonVal::Int(self.contract.requires.len() as i64)),
-            ("ensures_count", JsonVal::Int(self.contract.ensures.len() as i64)),
+            (
+                "canonical_bytes",
+                JsonVal::Int(self.canonical_bytes_len as i64),
+            ),
+            (
+                "requires_count",
+                JsonVal::Int(self.contract.requires.len() as i64),
+            ),
+            (
+                "ensures_count",
+                JsonVal::Int(self.contract.ensures.len() as i64),
+            ),
             (
                 "spend_limit",
                 match self.contract.spend_limit {

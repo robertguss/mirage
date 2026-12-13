@@ -30,7 +30,7 @@ enum SExpr {
 pub fn run_z3_smt2(script: &str, timeout_ms: Option<u64>) -> Result<Z3Response, MirageError> {
     assert!(!script.is_empty());
     let limit_ms = timeout_ms.unwrap_or(Z3_TIMEOUT_MS_DEFAULT);
-    assert!(limit_ms >= 50 && limit_ms <= 60_000);
+    assert!((50..=60_000).contains(&limit_ms));
     let secs = limit_ms.div_ceil(1000).max(1);
     let t0 = Instant::now();
     let mut child = Command::new("z3")
@@ -43,9 +43,9 @@ pub fn run_z3_smt2(script: &str, timeout_ms: Option<u64>) -> Result<Z3Response, 
         .spawn()
         .map_err(|e| MirageError::new("Z000_Z3_EXEC", format!("Failed to spawn z3: {e}")))?;
     if let Some(mut stdin) = child.stdin.take() {
-        stdin
-            .write_all(script.as_bytes())
-            .map_err(|e| MirageError::new("Z000_Z3_IO", format!("Failed to write SMT2 to z3: {e}")))?;
+        stdin.write_all(script.as_bytes()).map_err(|e| {
+            MirageError::new("Z000_Z3_IO", format!("Failed to write SMT2 to z3: {e}"))
+        })?;
     }
     let out = child
         .wait_with_output()
@@ -55,8 +55,17 @@ pub fn run_z3_smt2(script: &str, timeout_ms: Option<u64>) -> Result<Z3Response, 
     let stderr_str = String::from_utf8_lossy(&out.stderr).to_string();
     check_z3_script_errors(&raw, &stderr_str)?;
     let status = parse_z3_status(&raw);
-    let model = if status == Z3Status::Sat { parse_z3_model(&raw) } else { BTreeMap::new() };
-    Ok(Z3Response { status, model, elapsed_ms, raw })
+    let model = if status == Z3Status::Sat {
+        parse_z3_model(&raw)
+    } else {
+        BTreeMap::new()
+    };
+    Ok(Z3Response {
+        status,
+        model,
+        elapsed_ms,
+        raw,
+    })
 }
 
 fn check_z3_script_errors(stdout: &str, stderr: &str) -> Result<(), MirageError> {
@@ -64,7 +73,10 @@ fn check_z3_script_errors(stdout: &str, stderr: &str) -> Result<(), MirageError>
         for line in src.lines() {
             let trimmed = line.trim();
             if trimmed.starts_with("(error ") && !trimmed.contains("model is not available") {
-                return Err(MirageError::new("Z000_Z3_SCRIPT", format!("Z3 script error: {trimmed}")));
+                return Err(MirageError::new(
+                    "Z000_Z3_SCRIPT",
+                    format!("Z3 script error: {trimmed}"),
+                ));
             }
         }
     }
@@ -121,7 +133,11 @@ fn tokenize_sexpr(raw: &str) -> Vec<String> {
             continue;
         }
         let start = i;
-        while i < bytes.len() && !bytes[i].is_ascii_whitespace() && bytes[i] != b'(' && bytes[i] != b')' {
+        while i < bytes.len()
+            && !bytes[i].is_ascii_whitespace()
+            && bytes[i] != b'('
+            && bytes[i] != b')'
+        {
             i += 1;
         }
         toks.push(raw[start..i].to_string());
@@ -160,16 +176,15 @@ fn sexpr_to_json(node: &SExpr) -> Option<JsonVal> {
         }
         SExpr::Atom(s) => s.parse::<i64>().ok().map(JsonVal::Int),
         SExpr::List(items) if items.len() == 2 => {
-            if let (SExpr::Atom(op), SExpr::Atom(num)) = (&items[0], &items[1]) {
-                if op == "-" {
-                    if let Ok(u) = num.parse::<u64>() {
-                        if u == 9_223_372_036_854_775_808_u64 {
-                            return Some(JsonVal::Int(i64::MIN));
-                        }
-                        if let Ok(n) = i64::try_from(u) {
-                            return Some(JsonVal::Int(-n));
-                        }
-                    }
+            if let (SExpr::Atom(op), SExpr::Atom(num)) = (&items[0], &items[1])
+                && op == "-"
+                && let Ok(u) = num.parse::<u64>()
+            {
+                if u == 9_223_372_036_854_775_808_u64 {
+                    return Some(JsonVal::Int(i64::MIN));
+                }
+                if let Ok(n) = i64::try_from(u) {
+                    return Some(JsonVal::Int(-n));
                 }
             }
             None
@@ -179,16 +194,19 @@ fn sexpr_to_json(node: &SExpr) -> Option<JsonVal> {
 }
 
 fn collect_define_funs(node: &SExpr, out: &mut BTreeMap<String, JsonVal>) {
-    let SExpr::List(items) = node else { return; };
-    if items.len() >= 5 {
-        if let (SExpr::Atom(head), SExpr::Atom(name), SExpr::List(params)) = (&items[0], &items[1], &items[2]) {
-            if head == "define-fun" && params.is_empty() {
-                if let Some(jv) = sexpr_to_json(&items[4]) {
-                    out.insert(name.clone(), jv);
-                }
-                return;
-            }
+    let SExpr::List(items) = node else {
+        return;
+    };
+    if items.len() >= 5
+        && let (SExpr::Atom(head), SExpr::Atom(name), SExpr::List(params)) =
+            (&items[0], &items[1], &items[2])
+        && head == "define-fun"
+        && params.is_empty()
+    {
+        if let Some(jv) = sexpr_to_json(&items[4]) {
+            out.insert(name.clone(), jv);
         }
+        return;
     }
     for child in items {
         collect_define_funs(child, out);

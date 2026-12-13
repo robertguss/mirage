@@ -97,7 +97,10 @@ impl<'a> Lexer<'a> {
     }
 
     fn span(&self) -> Span {
-        Span { line: self.line, col: self.col }
+        Span {
+            line: self.line,
+            col: self.col,
+        }
     }
 
     fn skip_ws(&mut self) {
@@ -118,16 +121,20 @@ impl<'a> Lexer<'a> {
                 return Ok(out);
             }
             if b == b'\\' {
-                let esc = self
-                    .bump()
-                    .ok_or_else(|| MirageError::new("P001_LEX", "Unterminated escape").with_span(start_span.line, start_span.col))?;
+                let esc = self.bump().ok_or_else(|| {
+                    MirageError::new("P001_LEX", "Unterminated escape")
+                        .with_span(start_span.line, start_span.col)
+                })?;
                 match esc {
                     b'"' => out.push('"'),
                     b'\\' => out.push('\\'),
                     b'n' => out.push('\n'),
                     b'r' => out.push('\r'),
                     b't' => out.push('\t'),
-                    _ => return Err(MirageError::new("P001_LEX", "Unsupported string escape").with_span(self.line, self.col)),
+                    _ => {
+                        return Err(MirageError::new("P001_LEX", "Unsupported string escape")
+                            .with_span(self.line, self.col));
+                    }
                 }
             } else {
                 let idx = self.pos - 1;
@@ -135,7 +142,10 @@ impl<'a> Lexer<'a> {
                 let ch = std::str::from_utf8(rest)
                     .ok()
                     .and_then(|s| s.chars().next())
-                    .ok_or_else(|| MirageError::new("P001_LEX", "Invalid UTF-8 in string").with_span(self.line, self.col))?;
+                    .ok_or_else(|| {
+                        MirageError::new("P001_LEX", "Invalid UTF-8 in string")
+                            .with_span(self.line, self.col)
+                    })?;
                 let extra = ch.len_utf8() - 1;
                 for _ in 0..extra {
                     self.bump();
@@ -143,7 +153,8 @@ impl<'a> Lexer<'a> {
                 out.push(ch);
             }
         }
-        Err(MirageError::new("P001_LEX", "Unterminated string literal").with_span(start_span.line, start_span.col))
+        Err(MirageError::new("P001_LEX", "Unterminated string literal")
+            .with_span(start_span.line, start_span.col))
     }
 
     fn lex_ident_raw(&mut self) -> String {
@@ -174,52 +185,74 @@ impl<'a> Lexer<'a> {
             .parse::<u64>()
             .ok()
             .filter(|v| *v <= 9_223_372_036_854_775_808_u64)
-            .ok_or_else(|| MirageError::new("P002_INT_OVERFLOW", "Integer literal exceeds i64").with_span(sp.line, sp.col))?;
-        Ok(Token { kind: TokKind::Int(val), span: sp })
+            .ok_or_else(|| {
+                MirageError::new("P002_INT_OVERFLOW", "Integer literal exceeds i64")
+                    .with_span(sp.line, sp.col)
+            })?;
+        Ok(Token {
+            kind: TokKind::Int(val),
+            span: sp,
+        })
     }
 
-    fn lex_punct(&mut self, sp: Span) -> Result<Token, MirageError> {
-        let b = self.bump().expect("punct present");
-        let two = (b, self.peek());
-        let kind = match two {
-            (b':', Some(b':')) => { self.bump(); TokKind::ColonColon }
+    fn lex_two_char_punct(&mut self, b: u8) -> Option<TokKind> {
+        let kind = match (b, self.peek()) {
+            (b':', Some(b':')) => TokKind::ColonColon,
             (b'.', Some(b'.')) => {
                 self.bump();
-                if self.peek() == Some(b'=') {
+                return Some(if self.peek() == Some(b'=') {
                     self.bump();
                     TokKind::DotDotEq
                 } else {
                     TokKind::DotDot
-                }
+                });
             }
-            (b'-', Some(b'>')) => { self.bump(); TokKind::Arrow }
-            (b'=', Some(b'>')) => { self.bump(); TokKind::FatArrow }
-            (b'=', Some(b'=')) => { self.bump(); TokKind::EqEq }
-            (b'!', Some(b'=')) => { self.bump(); TokKind::BangEq }
-            (b'<', Some(b'=')) => { self.bump(); TokKind::Le }
-            (b'>', Some(b'=')) => { self.bump(); TokKind::Ge }
-            (b'&', Some(b'&')) => { self.bump(); TokKind::AndAnd }
-            (b'|', Some(b'|')) => { self.bump(); TokKind::OrOr }
-            (b'{', _) => TokKind::LBrace,
-            (b'}', _) => TokKind::RBrace,
-            (b'(', _) => TokKind::LParen,
-            (b')', _) => TokKind::RParen,
-            (b'[', _) => TokKind::LBracket,
-            (b']', _) => TokKind::RBracket,
-            (b',', _) => TokKind::Comma,
-            (b':', _) => TokKind::Colon,
-            (b';', _) => TokKind::Semi,
-            (b'.', _) => TokKind::Dot,
-            (b'=', _) => TokKind::Eq,
-            (b'<', _) => TokKind::Lt,
-            (b'>', _) => TokKind::Gt,
-            (b'+', _) => TokKind::Plus,
-            (b'-', _) => TokKind::Minus,
-            (b'*', _) => TokKind::Star,
-            (b'/', _) => TokKind::Slash,
-            (b'%', _) => TokKind::Percent,
-            (b'!', _) => TokKind::Bang,
-            _ => return Err(MirageError::new("P001_LEX", format!("Unexpected character '{}'", b as char)).with_span(sp.line, sp.col)),
+            (b'-', Some(b'>')) => TokKind::Arrow,
+            (b'=', Some(b'>')) => TokKind::FatArrow,
+            (b'=', Some(b'=')) => TokKind::EqEq,
+            (b'!', Some(b'=')) => TokKind::BangEq,
+            (b'<', Some(b'=')) => TokKind::Le,
+            (b'>', Some(b'=')) => TokKind::Ge,
+            (b'&', Some(b'&')) => TokKind::AndAnd,
+            (b'|', Some(b'|')) => TokKind::OrOr,
+            _ => return None,
+        };
+        self.bump();
+        Some(kind)
+    }
+
+    fn lex_punct(&mut self, sp: Span) -> Result<Token, MirageError> {
+        let b = self.bump().expect("punct present");
+        if let Some(kind) = self.lex_two_char_punct(b) {
+            return Ok(Token { kind, span: sp });
+        }
+        let kind = match b {
+            b'{' => TokKind::LBrace,
+            b'}' => TokKind::RBrace,
+            b'(' => TokKind::LParen,
+            b')' => TokKind::RParen,
+            b'[' => TokKind::LBracket,
+            b']' => TokKind::RBracket,
+            b',' => TokKind::Comma,
+            b':' => TokKind::Colon,
+            b';' => TokKind::Semi,
+            b'.' => TokKind::Dot,
+            b'=' => TokKind::Eq,
+            b'<' => TokKind::Lt,
+            b'>' => TokKind::Gt,
+            b'+' => TokKind::Plus,
+            b'-' => TokKind::Minus,
+            b'*' => TokKind::Star,
+            b'/' => TokKind::Slash,
+            b'%' => TokKind::Percent,
+            b'!' => TokKind::Bang,
+            _ => {
+                return Err(MirageError::new(
+                    "P001_LEX",
+                    format!("Unexpected character '{}'", b as char),
+                )
+                .with_span(sp.line, sp.col));
+            }
         };
         Ok(Token { kind, span: sp })
     }
@@ -228,24 +261,37 @@ impl<'a> Lexer<'a> {
         self.skip_ws();
         let sp = self.span();
         let Some(b) = self.peek() else {
-            return Ok(Token { kind: TokKind::Eof, span: sp });
+            return Ok(Token {
+                kind: TokKind::Eof,
+                span: sp,
+            });
         };
         if b == b'b' && self.peek2() == Some(b'"') {
             self.bump();
             let s = self.lex_quoted(sp)?;
-            return Ok(Token { kind: TokKind::Bytes(s.into_bytes()), span: sp });
+            return Ok(Token {
+                kind: TokKind::Bytes(s.into_bytes()),
+                span: sp,
+            });
         }
         if b == b'"' {
             let s = self.lex_quoted(sp)?;
-            return Ok(Token { kind: TokKind::Str(s), span: sp });
+            return Ok(Token {
+                kind: TokKind::Str(s),
+                span: sp,
+            });
         }
         if b == b'?' {
             self.bump();
             let name = self.lex_ident_raw();
             if name.is_empty() {
-                return Err(MirageError::new("P001_LEX", "Expected hole name after '?'").with_span(sp.line, sp.col));
+                return Err(MirageError::new("P001_LEX", "Expected hole name after '?'")
+                    .with_span(sp.line, sp.col));
             }
-            return Ok(Token { kind: TokKind::Hole(name), span: sp });
+            return Ok(Token {
+                kind: TokKind::Hole(name),
+                span: sp,
+            });
         }
         if b.is_ascii_digit() {
             return self.lex_int(sp);
@@ -288,13 +334,24 @@ fn keyword_or_ident(w: String) -> TokKind {
 
 pub fn tokenize(src: &str) -> Result<Vec<Token>, MirageError> {
     if src.len() > SOURCE_BYTES_MAX {
-        return Err(MirageError::new("P004_BOUND_EXCEEDED", "Source exceeds SOURCE_BYTES_MAX"));
+        return Err(MirageError::new(
+            "P004_BOUND_EXCEEDED",
+            "Source exceeds SOURCE_BYTES_MAX",
+        ));
     }
-    let mut lex = Lexer { bytes: src.as_bytes(), pos: 0, line: 1, col: 1 };
+    let mut lex = Lexer {
+        bytes: src.as_bytes(),
+        pos: 0,
+        line: 1,
+        col: 1,
+    };
     let mut out = Vec::new();
     loop {
         if out.len() >= TOKENS_MAX {
-            return Err(MirageError::new("P004_BOUND_EXCEEDED", "Token count exceeds TOKENS_MAX"));
+            return Err(MirageError::new(
+                "P004_BOUND_EXCEEDED",
+                "Token count exceeds TOKENS_MAX",
+            ));
         }
         let tok = lex.next_token()?;
         let is_eof = tok.kind == TokKind::Eof;

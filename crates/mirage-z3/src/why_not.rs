@@ -1,5 +1,7 @@
 use crate::solver::{Z3Status, run_z3_smt2};
-use crate::verify::{SmtCtx, SmtVal, build_base_smt, mangle_param, remap_model, smt_int, smt_str_lit};
+use crate::verify::{
+    SmtCtx, SmtVal, build_base_smt, mangle_param, remap_model, smt_int, smt_str_lit,
+};
 use mirage_core::error::MirageError;
 use mirage_core::json::JsonVal;
 use mirage_ir::ir::CanonicalBrick;
@@ -37,12 +39,68 @@ impl WhyNotReport {
             })
             .collect();
         JsonVal::obj(vec![
-            ("counterfactual_found", JsonVal::Bool(self.counterfactual_found)),
+            (
+                "counterfactual_found",
+                JsonVal::Bool(self.counterfactual_found),
+            ),
             ("target", JsonVal::Str(self.target.clone())),
             ("minimal_deltas", JsonVal::Arr(ds)),
-            ("counterfactual_inputs", JsonVal::Obj(self.counterfactual_inputs.clone())),
+            (
+                "counterfactual_inputs",
+                JsonVal::Obj(self.counterfactual_inputs.clone()),
+            ),
             ("elapsed_ms", JsonVal::Int(self.elapsed_ms)),
         ])
+    }
+}
+
+fn push_soft(
+    softs: &mut Vec<String>,
+    orig_leaves: &mut BTreeMap<String, JsonVal>,
+    sym: &str,
+    smt_lit: String,
+    orig_name: String,
+    val: JsonVal,
+) {
+    softs.push(format!("(assert-soft (= {sym} {smt_lit}) :weight 1)"));
+    orig_leaves.insert(orig_name, val);
+}
+
+fn emit_scalar_soft(
+    sym_val: &SmtVal,
+    orig_jv: &JsonVal,
+    ty: &Ty,
+    schema: &Schema,
+    orig_name: &str,
+    softs: &mut Vec<String>,
+    orig_leaves: &mut BTreeMap<String, JsonVal>,
+) {
+    let entry = match (sym_val, ty) {
+        (SmtVal::Atom(s), Ty::Int | Ty::Budget) => orig_jv
+            .as_i64()
+            .map(|n| (s.as_str(), smt_int(n), JsonVal::Int(n))),
+        (SmtVal::Atom(s), Ty::Bool) => orig_jv.as_bool().map(|b| {
+            let lit = if b { "true" } else { "false" }.to_string();
+            (s.as_str(), lit, JsonVal::Bool(b))
+        }),
+        (SmtVal::Atom(s), Ty::Enum(ename)) => orig_jv
+            .as_str()
+            .and_then(|var| {
+                schema
+                    .enums
+                    .get(ename)?
+                    .variants
+                    .iter()
+                    .position(|v| v == var)
+            })
+            .map(|idx| (s.as_str(), idx.to_string(), JsonVal::Int(idx as i64))),
+        (SmtVal::Str(s), Ty::Str) => orig_jv
+            .as_str()
+            .map(|st| (s.as_str(), smt_str_lit(st), JsonVal::Str(st.to_string()))),
+        _ => None,
+    };
+    if let Some((sym, lit, val)) = entry {
+        push_soft(softs, orig_leaves, sym, lit, orig_name.to_string(), val);
     }
 }
 
@@ -56,54 +114,36 @@ fn emit_soft_constraints(
     orig_leaves: &mut BTreeMap<String, JsonVal>,
 ) {
     match (sym_val, ty) {
-        (SmtVal::Atom(s), Ty::Int | Ty::Budget) => {
-            if let Some(n) = orig_jv.as_i64() {
-                softs.push(format!("(assert-soft (= {s} {}) :weight 1)", smt_int(n)));
-                orig_leaves.insert(orig_name.to_string(), JsonVal::Int(n));
-            }
-        }
-        (SmtVal::Atom(s), Ty::Bool) => {
-            if let Some(b) = orig_jv.as_bool() {
-                softs.push(format!("(assert-soft (= {s} {}) :weight 1)", if b { "true" } else { "false" }));
-                orig_leaves.insert(orig_name.to_string(), JsonVal::Bool(b));
-            }
-        }
-        (SmtVal::Atom(s), Ty::Enum(ename)) => {
-            if let (Some(var), Some(ed)) = (orig_jv.as_str(), schema.enums.get(ename)) {
-                if let Some(idx) = ed.variants.iter().position(|v| v == var) {
-                    softs.push(format!("(assert-soft (= {s} {}) :weight 1)", idx));
-                    orig_leaves.insert(orig_name.to_string(), JsonVal::Int(idx as i64));
-                }
-            }
-        }
-        (SmtVal::Str(s), Ty::Str) => {
-            if let Some(st) = orig_jv.as_str() {
-                softs.push(format!("(assert-soft (= {s} {}) :weight 1)", smt_str_lit(st)));
-                orig_leaves.insert(orig_name.to_string(), JsonVal::Str(st.to_string()));
-            }
-        }
         (SmtVal::Rec(fields), Ty::Record(rname)) => {
             if let (Some(obj), Some(rdef)) = (orig_jv.as_obj(), schema.records.get(rname)) {
                 for (fname, fty) in &rdef.fields {
                     if let (Some(fsv), Some(fjv)) = (fields.get(fname), obj.get(fname)) {
-                        let sub_name = format!("{orig_name}__{fname}");
-                        emit_soft_constraints(fsv, fjv, fty, schema, &sub_name, softs, orig_leaves);
+                        let sub = format!("{orig_name}__{fname}");
+                        emit_soft_constraints(fsv, fjv, fty, schema, &sub, softs, orig_leaves);
                     }
                 }
             }
         }
         (SmtVal::Opt { is_some, val }, Ty::Option(inner)) => {
             let some_flag = !matches!(orig_jv, JsonVal::Null);
-            softs.push(format!("(assert-soft (= {is_some} {}) :weight 1)", if some_flag { "true" } else { "false" }));
-            orig_leaves.insert(format!("{orig_name}__is_some"), JsonVal::Bool(some_flag));
+            let lit = if some_flag { "true" } else { "false" }.to_string();
+            push_soft(
+                softs,
+                orig_leaves,
+                is_some,
+                lit,
+                format!("{orig_name}__is_some"),
+                JsonVal::Bool(some_flag),
+            );
             if let Some(sv) = orig_jv.get("some") {
-                emit_soft_constraints(val, sv, inner, schema, &format!("{orig_name}__val"), softs, orig_leaves);
+                let sub = format!("{orig_name}__val");
+                emit_soft_constraints(val, sv, inner, schema, &sub, softs, orig_leaves);
             }
         }
         (sv, Ty::Trusted(inner) | Ty::Untrusted(inner) | Ty::Pii(inner)) => {
             emit_soft_constraints(sv, orig_jv, inner, schema, orig_name, softs, orig_leaves);
         }
-        _ => {}
+        _ => emit_scalar_soft(sym_val, orig_jv, ty, schema, orig_name, softs, orig_leaves),
     }
 }
 
@@ -113,26 +153,37 @@ fn target_smt_constraint(
     want_val: Option<&JsonVal>,
     schema: &Schema,
 ) -> Option<(String, String)> {
-    if let Some(wv) = want_val {
-        if let Some(eq) = smt_matches_json(res_val, wv, ret_ty, schema) {
-            return Some((format!("result == {}", wv.to_compact_string()), eq));
-        }
+    if let Some(wv) = want_val
+        && let Some(eq) = smt_matches_json(res_val, wv, ret_ty, schema)
+    {
+        return Some((format!("result == {}", wv.to_compact_string()), eq));
     }
     match res_val {
         SmtVal::Res { is_ok, .. } => Some(("Result::Ok".to_string(), is_ok.clone())),
         SmtVal::Opt { is_some, .. } => Some(("Option::Some".to_string(), is_some.clone())),
-        SmtVal::Atom(s) if matches!(ret_ty, Ty::Bool) => Some(("result == true".to_string(), s.clone())),
+        SmtVal::Atom(s) if matches!(ret_ty, Ty::Bool) => {
+            Some(("result == true".to_string(), s.clone()))
+        }
         _ => None,
     }
 }
 
 fn smt_matches_json(sv: &SmtVal, jv: &JsonVal, ty: &Ty, schema: &Schema) -> Option<String> {
     match (sv, ty) {
-        (SmtVal::Atom(s), Ty::Int | Ty::Budget) => jv.as_i64().map(|n| format!("(= {s} {})", smt_int(n))),
-        (SmtVal::Atom(s), Ty::Bool) => jv.as_bool().map(|b| format!("(= {s} {})", if b { "true" } else { "false" })),
+        (SmtVal::Atom(s), Ty::Int | Ty::Budget) => {
+            jv.as_i64().map(|n| format!("(= {s} {})", smt_int(n)))
+        }
+        (SmtVal::Atom(s), Ty::Bool) => jv
+            .as_bool()
+            .map(|b| format!("(= {s} {})", if b { "true" } else { "false" })),
         (SmtVal::Atom(s), Ty::Enum(en)) => {
             let var = jv.as_str()?;
-            let idx = schema.enums.get(en)?.variants.iter().position(|v| v == var)?;
+            let idx = schema
+                .enums
+                .get(en)?
+                .variants
+                .iter()
+                .position(|v| v == var)?;
             Some(format!("(= {s} {idx})"))
         }
         (SmtVal::Str(s), Ty::Str) => jv.as_str().map(|st| format!("(= {s} {})", smt_str_lit(st))),
@@ -155,7 +206,9 @@ fn smt_matches_json(sv: &SmtVal, jv: &JsonVal, ty: &Ty, schema: &Schema) -> Opti
                 Some(format!("(and {is_some} {inner})"))
             }
         },
-        (s, Ty::Trusted(inner) | Ty::Untrusted(inner) | Ty::Pii(inner)) => smt_matches_json(s, jv, inner, schema),
+        (s, Ty::Trusted(inner) | Ty::Untrusted(inner) | Ty::Pii(inner)) => {
+            smt_matches_json(s, jv, inner, schema)
+        }
         _ => None,
     }
 }
@@ -180,14 +233,14 @@ fn diff_orig_and_model(
 ) -> Vec<CounterfactualDelta> {
     let mut deltas = Vec::new();
     for (k, orig_v) in orig_leaves {
-        if let Some(new_v) = model.get(k) {
-            if new_v != orig_v {
-                deltas.push(CounterfactualDelta {
-                    param: k.clone(),
-                    original: orig_v.clone(),
-                    counterfactual: new_v.clone(),
-                });
-            }
+        if let Some(new_v) = model.get(k)
+            && new_v != orig_v
+        {
+            deltas.push(CounterfactualDelta {
+                param: k.clone(),
+                original: orig_v.clone(),
+                counterfactual: new_v.clone(),
+            });
         }
     }
     deltas
@@ -225,7 +278,15 @@ pub fn analyze_why_not_z3(
         let sym = mangle_param(idx, pname);
         ctx.mangled_to_orig.insert(sym.clone(), pname.clone());
         let sv = ctx.declare_ty(&sym, pty, "true");
-        emit_soft_constraints(&sv, orig_jv, pty, schema, pname, &mut softs, &mut orig_leaves);
+        emit_soft_constraints(
+            &sv,
+            orig_jv,
+            pty,
+            schema,
+            pname,
+            &mut softs,
+            &mut orig_leaves,
+        );
         ctx.env.push(sv);
     }
     for req in &brick.contract.requires {
@@ -234,7 +295,9 @@ pub fn analyze_why_not_z3(
         }
     }
     let res_val = ctx.encode(&brick.body, "true");
-    let Some((target_desc, target_expr)) = target_smt_constraint(&res_val, &brick.return_ty, want_val, schema) else {
+    let Some((target_desc, target_expr)) =
+        target_smt_constraint(&res_val, &brick.return_ty, want_val, schema)
+    else {
         return Ok(empty_why_not("no_scalar_or_result_target".to_string(), t0));
     };
     let script = build_why_not_script(&ctx, &target_expr, &softs);

@@ -57,15 +57,33 @@ brick branch_none_first(flag: Bool, x: Int) -> Option<Int> {
 }
 "#;
     let rep = cmd_check(src, true, false, false).expect("option bricks verify with Z3");
-    assert_eq!(rep.get("ok"), Some(&JsonVal::Bool(true)), "z3 report: {}", rep.to_pretty_string());
+    assert_eq!(
+        rep.get("ok"),
+        Some(&JsonVal::Bool(true)),
+        "z3 report: {}",
+        rep.to_pretty_string()
+    );
 
-    let ev1 = cmd_eval(src, "lookup_bal", r#"[{"a":{"owner":"alice","bal":500}},"a"]"#).expect("eval hit");
+    let ev1 = cmd_eval(
+        src,
+        "lookup_bal",
+        r#"[{"a":{"owner":"alice","bal":500}},"a"]"#,
+    )
+    .expect("eval hit");
     assert_eq!(ev1.get("result"), Some(&JsonVal::Int(500)));
-    let ev2 = cmd_eval(src, "lookup_bal", r#"[{"a":{"owner":"alice","bal":500}},"missing"]"#).expect("eval miss");
+    let ev2 = cmd_eval(
+        src,
+        "lookup_bal",
+        r#"[{"a":{"owner":"alice","bal":500}},"missing"]"#,
+    )
+    .expect("eval miss");
     assert_eq!(ev2.get("result"), Some(&JsonVal::Int(0)));
 
     let ev3 = cmd_eval(src, "safe_head", "[[9, 8]]").expect("head some");
-    assert_eq!(ev3.get("result"), Some(&JsonVal::obj(vec![("some", JsonVal::Int(9))])));
+    assert_eq!(
+        ev3.get("result"),
+        Some(&JsonVal::obj(vec![("some", JsonVal::Int(9))]))
+    );
     let ev4 = cmd_eval(src, "safe_head", "[[]]").expect("head none");
     assert_eq!(ev4.get("result"), Some(&JsonVal::Null));
 
@@ -75,22 +93,48 @@ brick branch_none_first(flag: Bool, x: Int) -> Option<Int> {
     assert_eq!(ev6.get("result"), Some(&JsonVal::Int(7)));
 
     let non_exhaustive = "brick bad(o: Option<Int>) -> Int { match o { Some(x) => x } }";
-    assert_eq!(check_source(non_exhaustive, None, None, &CheckOptions::default()).expect_err("T005").code, "T005_NON_EXHAUSTIVE");
+    assert_eq!(
+        check_source(non_exhaustive, None, None, &CheckOptions::default())
+            .expect_err("T005")
+            .code,
+        "T005_NON_EXHAUSTIVE"
+    );
 
     let budget_leak = "brick bad(o: Option<Budget>) -> Int { match o { Some(b) => 1, None => 0 } }";
-    assert_eq!(check_source(budget_leak, None, None, &CheckOptions::default()).expect_err("L002").code, "L002_BUDGET_LEAKED");
+    assert_eq!(
+        check_source(budget_leak, None, None, &CheckOptions::default())
+            .expect_err("L002")
+            .code,
+        "L002_BUDGET_LEAKED"
+    );
 
     let budget_is_some = "brick bad(o: Option<Budget>) -> Bool { option_is_some(o) }";
-    assert_eq!(check_source(budget_is_some, None, None, &CheckOptions::default()).expect_err("L002").code, "L002_BUDGET_LEAKED");
+    assert_eq!(
+        check_source(budget_is_some, None, None, &CheckOptions::default())
+            .expect_err("L002")
+            .code,
+        "L002_BUDGET_LEAKED"
+    );
 
     let budget_good = "brick good(o: Option<Budget>) -> Int { match o { Some(b) => budget_close(b), None => 0 } }";
     assert!(check_source(budget_good, None, None, &CheckOptions::default()).is_ok());
 
-    let pii_leak = "brick bad(o: Option<Pii<Str>>) -> Str { match o { Some(p) => p, None => \"\" } }";
-    assert_eq!(check_source(pii_leak, None, None, &CheckOptions::default()).expect_err("S003").code, "S003_PII_LEAK");
+    let pii_leak =
+        "brick bad(o: Option<Pii<Str>>) -> Str { match o { Some(p) => p, None => \"\" } }";
+    assert_eq!(
+        check_source(pii_leak, None, None, &CheckOptions::default())
+            .expect_err("S003")
+            .code,
+        "S003_PII_LEAK"
+    );
 
     let untrusted_ctrl = "brick bad(o: Option<Untrusted<Str>>) -> Trusted<Str> { match o { Some(u) => trust_literal(\"yes\"), None => trust_literal(\"no\") } }";
-    assert_eq!(check_source(untrusted_ctrl, None, None, &CheckOptions::default()).expect_err("S001").code, "S001_UNTRUSTED_CONTROL");
+    assert_eq!(
+        check_source(untrusted_ctrl, None, None, &CheckOptions::default())
+            .expect_err("S001")
+            .code,
+        "S001_UNTRUSTED_CONTROL"
+    );
 }
 
 #[test]
@@ -108,7 +152,10 @@ brick sneaky(role: Str) -> Int {
     let r = verify_brick_z3(&m.bricks["sneaky"], &m.schema, &m.bricks, None).expect("z3");
     assert!(!r.ok, "Z3 must NOT skip div-zero under Str == branch");
     assert_eq!(r.failed_code.as_deref(), Some("Z002_DIV_ZERO"));
-    assert_eq!(r.counterexample.get("role"), Some(&JsonVal::Str("admin".to_string())));
+    assert_eq!(
+        r.counterexample.get("role"),
+        Some(&JsonVal::Str("admin".to_string()))
+    );
 
     let bad_post = r#"
 brick wrong_tag(flag: Bool) -> Str
@@ -132,7 +179,11 @@ brick prefix_ok(url: Str) -> Bool
 "#;
     let m3 = check_source(good_str, None, None, &CheckOptions::default()).expect("check");
     let r3 = verify_brick_z3(&m3.bricks["prefix_ok"], &m3.schema, &m3.bricks, None).expect("z3");
-    assert!(r3.ok, "Z3 string theory proof should succeed: {:?}", r3.failed_desc);
+    assert!(
+        r3.ok,
+        "Z3 string theory proof should succeed: {:?}",
+        r3.failed_desc
+    );
 }
 
 #[test]
@@ -178,7 +229,12 @@ brick process(acc: Account, m: Map<Str, Int>, xs: List<Int>, opt: Option<Int>) -
     assert_eq!(decoded_schema, m.schema);
 
     let orig = &m.bricks["process"];
-    let bytes = encode_brick_bytes(&orig.param_types, &orig.return_ty, &orig.contract, &orig.body);
+    let bytes = encode_brick_bytes(
+        &orig.param_types,
+        &orig.return_ty,
+        &orig.contract,
+        &orig.body,
+    );
     let labels = BrickLabels::from_brick(orig);
     let lbl_rt = BrickLabels::from_json(&labels.to_json()).expect("labels json rt");
     let decoded = decode_canonical_brick(&bytes, &orig.merkle_hash, &lbl_rt).expect("decode brick");
@@ -188,15 +244,22 @@ brick process(acc: Account, m: Map<Str, Int>, xs: List<Int>, opt: Option<Int>) -
     let mut corrupted = bytes.clone();
     corrupted[0] ^= 0xff;
     assert_eq!(
-        decode_canonical_brick(&corrupted, &orig.merkle_hash, &lbl_rt).expect_err("hash mismatch").code,
+        decode_canonical_brick(&corrupted, &orig.merkle_hash, &lbl_rt)
+            .expect_err("hash mismatch")
+            .code,
         "C012_HASH_MISMATCH"
     );
 
     let projected = project_brick_r4(&decoded);
     let mut peers = std::collections::BTreeMap::new();
     peers.insert("helper_fee".to_string(), m.bricks["helper_fee"].clone());
-    let rechecked = check_source(&projected, Some(&decoded_schema), Some(&peers), &CheckOptions::default())
-        .unwrap_or_else(|e| panic!("projected R4 failed recheck: {e:?}\n{projected}"));
+    let rechecked = check_source(
+        &projected,
+        Some(&decoded_schema),
+        Some(&peers),
+        &CheckOptions::default(),
+    )
+    .unwrap_or_else(|e| panic!("projected R4 failed recheck: {e:?}\n{projected}"));
     assert_eq!(
         rechecked.bricks["process"].merkle_hash, orig.merkle_hash,
         "projected R4 must preserve exact Merkle hash!\nProjected:\n{projected}"
@@ -225,10 +288,20 @@ fn test_tla_stale_scar_race_blocked_and_wal_trace_verified() {
 
     cmd_world_init(&dir, schema, &[("handler".to_string(), v1.to_string())]).expect("init");
 
-    let world_json_raw = fs::read_to_string(dir.join(".mirage/world.json")).expect("read world.json");
-    assert!(!world_json_raw.contains("active_sources"), "world.json must not persist raw text sources");
-    assert!(!world_json_raw.contains("candidate_sources"), "world.json must not persist candidate text sources");
-    assert!(!world_json_raw.contains("schema_src"), "world.json must not persist raw schema_src");
+    let world_json_raw =
+        fs::read_to_string(dir.join(".mirage/world.json")).expect("read world.json");
+    assert!(
+        !world_json_raw.contains("active_sources"),
+        "world.json must not persist raw text sources"
+    );
+    assert!(
+        !world_json_raw.contains("candidate_sources"),
+        "world.json must not persist candidate text sources"
+    );
+    assert!(
+        !world_json_raw.contains("schema_src"),
+        "world.json must not persist raw schema_src"
+    );
 
     cmd_world_swap(&dir, "handler", v2, true).expect("swap v2");
     let fuzz_ok = cmd_world_fuzz(&dir, Some(10), None).expect("fuzz v2 before scar");
@@ -243,12 +316,16 @@ fn test_tla_stale_scar_race_blocked_and_wal_trace_verified() {
     }"#;
     cmd_world_admit_scar(&dir, scar_json).expect("admit live scar");
 
-    let stale_err = cmd_world_commit(&dir).expect_err("stale fuzz_passed MUST be rejected after Scar admission");
+    let stale_err = cmd_world_commit(&dir)
+        .expect_err("stale fuzz_passed MUST be rejected after Scar admission");
     assert_eq!(stale_err.code, "W004_UNVERIFIED_COMMIT");
 
     let fuzz_blocked = cmd_world_fuzz(&dir, Some(10), None).expect("refuzz v2 hits scar");
     assert_eq!(fuzz_blocked.get("ok"), Some(&JsonVal::Bool(false)));
-    assert_eq!(fuzz_blocked.get("blocked_by"), Some(&JsonVal::Str("SCAR:scar_magic_77".to_string())));
+    assert_eq!(
+        fuzz_blocked.get("blocked_by"),
+        Some(&JsonVal::Str("SCAR:scar_magic_77".to_string()))
+    );
 
     cmd_world_swap(&dir, "handler", v3, true).expect("swap v3");
     let fuzz_v3 = cmd_world_fuzz(&dir, Some(10), None).expect("fuzz v3 passes scar");
@@ -260,12 +337,20 @@ fn test_tla_stale_scar_race_blocked_and_wal_trace_verified() {
 
     cmd_world_rewind(&dir).expect("rewind to v1");
     let status = cmd_world_status(&dir).expect("status after rewind");
-    assert_eq!(status.get("scars_count"), Some(&JsonVal::Int(1)), "Sector 2 Scar MUST survive rewind");
+    assert_eq!(
+        status.get("scars_count"),
+        Some(&JsonVal::Int(1)),
+        "Sector 2 Scar MUST survive rewind"
+    );
 
     let store = WorldStore::open(&dir);
     let wal = store.load_wal().expect("load wal");
     let tcheck = validate_lifecycle_wal(&wal).expect("validate wal");
-    assert!(tcheck.ok, "TLA+ WAL trace check failed: {:?}", tcheck.violation);
+    assert!(
+        tcheck.ok,
+        "TLA+ WAL trace check failed: {:?}",
+        tcheck.violation
+    );
     assert!(tcheck.steps_checked >= 8);
     let _ = fs::remove_dir_all(&dir);
 }
@@ -303,21 +388,36 @@ brick Vault.transfer(v: Vault, amt: Int) -> Int
     amt - Vault.fee(amt)
 }
 "#;
-    cmd_world_init(&dir, schema, &[("Vault".to_string(), vault_cell.to_string())]).expect("init cell");
+    cmd_world_init(
+        &dir,
+        schema,
+        &[("Vault".to_string(), vault_cell.to_string())],
+    )
+    .expect("init cell");
     let store = WorldStore::open(&dir);
     let m0 = store.load_manifest().expect("manifest");
     assert_eq!(
         m0.cells.get("Vault"),
-        Some(&vec!["Vault.fee".to_string(), "Vault.deposit".to_string(), "Vault.transfer".to_string()])
+        Some(&vec![
+            "Vault.fee".to_string(),
+            "Vault.deposit".to_string(),
+            "Vault.transfer".to_string()
+        ])
     );
     let dep_hash_0 = m0.candidate_hashes["Vault.deposit"].clone();
     let xfer_hash_0 = m0.candidate_hashes["Vault.transfer"].clone();
 
     let scope = cmd_world_scope(&dir, "Vault.transfer").expect("scope atomic slot");
     assert_eq!(scope.get("cell"), Some(&JsonVal::Str("Vault".to_string())));
-    let sibs = scope.get("sibling_signatures").and_then(|v| v.as_arr()).expect("sibling sigs");
+    let sibs = scope
+        .get("sibling_signatures")
+        .and_then(|v| v.as_arr())
+        .expect("sibling sigs");
     assert_eq!(sibs.len(), 2);
-    let src_proj = scope.get("source").and_then(|v| v.as_str()).expect("projected src");
+    let src_proj = scope
+        .get("source")
+        .and_then(|v| v.as_str())
+        .expect("projected src");
     assert!(src_proj.contains("brick Vault.transfer"));
     assert!(!src_proj.contains("Vault.deposit"));
 
@@ -333,25 +433,65 @@ brick Vault.fee(amt: Int) -> Int
 "#;
     cmd_world_swap(&dir, "Vault.fee", new_fee, true).expect("swap fee");
     let m1 = store.load_manifest().expect("manifest after fee swap");
-    assert_eq!(m1.candidate_hashes["Vault.deposit"], dep_hash_0, "Sibling Vault.deposit untouched");
-    assert_ne!(m1.candidate_hashes["Vault.transfer"], xfer_hash_0, "Caller Vault.transfer auto-relinked");
+    assert_eq!(
+        m1.candidate_hashes["Vault.deposit"], dep_hash_0,
+        "Sibling Vault.deposit untouched"
+    );
+    assert_ne!(
+        m1.candidate_hashes["Vault.transfer"], xfer_hash_0,
+        "Caller Vault.transfer auto-relinked"
+    );
 
-    let all_bricks = store.load_bricks_map(&m1.candidate_hashes).expect("load relinked bricks");
+    let all_bricks = store
+        .load_bricks_map(&m1.candidate_hashes)
+        .expect("load relinked bricks");
     let schema_loaded = store.load_schema(&m1.schema_hash).expect("load schema");
-    let vault_val = Value::from_json(&JsonVal::obj(vec![("bal", JsonVal::Int(1000))]), &mirage_ir::types::Ty::Record("Vault".into()), &schema_loaded).expect("vault val");
-    let out = eval_brick(&all_bricks["Vault.transfer"], vec![vault_val, Value::Int(100)], &all_bricks).expect("eval relinked transfer");
-    assert_eq!(out, Value::Int(95), "Relinked Vault.transfer must execute new 5% Vault.fee");
+    let vault_val = Value::from_json(
+        &JsonVal::obj(vec![("bal", JsonVal::Int(1000))]),
+        &mirage_ir::types::Ty::Record("Vault".into()),
+        &schema_loaded,
+    )
+    .expect("vault val");
+    let out = eval_brick(
+        &all_bricks["Vault.transfer"],
+        vec![vault_val, Value::Int(100)],
+        &all_bricks,
+    )
+    .expect("eval relinked transfer");
+    assert_eq!(
+        out,
+        Value::Int(95),
+        "Relinked Vault.transfer must execute new 5% Vault.fee"
+    );
 
     let bad_fee = "brick Vault.fee(amt: Int, extra: Int) -> Int { amt + extra }";
-    assert!(cmd_world_swap(&dir, "Vault.fee", bad_fee, false).is_err(), "Breaking signature must fail atomically");
+    assert!(
+        cmd_world_swap(&dir, "Vault.fee", bad_fee, false).is_err(),
+        "Breaking signature must fail atomically"
+    );
 
-    let list_resp = handle_mcp_request(r#"{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}"#);
-    let tools = list_resp.get("result").and_then(|r| r.get("tools")).and_then(|t| t.as_arr()).expect("tools list");
+    let list_resp =
+        handle_mcp_request(r#"{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}"#);
+    let tools = list_resp
+        .get("result")
+        .and_then(|r| r.get("tools"))
+        .and_then(|t| t.as_arr())
+        .expect("tools list");
     assert_eq!(tools.len(), 15);
     for t in tools {
         let schema = t.get("inputSchema").expect("inputSchema");
-        assert!(schema.get("properties").and_then(|p| p.as_obj()).is_some_and(|m| !m.is_empty()));
-        assert!(schema.get("required").and_then(|r| r.as_arr()).is_some_and(|a| !a.is_empty()));
+        assert!(
+            schema
+                .get("properties")
+                .and_then(|p| p.as_obj())
+                .is_some_and(|m| !m.is_empty())
+        );
+        assert!(
+            schema
+                .get("required")
+                .and_then(|r| r.as_arr())
+                .is_some_and(|a| !a.is_empty())
+        );
     }
 
     let notif = handle_mcp_request(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#);
@@ -383,9 +523,15 @@ fn test_mirage_fuzz_catches_runtime_bug_and_crystallizes_scar() {
 
     let rep = cmd_world_fuzz(&dir, Some(80), None).expect("fuzz finds div-zero");
     assert_eq!(rep.get("ok"), Some(&JsonVal::Bool(false)));
-    assert_eq!(rep.get("invariant"), Some(&JsonVal::Str("E006_DIV_ZERO".to_string())));
+    assert_eq!(
+        rep.get("invariant"),
+        Some(&JsonVal::Str("E006_DIV_ZERO".to_string()))
+    );
     assert!(rep.get("new_scar").is_some_and(|v| *v != JsonVal::Null));
-    assert_eq!(cmd_world_commit(&dir).expect_err("blocked after scar").code, "W004_UNVERIFIED_COMMIT");
+    assert_eq!(
+        cmd_world_commit(&dir).expect_err("blocked after scar").code,
+        "W004_UNVERIFIED_COMMIT"
+    );
 
     let fixed = "brick bad_div(inp: Input) -> Int { guard (inp.x > 0) else { 0 }; 100 / inp.x }";
     cmd_world_swap(&dir, "calc", fixed, true).expect("swap fixed");

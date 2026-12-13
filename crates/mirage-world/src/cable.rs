@@ -34,9 +34,9 @@ impl CableRecord {
 
     pub fn from_json(jv: &JsonVal) -> Result<Self, MirageError> {
         let g = |k: &str| {
-            jv.get(k)
-                .and_then(|v| v.as_str())
-                .ok_or_else(|| MirageError::new("C001_CABLE_DECODE", format!("Cable missing '{k}'")))
+            jv.get(k).and_then(|v| v.as_str()).ok_or_else(|| {
+                MirageError::new("C001_CABLE_DECODE", format!("Cable missing '{k}'"))
+            })
         };
         let status = jv
             .get("status")
@@ -61,8 +61,12 @@ pub fn live_http_record(
     req_body: &str,
     journal_path: &Path,
 ) -> Result<CableRecord, MirageError> {
-    let mut stream = TcpStream::connect(host_port)
-        .map_err(|e| MirageError::new("C002_HTTP_CONNECT", format!("TCP connect {host_port} failed: {e}")))?;
+    let mut stream = TcpStream::connect(host_port).map_err(|e| {
+        MirageError::new(
+            "C002_HTTP_CONNECT",
+            format!("TCP connect {host_port} failed: {e}"),
+        )
+    })?;
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
     let req = format!(
@@ -109,8 +113,12 @@ impl CableReplayer {
     pub fn from_jsonl(path: &Path) -> Result<Self, MirageError> {
         let mut entries: BTreeMap<CableKey, VecDeque<CableRecord>> = BTreeMap::new();
         if path.exists() {
-            let raw = fs::read_to_string(path)
-                .map_err(|e| MirageError::new("C001_CABLE_DECODE", format!("Read cables.jsonl failed: {e}")))?;
+            let raw = fs::read_to_string(path).map_err(|e| {
+                MirageError::new(
+                    "C001_CABLE_DECODE",
+                    format!("Read cables.jsonl failed: {e}"),
+                )
+            })?;
             for line in raw.lines() {
                 let t = line.trim();
                 if t.is_empty() {
@@ -126,7 +134,11 @@ impl CableReplayer {
                 entries.entry(key).or_default().push_back(rec);
             }
         }
-        Ok(Self { entries, replay_hits: 0, live_network_calls: 0 })
+        Ok(Self {
+            entries,
+            replay_hits: 0,
+            live_network_calls: 0,
+        })
     }
 
     pub fn replay_call(
@@ -142,16 +154,26 @@ impl CableReplayer {
             path.to_string(),
             sha256_hex(req_body.as_bytes()),
         );
-        let queue = self
-            .entries
-            .get_mut(&key)
-            .ok_or_else(|| MirageError::new("C006_REPLAY_MISS", format!("No recorded cable for ({cable_id}, {method}, {path})")))?;
+        let queue = self.entries.get_mut(&key).ok_or_else(|| {
+            MirageError::new(
+                "C006_REPLAY_MISS",
+                format!("No recorded cable for ({cable_id}, {method}, {path})"),
+            )
+        })?;
         let rec = if queue.len() > 1 {
             queue.pop_front().expect("non-empty queue")
         } else if method == "GET" {
-            queue.front().cloned().ok_or_else(|| MirageError::new("C006_REPLAY_MISS", "Empty GET replay queue"))?
+            queue
+                .front()
+                .cloned()
+                .ok_or_else(|| MirageError::new("C006_REPLAY_MISS", "Empty GET replay queue"))?
         } else {
-            queue.pop_front().ok_or_else(|| MirageError::new("C006_REPLAY_MISS", format!("Replay sequence exhausted for ({cable_id}, {method}, {path})")))?
+            queue.pop_front().ok_or_else(|| {
+                MirageError::new(
+                    "C006_REPLAY_MISS",
+                    format!("Replay sequence exhausted for ({cable_id}, {method}, {path})"),
+                )
+            })?
         };
         self.replay_hits += 1;
         assert!(self.live_network_calls == 0);

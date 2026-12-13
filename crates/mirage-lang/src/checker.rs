@@ -9,6 +9,19 @@ use mirage_ir::ir::{
 use mirage_ir::types::{EnumDef, RecordDef, Schema, Ty};
 use std::collections::{BTreeMap, BTreeSet};
 
+type MatchPatBinding = (MatchPatIr, String, Option<(usize, bool, String)>);
+
+struct ForFoldSpec<'a> {
+    idx_name: &'a str,
+    start: &'a ExprAst,
+    end: &'a ExprAst,
+    fuel_max: Option<i64>,
+    acc_name: &'a str,
+    init: &'a ExprAst,
+    step: &'a ExprAst,
+    span: Span,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HoleInfo {
     pub name: String,
@@ -85,7 +98,9 @@ impl CheckOutcome {
             untrusted_taint: a.untrusted_taint || b.untrusted_taint || c.untrusted_taint,
             pii_taint: a.pii_taint || b.pii_taint || c.pii_taint,
             did_spend: a.did_spend || b.did_spend || c.did_spend,
-            used_privileged_sink: a.used_privileged_sink || b.used_privileged_sink || c.used_privileged_sink,
+            used_privileged_sink: a.used_privileged_sink
+                || b.used_privileged_sink
+                || c.used_privileged_sink,
         }
     }
 }
@@ -172,61 +187,130 @@ impl<'a> BrickChecker<'a> {
         if got.contains_pii(self.schema) && !expected.contains_pii(self.schema) {
             return Err(Self::err(
                 "S003_PII_LEAK",
-                format!("Pii value {} cannot flow into non-Pii {}", got.canonical_str(), expected.canonical_str()),
+                format!(
+                    "Pii value {} cannot flow into non-Pii {}",
+                    got.canonical_str(),
+                    expected.canonical_str()
+                ),
                 span,
             ));
         }
         if got.contains_untrusted(self.schema) && !expected.contains_untrusted(self.schema) {
             return Err(Self::err(
                 "S001_UNTRUSTED_CONTROL",
-                format!("Untrusted value {} cannot flow into {}", got.canonical_str(), expected.canonical_str()),
+                format!(
+                    "Untrusted value {} cannot flow into {}",
+                    got.canonical_str(),
+                    expected.canonical_str()
+                ),
                 span,
             ));
         }
         Err(Self::err(
             "T001_TYPE_MISMATCH",
-            format!("Expected {}, got {}", expected.canonical_str(), got.canonical_str()),
+            format!(
+                "Expected {}, got {}",
+                expected.canonical_str(),
+                got.canonical_str()
+            ),
             span,
         ))
     }
 
-    fn check_expr(&mut self, expr: &ExprAst, expected: Option<&Ty>) -> Result<CheckOutcome, MirageError> {
+    fn check_lit(&self, kind: &ExprKind, span: Span) -> Option<CheckOutcome> {
+        let (ty, ir) = match kind {
+            ExprKind::IntLit(v) => (Ty::Int, IrKind::IntLit(*v)),
+            ExprKind::BoolLit(b) => (Ty::Bool, IrKind::BoolLit(*b)),
+            ExprKind::StrLit(s) => (Ty::Str, IrKind::StrLit(s.clone())),
+            ExprKind::BytesLit(bs) => (Ty::Bytes, IrKind::BytesLit(bs.clone())),
+            _ => return None,
+        };
+        Some(CheckOutcome::pure(IrExpr::new(ty, ir, span)))
+    }
+
+    fn check_expr(
+        &mut self,
+        expr: &ExprAst,
+        expected: Option<&Ty>,
+    ) -> Result<CheckOutcome, MirageError> {
+        if let Some(lit) = self.check_lit(&expr.kind, expr.span) {
+            return Ok(lit);
+        }
         match &expr.kind {
-            ExprKind::IntLit(v) => Ok(CheckOutcome::pure(IrExpr::new(Ty::Int, IrKind::IntLit(*v), expr.span))),
-            ExprKind::BoolLit(b) => Ok(CheckOutcome::pure(IrExpr::new(Ty::Bool, IrKind::BoolLit(*b), expr.span))),
-            ExprKind::StrLit(s) => Ok(CheckOutcome::pure(IrExpr::new(Ty::Str, IrKind::StrLit(s.clone()), expr.span))),
-            ExprKind::BytesLit(bs) => Ok(CheckOutcome::pure(IrExpr::new(Ty::Bytes, IrKind::BytesLit(bs.clone()), expr.span))),
             ExprKind::Var(name) => self.check_var(name, expr.span),
             ExprKind::Hole(name) => self.check_hole(name, expected, expr.span),
             ExprKind::Unary { op, expr: inner } => self.check_unary(*op, inner, expr.span),
             ExprKind::Binary { op, left, right } => self.check_binary(*op, left, right, expr.span),
-            ExprKind::Let { name, ann, value, body } => self.check_let(name, ann.as_ref(), value, body, expected, expr.span),
-            ExprKind::If { cond, then_br, else_br } => self.check_if(cond, then_br, else_br, expected, expr.span),
-            ExprKind::Match { scrutinee, arms } => self.check_match(scrutinee, arms, expected, expr.span),
-            ExprKind::ForFold { idx_name, start, end, fuel_max, acc_name, init, step } => {
-                self.check_for(idx_name, start, end, *fuel_max, acc_name, init, step, expr.span)
+            ExprKind::Let {
+                name,
+                ann,
+                value,
+                body,
+            } => self.check_let(name, ann.as_ref(), value, body, expected, expr.span),
+            ExprKind::If {
+                cond,
+                then_br,
+                else_br,
+            } => self.check_if(cond, then_br, else_br, expected, expr.span),
+            ExprKind::Match { scrutinee, arms } => {
+                self.check_match(scrutinee, arms, expected, expr.span)
             }
-            ExprKind::RecordLit { name, fields, spread } => self.check_record_lit(name, fields, spread.as_deref(), expr.span),
-            ExprKind::FieldAccess { base, field } => self.check_field_access(base, field, expr.span),
-            ExprKind::EnumLit { enum_name, variant } => self.check_enum_lit(enum_name, variant, expr.span),
+            ExprKind::ForFold {
+                idx_name,
+                start,
+                end,
+                fuel_max,
+                acc_name,
+                init,
+                step,
+            } => self.check_for(ForFoldSpec {
+                idx_name,
+                start,
+                end,
+                fuel_max: *fuel_max,
+                acc_name,
+                init,
+                step,
+                span: expr.span,
+            }),
+            ExprKind::RecordLit {
+                name,
+                fields,
+                spread,
+            } => self.check_record_lit(name, fields, spread.as_deref(), expr.span),
+            ExprKind::FieldAccess { base, field } => {
+                self.check_field_access(base, field, expr.span)
+            }
+            ExprKind::EnumLit { enum_name, variant } => {
+                self.check_enum_lit(enum_name, variant, expr.span)
+            }
             ExprKind::ResultOk(inner) => self.check_result_ctor(true, inner, expected, expr.span),
             ExprKind::ResultErr(inner) => self.check_result_ctor(false, inner, expected, expr.span),
             ExprKind::OptionSome(inner) => self.check_option_some(inner, expected, expr.span),
             ExprKind::OptionNone => self.check_option_none(expected, expr.span),
             ExprKind::Call { callee, args } => self.check_call(callee, args, expected, expr.span),
+            _ => unreachable!(),
         }
     }
 
     fn check_var(&mut self, name: &str, span: Span) -> Result<CheckOutcome, MirageError> {
         let Some((db_idx, b)) = self.lookup(name) else {
-            return Err(Self::err("T002_UNKNOWN_VAR", format!("Unknown identifier '{name}'"), span));
+            return Err(Self::err(
+                "T002_UNKNOWN_VAR",
+                format!("Unknown identifier '{name}'"),
+                span,
+            ));
         };
         let b_id = b.id;
         let ty = b.ty.clone();
         let taint = b.untrusted_origin || ty.contains_untrusted(self.schema);
         let pii = b.pii_origin || ty.contains_pii(self.schema);
         if ty.contains_budget(self.schema) && !self.consumed_budgets.insert(b_id) {
-            return Err(Self::err("L001_BUDGET_USE_AFTER_MOVE", format!("Linear Budget '{name}' already consumed"), span));
+            return Err(Self::err(
+                "L001_BUDGET_USE_AFTER_MOVE",
+                format!("Linear Budget '{name}' already consumed"),
+                span,
+            ));
         }
         Ok(CheckOutcome {
             ir: IrExpr::new(ty, IrKind::Var(db_idx), span),
@@ -237,28 +321,67 @@ impl<'a> BrickChecker<'a> {
         })
     }
 
-    fn check_hole(&mut self, name: &str, expected: Option<&Ty>, span: Span) -> Result<CheckOutcome, MirageError> {
-        let exp_ty = expected
-            .cloned()
-            .ok_or_else(|| Self::err("H002_HOLE_NEEDS_TYPE", format!("Hole '?{name}' has no expected type"), span))?;
-        let locals: Vec<(String, Ty)> = self.stack.iter().map(|b| (b.name.clone(), b.ty.clone())).collect();
+    fn check_hole(
+        &mut self,
+        name: &str,
+        expected: Option<&Ty>,
+        span: Span,
+    ) -> Result<CheckOutcome, MirageError> {
+        let exp_ty = expected.cloned().ok_or_else(|| {
+            Self::err(
+                "H002_HOLE_NEEDS_TYPE",
+                format!("Hole '?{name}' has no expected type"),
+                span,
+            )
+        })?;
+        let locals: Vec<(String, Ty)> = self
+            .stack
+            .iter()
+            .map(|b| (b.name.clone(), b.ty.clone()))
+            .collect();
         if !self.opts.allow_holes {
             let ljson: Vec<JsonVal> = locals
                 .iter()
-                .map(|(n, t)| JsonVal::obj(vec![("name", JsonVal::Str(n.clone())), ("ty", JsonVal::Str(t.canonical_str()))]))
+                .map(|(n, t)| {
+                    JsonVal::obj(vec![
+                        ("name", JsonVal::Str(n.clone())),
+                        ("ty", JsonVal::Str(t.canonical_str())),
+                    ])
+                })
                 .collect();
             let det = JsonVal::obj(vec![
                 ("hole", JsonVal::Str(name.to_string())),
                 ("expected_ty", JsonVal::Str(exp_ty.canonical_str())),
                 ("locals", JsonVal::Arr(ljson)),
             ]);
-            return Err(Self::err("H001_UNFILLED_HOLE", format!("Unfilled typed hole '?{name}'"), span).with_details(det));
+            return Err(Self::err(
+                "H001_UNFILLED_HOLE",
+                format!("Unfilled typed hole '?{name}'"),
+                span,
+            )
+            .with_details(det));
         }
-        self.holes.push(HoleInfo { name: name.to_string(), expected_ty: exp_ty.clone(), locals, span });
-        Ok(CheckOutcome::pure(IrExpr::new(exp_ty, IrKind::Hole { name: name.to_string() }, span)))
+        self.holes.push(HoleInfo {
+            name: name.to_string(),
+            expected_ty: exp_ty.clone(),
+            locals,
+            span,
+        });
+        Ok(CheckOutcome::pure(IrExpr::new(
+            exp_ty,
+            IrKind::Hole {
+                name: name.to_string(),
+            },
+            span,
+        )))
     }
 
-    fn check_unary(&mut self, op: UnOp, inner: &ExprAst, span: Span) -> Result<CheckOutcome, MirageError> {
+    fn check_unary(
+        &mut self,
+        op: UnOp,
+        inner: &ExprAst,
+        span: Span,
+    ) -> Result<CheckOutcome, MirageError> {
         let want = match op {
             UnOp::Neg => Ty::Int,
             UnOp::Not => Ty::Bool,
@@ -266,12 +389,25 @@ impl<'a> BrickChecker<'a> {
         let sub = self.check_expr(inner, Some(&want))?;
         self.check_assignable(&sub.ir.ty, &want, span)?;
         Ok(CheckOutcome::from_sub(
-            IrExpr::new(want, IrKind::Unary { op, expr: Box::new(sub.ir.clone()) }, span),
+            IrExpr::new(
+                want,
+                IrKind::Unary {
+                    op,
+                    expr: Box::new(sub.ir.clone()),
+                },
+                span,
+            ),
             &sub,
         ))
     }
 
-    fn check_binary(&mut self, op: BinOp, left: &ExprAst, right: &ExprAst, span: Span) -> Result<CheckOutcome, MirageError> {
+    fn check_binary(
+        &mut self,
+        op: BinOp,
+        left: &ExprAst,
+        right: &ExprAst,
+        span: Span,
+    ) -> Result<CheckOutcome, MirageError> {
         let l = self.check_expr(left, None)?;
         let r = self.check_expr(right, Some(&l.ir.ty))?;
         let out_ty = match op {
@@ -293,15 +429,31 @@ impl<'a> BrickChecker<'a> {
             BinOp::Eq | BinOp::Ne => {
                 self.check_assignable(&r.ir.ty, &l.ir.ty, span)?;
                 if l.ir.ty.contains_pii(self.schema) {
-                    return Err(Self::err("S003_PII_LEAK", "Use pii_eq instead of direct comparison on Pii values", span));
+                    return Err(Self::err(
+                        "S003_PII_LEAK",
+                        "Use pii_eq instead of direct comparison on Pii values",
+                        span,
+                    ));
                 }
                 if l.ir.ty.contains_budget(self.schema) {
-                    return Err(Self::err("L001_BUDGET_USE_AFTER_MOVE", "Cannot compare Budget tokens directly", span));
+                    return Err(Self::err(
+                        "L001_BUDGET_USE_AFTER_MOVE",
+                        "Cannot compare Budget tokens directly",
+                        span,
+                    ));
                 }
                 Ty::Bool
             }
         };
-        let ir = IrExpr::new(out_ty, IrKind::Binary { op, left: Box::new(l.ir.clone()), right: Box::new(r.ir.clone()) }, span);
+        let ir = IrExpr::new(
+            out_ty,
+            IrKind::Binary {
+                op,
+                left: Box::new(l.ir.clone()),
+                right: Box::new(r.ir.clone()),
+            },
+            span,
+        );
         Ok(CheckOutcome::from_two(ir, &l, &r))
     }
 
@@ -323,20 +475,97 @@ impl<'a> BrickChecker<'a> {
             self.check_assignable(&val.ir.ty, aty, span)?;
         }
         let is_budget = val.ir.ty.contains_budget(self.schema);
-        let b_id = self.push_local_binding(name.to_string(), val.ir.ty.clone(), val.untrusted_taint, val.pii_taint);
+        let b_id = self.push_local_binding(
+            name.to_string(),
+            val.ir.ty.clone(),
+            val.untrusted_taint,
+            val.pii_taint,
+        );
         let res = self.check_expr(body, expected);
         self.stack.pop();
         let bod = res?;
         if is_budget && !self.consumed_budgets.contains(&b_id) {
-            return Err(Self::err("L002_BUDGET_LEAKED", format!("Linear Budget '{name}' was never returned or closed"), span));
+            return Err(Self::err(
+                "L002_BUDGET_LEAKED",
+                format!("Linear Budget '{name}' was never returned or closed"),
+                span,
+            ));
         }
         Ok(CheckOutcome {
-            ir: IrExpr::new(bod.ir.ty.clone(), IrKind::Let { value: Box::new(val.ir), body: Box::new(bod.ir) }, span),
+            ir: IrExpr::new(
+                bod.ir.ty.clone(),
+                IrKind::Let {
+                    value: Box::new(val.ir),
+                    body: Box::new(bod.ir),
+                },
+                span,
+            ),
             untrusted_taint: bod.untrusted_taint,
             pii_taint: bod.pii_taint,
             did_spend: val.did_spend || bod.did_spend,
             used_privileged_sink: val.used_privileged_sink || bod.used_privileged_sink,
         })
+    }
+
+    fn check_control_isolation(
+        &self,
+        untrusted_ctrl: bool,
+        pii_ctrl: bool,
+        out_ty: &Ty,
+        privileged: bool,
+        span: Span,
+    ) -> Result<(), MirageError> {
+        if untrusted_ctrl && privileged {
+            return Err(Self::err(
+                "S001_UNTRUSTED_CONTROL",
+                "Untrusted condition cannot control Trusted output or privileged sink",
+                span,
+            ));
+        }
+        if pii_ctrl && !out_ty.contains_pii(self.schema) {
+            return Err(Self::err(
+                "S003_PII_LEAK",
+                "Pii-derived condition cannot influence non-Pii output",
+                span,
+            ));
+        }
+        Ok(())
+    }
+
+    fn check_if_branches(
+        &mut self,
+        then_br: &ExprAst,
+        else_br: &ExprAst,
+        expected: Option<&Ty>,
+        saved: &BTreeSet<usize>,
+        span: Span,
+    ) -> Result<(CheckOutcome, CheckOutcome), MirageError> {
+        let (t, at, e, ae) = if expected.is_none() && matches!(then_br.kind, ExprKind::OptionNone) {
+            let e = self.check_expr(else_br, None)?;
+            let ae = self.outer_consumed(saved);
+            self.consumed_budgets = saved.clone();
+            let t = self.check_expr(then_br, Some(&e.ir.ty))?;
+            self.check_assignable(&t.ir.ty, &e.ir.ty, span)?;
+            let at = self.outer_consumed(saved);
+            (t, at, e, ae)
+        } else {
+            let t = self.check_expr(then_br, expected)?;
+            let at = self.outer_consumed(saved);
+            self.consumed_budgets = saved.clone();
+            let e = self.check_expr(else_br, Some(&t.ir.ty))?;
+            self.check_assignable(&e.ir.ty, &t.ir.ty, span)?;
+            let ae = self.outer_consumed(saved);
+            (t, at, e, ae)
+        };
+        if ae != at {
+            return Err(Self::err(
+                "L003_BUDGET_BRANCH_MISMATCH",
+                "if/else branches must consume identical Budget bindings",
+                span,
+            ));
+        }
+        self.consumed_budgets = ae;
+        Ok((t, e))
     }
 
     fn check_if(
@@ -350,49 +579,68 @@ impl<'a> BrickChecker<'a> {
         let c = self.check_expr(cond, Some(&Ty::Bool))?;
         self.check_assignable(&c.ir.ty, &Ty::Bool, span)?;
         let saved = self.consumed_budgets.clone();
-        let (t, after_then, e, after_else) = if expected.is_none() && matches!(then_br.kind, ExprKind::OptionNone) {
-            let e = self.check_expr(else_br, None)?;
-            let ae = self.outer_consumed(&saved);
-            self.consumed_budgets = saved.clone();
-            let t = self.check_expr(then_br, Some(&e.ir.ty))?;
-            self.check_assignable(&t.ir.ty, &e.ir.ty, span)?;
-            let at = self.outer_consumed(&saved);
-            (t, at, e, ae)
-        } else {
-            let t = self.check_expr(then_br, expected)?;
-            let at = self.outer_consumed(&saved);
-            self.consumed_budgets = saved.clone();
-            let e = self.check_expr(else_br, Some(&t.ir.ty))?;
-            self.check_assignable(&e.ir.ty, &t.ir.ty, span)?;
-            let ae = self.outer_consumed(&saved);
-            (t, at, e, ae)
-        };
-        if after_else != after_then {
-            return Err(Self::err("L003_BUDGET_BRANCH_MISMATCH", "if/else branches must consume identical Budget bindings", span));
-        }
-        self.consumed_budgets = after_else;
+        let (t, e) = self.check_if_branches(then_br, else_br, expected, &saved, span)?;
         let privileged = t.ir.ty.contains_trusted(self.schema)
             || t.did_spend
             || e.did_spend
             || t.used_privileged_sink
             || e.used_privileged_sink;
-        if c.untrusted_taint && privileged {
-            return Err(Self::err("S001_UNTRUSTED_CONTROL", "Untrusted condition cannot control Trusted output or privileged sink", span));
+        self.check_control_isolation(c.untrusted_taint, c.pii_taint, &t.ir.ty, privileged, span)?;
+        let ir = IrExpr::new(
+            t.ir.ty.clone(),
+            IrKind::If {
+                cond: Box::new(c.ir.clone()),
+                then_br: Box::new(t.ir.clone()),
+                else_br: Box::new(e.ir.clone()),
+            },
+            span,
+        );
+        Ok(CheckOutcome::from_three(ir, &c, &t, &e))
+    }
+
+    fn check_match_arm(
+        &mut self,
+        scr: &CheckOutcome,
+        arm: &MatchArmAst,
+        saved: &BTreeSet<usize>,
+        seen_tags: &mut BTreeSet<String>,
+        result_ty: &mut Option<Ty>,
+        first_outer: &mut Option<BTreeSet<usize>>,
+    ) -> Result<(MatchArmIr, CheckOutcome), MirageError> {
+        self.consumed_budgets = saved.clone();
+        let (pat_ir, tag, pushed) = self.bind_match_pat(scr, &arm.pat, arm.span)?;
+        if !seen_tags.insert(tag.clone()) {
+            return Err(Self::err(
+                "T006_DUPLICATE_ARM",
+                format!("Duplicate match arm '{tag}'"),
+                arm.span,
+            ));
         }
-        if c.pii_taint && !t.ir.ty.contains_pii(self.schema) {
-            return Err(Self::err("S003_PII_LEAK", "Pii-derived condition cannot influence non-Pii output", span));
+        let out = self.check_expr(&arm.body, result_ty.as_ref());
+        self.pop_match_binding(pushed, out.is_ok(), arm.span)?;
+        let arm_out = out?;
+        if let Some(rt) = result_ty.as_ref() {
+            self.check_assignable(&arm_out.ir.ty, rt, arm.span)?;
+        } else {
+            *result_ty = Some(arm_out.ir.ty.clone());
         }
-        Ok(CheckOutcome {
-            ir: IrExpr::new(
-                t.ir.ty.clone(),
-                IrKind::If { cond: Box::new(c.ir), then_br: Box::new(t.ir), else_br: Box::new(e.ir) },
-                span,
-            ),
-            untrusted_taint: c.untrusted_taint || t.untrusted_taint || e.untrusted_taint,
-            pii_taint: c.pii_taint || t.pii_taint || e.pii_taint,
-            did_spend: c.did_spend || t.did_spend || e.did_spend,
-            used_privileged_sink: c.used_privileged_sink || t.used_privileged_sink || e.used_privileged_sink,
-        })
+        let outer = self.outer_consumed(saved);
+        if let Some(fc) = first_outer.as_ref() {
+            if fc != &outer {
+                return Err(Self::err(
+                    "L003_BUDGET_BRANCH_MISMATCH",
+                    "match arms must consume identical outer Budget bindings",
+                    arm.span,
+                ));
+            }
+        } else {
+            *first_outer = Some(outer);
+        }
+        let ir = MatchArmIr {
+            pat: pat_ir,
+            body: arm_out.ir.clone(),
+        };
+        Ok((ir, arm_out))
     }
 
     fn check_match(
@@ -403,54 +651,58 @@ impl<'a> BrickChecker<'a> {
         span: Span,
     ) -> Result<CheckOutcome, MirageError> {
         if arms.is_empty() {
-            return Err(Self::err("T005_NON_EXHAUSTIVE", "match must have at least one arm", span));
+            return Err(Self::err(
+                "T005_NON_EXHAUSTIVE",
+                "match must have at least one arm",
+                span,
+            ));
         }
         let scr = self.check_expr(scrutinee, None)?;
         let saved = self.consumed_budgets.clone();
         let mut arm_irs = Vec::with_capacity(arms.len());
-        let mut seen_tags: BTreeSet<String> = BTreeSet::new();
-        let mut result_ty: Option<Ty> = expected.cloned();
-        let mut first_outer: Option<BTreeSet<usize>> = None;
-        let mut flags = (scr.untrusted_taint, scr.pii_taint, scr.did_spend, scr.used_privileged_sink);
+        let mut seen_tags = BTreeSet::new();
+        let mut result_ty = expected.cloned();
+        let mut first_outer = None;
+        let mut flags = (
+            scr.untrusted_taint,
+            scr.pii_taint,
+            scr.did_spend,
+            scr.used_privileged_sink,
+        );
         for arm in arms {
-            self.consumed_budgets = saved.clone();
-            let (pat_ir, tag, pushed) = self.bind_match_pat(&scr, &arm.pat, arm.span)?;
-            if !seen_tags.insert(tag.clone()) {
-                return Err(Self::err("T006_DUPLICATE_ARM", format!("Duplicate match arm '{tag}'"), arm.span));
-            }
-            let out = self.check_expr(&arm.body, result_ty.as_ref());
-            self.pop_match_binding(pushed, out.is_ok(), arm.span)?;
-            let arm_out = out?;
-            if let Some(rt) = &result_ty {
-                self.check_assignable(&arm_out.ir.ty, rt, arm.span)?;
-            } else {
-                result_ty = Some(arm_out.ir.ty.clone());
-            }
-            let outer = self.outer_consumed(&saved);
-            if let Some(fc) = &first_outer {
-                if fc != &outer {
-                    return Err(Self::err("L003_BUDGET_BRANCH_MISMATCH", "match arms must consume identical outer Budget bindings", arm.span));
-                }
-            } else {
-                first_outer = Some(outer);
-            }
+            let (arm_ir, arm_out) = self.check_match_arm(
+                &scr,
+                arm,
+                &saved,
+                &mut seen_tags,
+                &mut result_ty,
+                &mut first_outer,
+            )?;
             flags.0 |= arm_out.untrusted_taint;
             flags.1 |= arm_out.pii_taint;
             flags.2 |= arm_out.did_spend;
             flags.3 |= arm_out.used_privileged_sink;
-            arm_irs.push(MatchArmIr { pat: pat_ir, body: arm_out.ir });
+            arm_irs.push(arm_ir);
         }
         self.verify_exhaustive(&scr.ir.ty, &seen_tags, span)?;
         let out_ty = result_ty.expect("non-empty match has type");
         let privileged = out_ty.contains_trusted(self.schema) || flags.2 || flags.3;
-        if scr.untrusted_taint && privileged {
-            return Err(Self::err("S001_UNTRUSTED_CONTROL", "Untrusted scrutinee cannot control Trusted output or privileged sink", span));
-        }
-        if scr.pii_taint && !out_ty.contains_pii(self.schema) {
-            return Err(Self::err("S003_PII_LEAK", "Pii scrutinee cannot control non-Pii output", span));
-        }
+        self.check_control_isolation(
+            scr.untrusted_taint,
+            scr.pii_taint,
+            &out_ty,
+            privileged,
+            span,
+        )?;
         Ok(CheckOutcome {
-            ir: IrExpr::new(out_ty, IrKind::Match { scrutinee: Box::new(scr.ir), arms: arm_irs }, span),
+            ir: IrExpr::new(
+                out_ty,
+                IrKind::Match {
+                    scrutinee: Box::new(scr.ir),
+                    arms: arm_irs,
+                },
+                span,
+            ),
             untrusted_taint: flags.0,
             pii_taint: flags.1,
             did_spend: flags.2,
@@ -475,10 +727,36 @@ impl<'a> BrickChecker<'a> {
         if let Some((bid, is_bud, bname)) = pushed {
             self.stack.pop();
             if arm_ok && is_bud && !self.consumed_budgets.contains(&bid) {
-                return Err(Self::err("L002_BUDGET_LEAKED", format!("Linear Budget '{bname}' leaked in match arm"), span));
+                return Err(Self::err(
+                    "L002_BUDGET_LEAKED",
+                    format!("Linear Budget '{bname}' leaked in match arm"),
+                    span,
+                ));
             }
         }
         Ok(())
+    }
+
+    fn push_pat_binding(
+        &mut self,
+        pat_ir: MatchPatIr,
+        tag: &str,
+        bname: &str,
+        ty: &Ty,
+        scr: &CheckOutcome,
+    ) -> MatchPatBinding {
+        let is_bud = ty.contains_budget(self.schema);
+        let bid = self.push_local_binding(
+            bname.to_string(),
+            ty.clone(),
+            scr.untrusted_taint,
+            scr.pii_taint,
+        );
+        (
+            pat_ir,
+            tag.to_string(),
+            Some((bid, is_bud, bname.to_string())),
+        )
     }
 
     fn bind_match_pat(
@@ -486,129 +764,220 @@ impl<'a> BrickChecker<'a> {
         scr: &CheckOutcome,
         pat: &MatchPatAst,
         span: Span,
-    ) -> Result<(MatchPatIr, String, Option<(usize, bool, String)>), MirageError> {
+    ) -> Result<MatchPatBinding, MirageError> {
         match (&scr.ir.ty, pat) {
             (Ty::Enum(ename), MatchPatAst::EnumVariant { enum_name, variant }) => {
                 if ename != enum_name {
-                    return Err(Self::err("T001_TYPE_MISMATCH", format!("Expected enum {ename}, got {enum_name}"), span));
+                    return Err(Self::err(
+                        "T001_TYPE_MISMATCH",
+                        format!("Expected enum {ename}, got {enum_name}"),
+                        span,
+                    ));
                 }
-                let edef = self.schema.enums.get(ename).ok_or_else(|| Self::err("T003_UNKNOWN_TYPE", format!("Unknown enum {ename}"), span))?;
+                let edef = self.schema.enums.get(ename).ok_or_else(|| {
+                    Self::err("T003_UNKNOWN_TYPE", format!("Unknown enum {ename}"), span)
+                })?;
                 if !edef.has_variant(variant) {
-                    return Err(Self::err("T004_UNKNOWN_VARIANT", format!("Unknown variant {ename}::{variant}"), span));
+                    return Err(Self::err(
+                        "T004_UNKNOWN_VARIANT",
+                        format!("Unknown variant {ename}::{variant}"),
+                        span,
+                    ));
                 }
-                Ok((MatchPatIr::EnumVariant { enum_name: ename.clone(), variant: variant.clone() }, variant.clone(), None))
+                let ir = MatchPatIr::EnumVariant {
+                    enum_name: ename.clone(),
+                    variant: variant.clone(),
+                };
+                Ok((ir, variant.clone(), None))
             }
             (Ty::Result(ok_ty, _), MatchPatAst::Ok(bname)) => {
-                let is_bud = ok_ty.contains_budget(self.schema);
-                let bid = self.push_local_binding(bname.clone(), (**ok_ty).clone(), scr.untrusted_taint, scr.pii_taint);
-                Ok((MatchPatIr::Ok, "Ok".to_string(), Some((bid, is_bud, bname.clone()))))
+                Ok(self.push_pat_binding(MatchPatIr::Ok, "Ok", bname, ok_ty, scr))
             }
             (Ty::Result(_, err_ty), MatchPatAst::Err(bname)) => {
-                let is_bud = err_ty.contains_budget(self.schema);
-                let bid = self.push_local_binding(bname.clone(), (**err_ty).clone(), scr.untrusted_taint, scr.pii_taint);
-                Ok((MatchPatIr::Err, "Err".to_string(), Some((bid, is_bud, bname.clone()))))
+                Ok(self.push_pat_binding(MatchPatIr::Err, "Err", bname, err_ty, scr))
             }
             (Ty::Option(inner_ty), MatchPatAst::Some(bname)) => {
-                let is_bud = inner_ty.contains_budget(self.schema);
-                let bid = self.push_local_binding(bname.clone(), (**inner_ty).clone(), scr.untrusted_taint, scr.pii_taint);
-                Ok((MatchPatIr::Some, "Some".to_string(), Some((bid, is_bud, bname.clone()))))
+                Ok(self.push_pat_binding(MatchPatIr::Some, "Some", bname, inner_ty, scr))
             }
-            (Ty::Option(_), MatchPatAst::None) => {
-                Ok((MatchPatIr::None, "None".to_string(), None))
-            }
-            _ => Err(Self::err("T001_TYPE_MISMATCH", "Pattern does not match scrutinee type", span)),
+            (Ty::Option(_), MatchPatAst::None) => Ok((MatchPatIr::None, "None".to_string(), None)),
+            _ => Err(Self::err(
+                "T001_TYPE_MISMATCH",
+                "Pattern does not match scrutinee type",
+                span,
+            )),
         }
     }
 
-    fn verify_exhaustive(&self, scr_ty: &Ty, seen: &BTreeSet<String>, span: Span) -> Result<(), MirageError> {
+    fn verify_exhaustive(
+        &self,
+        scr_ty: &Ty,
+        seen: &BTreeSet<String>,
+        span: Span,
+    ) -> Result<(), MirageError> {
         match scr_ty {
             Ty::Enum(ename) => {
                 let edef = self.schema.enums.get(ename).expect("enum checked");
                 for v in &edef.variants {
                     if !seen.contains(v) {
-                        return Err(Self::err("T005_NON_EXHAUSTIVE", format!("Missing match arm {ename}::{v}"), span));
+                        return Err(Self::err(
+                            "T005_NON_EXHAUSTIVE",
+                            format!("Missing match arm {ename}::{v}"),
+                            span,
+                        ));
                     }
                 }
                 Ok(())
             }
             Ty::Result(_, _) => {
                 if !seen.contains("Ok") || !seen.contains("Err") {
-                    return Err(Self::err("T005_NON_EXHAUSTIVE", "Result match must cover both Ok and Err", span));
+                    return Err(Self::err(
+                        "T005_NON_EXHAUSTIVE",
+                        "Result match must cover both Ok and Err",
+                        span,
+                    ));
                 }
                 Ok(())
             }
             Ty::Option(_) => {
                 if !seen.contains("Some") || !seen.contains("None") {
-                    return Err(Self::err("T005_NON_EXHAUSTIVE", "Option match must cover both Some and None", span));
+                    return Err(Self::err(
+                        "T005_NON_EXHAUSTIVE",
+                        "Option match must cover both Some and None",
+                        span,
+                    ));
                 }
                 Ok(())
             }
-            _ => Err(Self::err("T001_TYPE_MISMATCH", "match requires Enum, Option, or Result scrutinee", span)),
+            _ => Err(Self::err(
+                "T001_TYPE_MISMATCH",
+                "match requires Enum, Option, or Result scrutinee",
+                span,
+            )),
         }
     }
 
-    fn check_for(
+    fn check_for_step(
         &mut self,
-        idx_name: &str,
-        start: &ExprAst,
-        end: &ExprAst,
-        fuel_max: Option<i64>,
-        acc_name: &str,
-        init: &ExprAst,
-        step: &ExprAst,
-        span: Span,
+        spec: &ForFoldSpec<'_>,
+        bounds: (&CheckOutcome, &CheckOutcome),
+        init_out: &CheckOutcome,
     ) -> Result<CheckOutcome, MirageError> {
-        let fuel = fuel_max.unwrap_or(LOOP_FUEL_DEFAULT_MAX);
-        if fuel <= 0 || fuel > LOOP_FUEL_HARD_MAX {
-            return Err(Self::err("F001_LOOP_FUEL_EXCEEDED", format!("Loop fuel {fuel} outside 1..={LOOP_FUEL_HARD_MAX}"), span));
-        }
-        let s = self.check_expr(start, Some(&Ty::Int))?;
-        self.check_assignable(&s.ir.ty, &Ty::Int, span)?;
-        let e = self.check_expr(end, Some(&Ty::Int))?;
-        self.check_assignable(&e.ir.ty, &Ty::Int, span)?;
-        let init_out = self.check_expr(init, None)?;
-        if init_out.ir.ty.contains_budget(self.schema) {
-            return Err(Self::err("L001_BUDGET_USE_AFTER_MOVE", "Linear Budget cannot be threaded through a loop accumulator", span));
-        }
+        let (s, e) = bounds;
         let saved = self.consumed_budgets.clone();
-        self.push_local_binding(idx_name.to_string(), Ty::Int, s.untrusted_taint || e.untrusted_taint, s.pii_taint || e.pii_taint);
-        self.push_local_binding(acc_name.to_string(), init_out.ir.ty.clone(), init_out.untrusted_taint, init_out.pii_taint);
-        let step_res = self.check_expr(step, Some(&init_out.ir.ty));
+        self.push_local_binding(
+            spec.idx_name.to_string(),
+            Ty::Int,
+            s.untrusted_taint || e.untrusted_taint,
+            s.pii_taint || e.pii_taint,
+        );
+        self.push_local_binding(
+            spec.acc_name.to_string(),
+            init_out.ir.ty.clone(),
+            init_out.untrusted_taint,
+            init_out.pii_taint,
+        );
+        let step_res = self.check_expr(spec.step, Some(&init_out.ir.ty));
         self.stack.pop();
         self.stack.pop();
         let step_out = step_res?;
-        self.check_assignable(&step_out.ir.ty, &init_out.ir.ty, span)?;
+        self.check_assignable(&step_out.ir.ty, &init_out.ir.ty, spec.span)?;
         if self.consumed_budgets != saved {
-            return Err(Self::err("L001_BUDGET_USE_AFTER_MOVE", "Loop body cannot consume outer linear Budget tokens", span));
+            return Err(Self::err(
+                "L001_BUDGET_USE_AFTER_MOVE",
+                "Loop body cannot consume outer linear Budget tokens",
+                spec.span,
+            ));
         }
+        Ok(step_out)
+    }
+
+    fn check_for(&mut self, spec: ForFoldSpec<'_>) -> Result<CheckOutcome, MirageError> {
+        let fuel = spec.fuel_max.unwrap_or(LOOP_FUEL_DEFAULT_MAX);
+        if !(1..=LOOP_FUEL_HARD_MAX).contains(&fuel) {
+            return Err(Self::err(
+                "F001_LOOP_FUEL_EXCEEDED",
+                format!("Loop fuel {fuel} outside 1..={LOOP_FUEL_HARD_MAX}"),
+                spec.span,
+            ));
+        }
+        let s = self.check_expr(spec.start, Some(&Ty::Int))?;
+        self.check_assignable(&s.ir.ty, &Ty::Int, spec.span)?;
+        let e = self.check_expr(spec.end, Some(&Ty::Int))?;
+        self.check_assignable(&e.ir.ty, &Ty::Int, spec.span)?;
+        let init_out = self.check_expr(spec.init, None)?;
+        if init_out.ir.ty.contains_budget(self.schema) {
+            return Err(Self::err(
+                "L001_BUDGET_USE_AFTER_MOVE",
+                "Linear Budget cannot be threaded through a loop accumulator",
+                spec.span,
+            ));
+        }
+        let step_out = self.check_for_step(&spec, (&s, &e), &init_out)?;
         let privileged = init_out.ir.ty.contains_trusted(self.schema)
             || init_out.did_spend
             || step_out.did_spend
             || init_out.used_privileged_sink
             || step_out.used_privileged_sink;
-        if (s.untrusted_taint || e.untrusted_taint) && privileged {
-            return Err(Self::err("S001_UNTRUSTED_CONTROL", "Untrusted loop bounds cannot control Trusted output or privileged sink", span));
-        }
-        if (s.pii_taint || e.pii_taint) && !init_out.ir.ty.contains_pii(self.schema) {
-            return Err(Self::err("S003_PII_LEAK", "Pii-derived loop bounds cannot control non-Pii output", span));
-        }
+        self.check_control_isolation(
+            s.untrusted_taint || e.untrusted_taint,
+            s.pii_taint || e.pii_taint,
+            &init_out.ir.ty,
+            privileged,
+            spec.span,
+        )?;
+        let ir = IrExpr::new(
+            init_out.ir.ty.clone(),
+            IrKind::ForFold {
+                start: Box::new(s.ir.clone()),
+                end: Box::new(e.ir.clone()),
+                fuel_max: fuel,
+                init: Box::new(init_out.ir.clone()),
+                step: Box::new(step_out.ir.clone()),
+            },
+            spec.span,
+        );
         Ok(CheckOutcome {
-            ir: IrExpr::new(
-                init_out.ir.ty.clone(),
-                IrKind::ForFold {
-                    start: Box::new(s.ir),
-                    end: Box::new(e.ir),
-                    fuel_max: fuel,
-                    init: Box::new(init_out.ir),
-                    step: Box::new(step_out.ir),
-                },
-                span,
-            ),
-            untrusted_taint: s.untrusted_taint || e.untrusted_taint || init_out.untrusted_taint || step_out.untrusted_taint,
+            ir,
+            untrusted_taint: s.untrusted_taint
+                || e.untrusted_taint
+                || init_out.untrusted_taint
+                || step_out.untrusted_taint,
             pii_taint: s.pii_taint || e.pii_taint || init_out.pii_taint || step_out.pii_taint,
             did_spend: s.did_spend || e.did_spend || init_out.did_spend || step_out.did_spend,
-            used_privileged_sink: s.used_privileged_sink || e.used_privileged_sink || init_out.used_privileged_sink || step_out.used_privileged_sink,
+            used_privileged_sink: s.used_privileged_sink
+                || e.used_privileged_sink
+                || init_out.used_privileged_sink
+                || step_out.used_privileged_sink,
         })
+    }
+
+    fn check_record_fields(
+        &mut self,
+        name: &str,
+        rdef: &RecordDef,
+        fields: &[(String, ExprAst)],
+    ) -> Result<BTreeMap<String, CheckOutcome>, MirageError> {
+        let mut provided: BTreeMap<String, CheckOutcome> = BTreeMap::new();
+        for (fname, fexpr) in fields {
+            let fty = rdef.field_ty(fname).ok_or_else(|| {
+                Self::err(
+                    "T007_UNKNOWN_FIELD",
+                    format!("Unknown field '{name}.{fname}'"),
+                    fexpr.span,
+                )
+            })?;
+            if provided.contains_key(fname) {
+                return Err(Self::err(
+                    "T008_DUP_FIELD",
+                    format!("Duplicate field '{fname}' in {name}"),
+                    fexpr.span,
+                ));
+            }
+            let out = self.check_expr(fexpr, Some(fty))?;
+            self.check_assignable(&out.ir.ty, fty, fexpr.span)?;
+            provided.insert(fname.clone(), out);
+        }
+        Ok(provided)
     }
 
     fn check_record_lit(
@@ -622,28 +991,27 @@ impl<'a> BrickChecker<'a> {
             .schema
             .records
             .get(name)
-            .ok_or_else(|| Self::err("T003_UNKNOWN_TYPE", format!("Unknown record '{name}'"), span))?
+            .ok_or_else(|| {
+                Self::err(
+                    "T003_UNKNOWN_TYPE",
+                    format!("Unknown record '{name}'"),
+                    span,
+                )
+            })?
             .clone();
         if let Some(base_ast) = spread {
             return self.check_record_spread(name, &rdef, fields, base_ast, span);
         }
-        let mut provided: BTreeMap<String, CheckOutcome> = BTreeMap::new();
-        for (fname, fexpr) in fields {
-            let fty = rdef
-                .field_ty(fname)
-                .ok_or_else(|| Self::err("T007_UNKNOWN_FIELD", format!("Unknown field '{name}.{fname}'"), fexpr.span))?;
-            if provided.contains_key(fname) {
-                return Err(Self::err("T008_DUP_FIELD", format!("Duplicate field '{fname}' in {name}"), fexpr.span));
-            }
-            let out = self.check_expr(fexpr, Some(fty))?;
-            self.check_assignable(&out.ir.ty, fty, fexpr.span)?;
-            provided.insert(fname.clone(), out);
-        }
+        let mut provided = self.check_record_fields(name, &rdef, fields)?;
         let mut ordered = Vec::with_capacity(rdef.fields.len());
         let mut flags = (false, false, false, false);
         for (fname, _) in &rdef.fields {
             let Some(out) = provided.remove(fname) else {
-                return Err(Self::err("T009_MISSING_FIELD", format!("Missing field '{fname}' in {name}"), span));
+                return Err(Self::err(
+                    "T009_MISSING_FIELD",
+                    format!("Missing field '{fname}' in {name}"),
+                    span,
+                ));
             };
             flags.0 |= out.untrusted_taint;
             flags.1 |= out.pii_taint;
@@ -651,8 +1019,16 @@ impl<'a> BrickChecker<'a> {
             flags.3 |= out.used_privileged_sink;
             ordered.push((fname.clone(), out.ir));
         }
+        let ir = IrExpr::new(
+            Ty::Record(name.to_string()),
+            IrKind::RecordLit {
+                name: name.to_string(),
+                fields: ordered,
+            },
+            span,
+        );
         Ok(CheckOutcome {
-            ir: IrExpr::new(Ty::Record(name.to_string()), IrKind::RecordLit { name: name.to_string(), fields: ordered }, span),
+            ir,
             untrusted_taint: flags.0,
             pii_taint: flags.1,
             did_spend: flags.2,
@@ -668,16 +1044,26 @@ impl<'a> BrickChecker<'a> {
     ) -> Result<BTreeMap<String, CheckOutcome>, MirageError> {
         let mut provided: BTreeMap<String, CheckOutcome> = BTreeMap::new();
         for (fname, fexpr) in fields {
-            let fty = rdef
-                .field_ty(fname)
-                .ok_or_else(|| Self::err("T007_UNKNOWN_FIELD", format!("Unknown field '{name}.{fname}'"), fexpr.span))?;
+            let fty = rdef.field_ty(fname).ok_or_else(|| {
+                Self::err(
+                    "T007_UNKNOWN_FIELD",
+                    format!("Unknown field '{name}.{fname}'"),
+                    fexpr.span,
+                )
+            })?;
             if provided.contains_key(fname) {
-                return Err(Self::err("T008_DUP_FIELD", format!("Duplicate field '{fname}' in {name}"), fexpr.span));
+                return Err(Self::err(
+                    "T008_DUP_FIELD",
+                    format!("Duplicate field '{fname}' in {name}"),
+                    fexpr.span,
+                ));
             }
             if fty.contains_budget(self.schema) {
                 return Err(Self::err(
                     "L002_BUDGET_LEAKED",
-                    format!("Cannot overwrite linear Budget field '{name}.{fname}' via record spread; destructure or construct explicitly"),
+                    format!(
+                        "Cannot overwrite linear Budget field '{name}.{fname}' via record spread; destructure or construct explicitly"
+                    ),
                     fexpr.span,
                 ));
             }
@@ -686,6 +1072,43 @@ impl<'a> BrickChecker<'a> {
             provided.insert(fname.clone(), out);
         }
         Ok(provided)
+    }
+
+    fn assemble_spread_fields(
+        &self,
+        rdef: &RecordDef,
+        rec_ty: &Ty,
+        mut provided: BTreeMap<String, CheckOutcome>,
+        base_span: Span,
+        span: Span,
+    ) -> (Vec<(String, IrExpr)>, [bool; 4], [bool; 3]) {
+        let mut ordered = Vec::with_capacity(rdef.fields.len());
+        let mut flags = [false; 4];
+        let mut inherited = [false; 3];
+        for (fname, fty) in &rdef.fields {
+            if let Some(out) = provided.remove(fname) {
+                flags[0] |= out.untrusted_taint;
+                flags[1] |= out.pii_taint;
+                flags[2] |= out.did_spend;
+                flags[3] |= out.used_privileged_sink;
+                ordered.push((fname.clone(), out.ir));
+            } else {
+                inherited[0] = true;
+                inherited[1] |= fty.contains_untrusted(self.schema);
+                inherited[2] |= fty.contains_pii(self.schema);
+                let base_var = Box::new(IrExpr::new(rec_ty.clone(), IrKind::Var(0), base_span));
+                let fa = IrExpr::new(
+                    fty.clone(),
+                    IrKind::FieldAccess {
+                        base: base_var,
+                        field: fname.clone(),
+                    },
+                    span,
+                );
+                ordered.push((fname.clone(), fa));
+            }
+        }
+        (ordered, flags, inherited)
     }
 
     fn check_record_spread(
@@ -699,59 +1122,82 @@ impl<'a> BrickChecker<'a> {
         let rec_ty = Ty::Record(name.to_string());
         let base_out = self.check_expr(base_ast, Some(&rec_ty))?;
         self.check_assignable(&base_out.ir.ty, &rec_ty, base_ast.span)?;
-        self.push_local_binding("$spread".to_string(), rec_ty.clone(), base_out.untrusted_taint, base_out.pii_taint);
+        self.push_local_binding(
+            "$spread".to_string(),
+            rec_ty.clone(),
+            base_out.untrusted_taint,
+            base_out.pii_taint,
+        );
         let provided_res = self.check_spread_overrides(name, rdef, fields);
         self.stack.pop();
-        let mut provided = provided_res?;
-        let mut ordered = Vec::with_capacity(rdef.fields.len());
-        let mut flags = (false, false, base_out.did_spend, base_out.used_privileged_sink);
-        let mut inherited_any = false;
-        let mut inherited_unt = false;
-        let mut inherited_pii = false;
-        for (fname, fty) in &rdef.fields {
-            if let Some(out) = provided.remove(fname) {
-                flags.0 |= out.untrusted_taint;
-                flags.1 |= out.pii_taint;
-                flags.2 |= out.did_spend;
-                flags.3 |= out.used_privileged_sink;
-                ordered.push((fname.clone(), out.ir));
-            } else {
-                inherited_any = true;
-                inherited_unt |= fty.contains_untrusted(self.schema);
-                inherited_pii |= fty.contains_pii(self.schema);
-                let fa = IrExpr::new(
-                    fty.clone(),
-                    IrKind::FieldAccess {
-                        base: Box::new(IrExpr::new(rec_ty.clone(), IrKind::Var(0), base_ast.span)),
-                        field: fname.clone(),
-                    },
-                    span,
-                );
-                ordered.push((fname.clone(), fa));
-            }
-        }
-        let rec_ir = IrExpr::new(rec_ty.clone(), IrKind::RecordLit { name: name.to_string(), fields: ordered }, span);
+        let (ordered, flags, inherited) =
+            self.assemble_spread_fields(rdef, &rec_ty, provided_res?, base_ast.span, span);
+        let rec_ir = IrExpr::new(
+            rec_ty.clone(),
+            IrKind::RecordLit {
+                name: name.to_string(),
+                fields: ordered,
+            },
+            span,
+        );
+        let ir = IrExpr::new(
+            rec_ty,
+            IrKind::Let {
+                value: Box::new(base_out.ir),
+                body: Box::new(rec_ir),
+            },
+            span,
+        );
         Ok(CheckOutcome {
-            ir: IrExpr::new(rec_ty, IrKind::Let { value: Box::new(base_out.ir), body: Box::new(rec_ir) }, span),
-            untrusted_taint: flags.0 || (inherited_any && (base_out.untrusted_taint || inherited_unt)),
-            pii_taint: flags.1 || (inherited_any && (base_out.pii_taint || inherited_pii)),
-            did_spend: flags.2,
-            used_privileged_sink: flags.3,
+            ir,
+            untrusted_taint: flags[0]
+                || (inherited[0] && (base_out.untrusted_taint || inherited[1])),
+            pii_taint: flags[1] || (inherited[0] && (base_out.pii_taint || inherited[2])),
+            did_spend: base_out.did_spend || flags[2],
+            used_privileged_sink: base_out.used_privileged_sink || flags[3],
         })
     }
 
-    fn check_field_access(&mut self, base: &ExprAst, field: &str, span: Span) -> Result<CheckOutcome, MirageError> {
+    fn check_field_access(
+        &mut self,
+        base: &ExprAst,
+        field: &str,
+        span: Span,
+    ) -> Result<CheckOutcome, MirageError> {
         let b = self.check_expr(base, None)?;
         let Ty::Record(rname) = &b.ir.ty else {
-            return Err(Self::err("T007_UNKNOWN_FIELD", format!("Field access '.{field}' requires a record"), span));
+            return Err(Self::err(
+                "T007_UNKNOWN_FIELD",
+                format!("Field access '.{field}' requires a record"),
+                span,
+            ));
         };
-        let rdef = self.schema.records.get(rname).ok_or_else(|| Self::err("T003_UNKNOWN_TYPE", format!("Unknown record '{rname}'"), span))?;
+        let rdef = self.schema.records.get(rname).ok_or_else(|| {
+            Self::err(
+                "T003_UNKNOWN_TYPE",
+                format!("Unknown record '{rname}'"),
+                span,
+            )
+        })?;
         let fty = rdef
             .field_ty(field)
-            .ok_or_else(|| Self::err("T007_UNKNOWN_FIELD", format!("Unknown field '{rname}.{field}'"), span))?
+            .ok_or_else(|| {
+                Self::err(
+                    "T007_UNKNOWN_FIELD",
+                    format!("Unknown field '{rname}.{field}'"),
+                    span,
+                )
+            })?
             .clone();
         Ok(CheckOutcome {
-            ir: IrExpr::new(fty.clone(), IrKind::FieldAccess { base: Box::new(b.ir), field: field.to_string() }, span),
+            ir: IrExpr::new(
+                fty.clone(),
+                IrKind::FieldAccess {
+                    base: Box::new(b.ir),
+                    field: field.to_string(),
+                },
+                span,
+            ),
             untrusted_taint: b.untrusted_taint || fty.contains_untrusted(self.schema),
             pii_taint: b.pii_taint || fty.contains_pii(self.schema),
             did_spend: b.did_spend,
@@ -759,30 +1205,74 @@ impl<'a> BrickChecker<'a> {
         })
     }
 
-    fn check_enum_lit(&self, enum_name: &str, variant: &str, span: Span) -> Result<CheckOutcome, MirageError> {
-        let edef = self.schema.enums.get(enum_name).ok_or_else(|| Self::err("T003_UNKNOWN_TYPE", format!("Unknown enum '{enum_name}'"), span))?;
+    fn check_enum_lit(
+        &self,
+        enum_name: &str,
+        variant: &str,
+        span: Span,
+    ) -> Result<CheckOutcome, MirageError> {
+        let edef = self.schema.enums.get(enum_name).ok_or_else(|| {
+            Self::err(
+                "T003_UNKNOWN_TYPE",
+                format!("Unknown enum '{enum_name}'"),
+                span,
+            )
+        })?;
         if !edef.has_variant(variant) {
-            return Err(Self::err("T004_UNKNOWN_VARIANT", format!("Unknown variant '{enum_name}::{variant}'"), span));
+            return Err(Self::err(
+                "T004_UNKNOWN_VARIANT",
+                format!("Unknown variant '{enum_name}::{variant}'"),
+                span,
+            ));
         }
         Ok(CheckOutcome::pure(IrExpr::new(
             Ty::Enum(enum_name.to_string()),
-            IrKind::EnumLit { enum_name: enum_name.to_string(), variant: variant.to_string() },
+            IrKind::EnumLit {
+                enum_name: enum_name.to_string(),
+                variant: variant.to_string(),
+            },
             span,
         )))
     }
 
-    fn check_result_ctor(&mut self, is_ok: bool, inner: &ExprAst, expected: Option<&Ty>, span: Span) -> Result<CheckOutcome, MirageError> {
+    fn check_result_ctor(
+        &mut self,
+        is_ok: bool,
+        inner: &ExprAst,
+        expected: Option<&Ty>,
+        span: Span,
+    ) -> Result<CheckOutcome, MirageError> {
         let Some(Ty::Result(ok_ty, err_ty)) = expected else {
-            return Err(Self::err("T010_RESULT_TYPE_NEEDED", "Ok/Err requires known Result<T, E> context", span));
+            return Err(Self::err(
+                "T010_RESULT_TYPE_NEEDED",
+                "Ok/Err requires known Result<T, E> context",
+                span,
+            ));
         };
-        let target = if is_ok { ok_ty.as_ref() } else { err_ty.as_ref() };
+        let target = if is_ok {
+            ok_ty.as_ref()
+        } else {
+            err_ty.as_ref()
+        };
         let sub = self.check_expr(inner, Some(target))?;
         self.check_assignable(&sub.ir.ty, target, span)?;
-        let kind = if is_ok { IrKind::ResultOk(Box::new(sub.ir.clone())) } else { IrKind::ResultErr(Box::new(sub.ir.clone())) };
-        Ok(CheckOutcome::from_sub(IrExpr::new(Ty::Result(ok_ty.clone(), err_ty.clone()), kind, span), &sub))
+        let kind = if is_ok {
+            IrKind::ResultOk(Box::new(sub.ir.clone()))
+        } else {
+            IrKind::ResultErr(Box::new(sub.ir.clone()))
+        };
+        Ok(CheckOutcome::from_sub(
+            IrExpr::new(Ty::Result(ok_ty.clone(), err_ty.clone()), kind, span),
+            &sub,
+        ))
     }
 
-    fn check_option_some(&mut self, inner: &ExprAst, expected: Option<&Ty>, span: Span) -> Result<CheckOutcome, MirageError> {
+    fn check_option_some(
+        &mut self,
+        inner: &ExprAst,
+        expected: Option<&Ty>,
+        span: Span,
+    ) -> Result<CheckOutcome, MirageError> {
         let exp_inner = match expected {
             Some(Ty::Option(t)) => Some(t.as_ref()),
             _ => None,
@@ -792,52 +1282,135 @@ impl<'a> BrickChecker<'a> {
             self.check_assignable(&sub.ir.ty, t, span)?;
         }
         let out_ty = Ty::Option(Box::new(sub.ir.ty.clone()));
-        Ok(CheckOutcome::from_sub(IrExpr::new(out_ty, IrKind::OptionSome(Box::new(sub.ir.clone())), span), &sub))
+        Ok(CheckOutcome::from_sub(
+            IrExpr::new(out_ty, IrKind::OptionSome(Box::new(sub.ir.clone())), span),
+            &sub,
+        ))
     }
 
-    fn check_option_none(&self, expected: Option<&Ty>, span: Span) -> Result<CheckOutcome, MirageError> {
+    fn check_option_none(
+        &self,
+        expected: Option<&Ty>,
+        span: Span,
+    ) -> Result<CheckOutcome, MirageError> {
         let Some(Ty::Option(inner)) = expected else {
-            return Err(Self::err("T010_RESULT_TYPE_NEEDED", "None requires known Option<T> context", span));
+            return Err(Self::err(
+                "T010_RESULT_TYPE_NEEDED",
+                "None requires known Option<T> context",
+                span,
+            ));
         };
-        Ok(CheckOutcome::pure(IrExpr::new(Ty::Option(inner.clone()), IrKind::OptionNone, span)))
+        Ok(CheckOutcome::pure(IrExpr::new(
+            Ty::Option(inner.clone()),
+            IrKind::OptionNone,
+            span,
+        )))
     }
 
-    fn check_call(&mut self, callee: &str, args: &[ExprAst], expected: Option<&Ty>, span: Span) -> Result<CheckOutcome, MirageError> {
+    fn check_call_arg_membranes(
+        &self,
+        callee: &str,
+        out: &CheckOutcome,
+        pt: &Ty,
+        brick: &CanonicalBrick,
+        privileged: bool,
+        span: Span,
+    ) -> Result<(), MirageError> {
+        if out.untrusted_taint && !pt.contains_untrusted(self.schema) && privileged {
+            return Err(Self::err(
+                "S001_UNTRUSTED_CONTROL",
+                format!("Untrusted-tainted argument cannot pass into privileged brick '{callee}'"),
+                span,
+            ));
+        }
+        if out.pii_taint
+            && !pt.contains_pii(self.schema)
+            && !brick.return_ty.contains_pii(self.schema)
+        {
+            return Err(Self::err(
+                "S003_PII_LEAK",
+                format!("Pii-tainted argument cannot pass into non-Pii brick '{callee}'"),
+                span,
+            ));
+        }
+        Ok(())
+    }
+
+    fn resolve_brick_callee(
+        &self,
+        callee: &str,
+        arg_count: usize,
+        span: Span,
+    ) -> Result<&'a CanonicalBrick, MirageError> {
+        let Some(brick) = self.bricks.get(callee) else {
+            return Err(Self::err(
+                "S002_CAPABILITY_VIOLATION",
+                format!("Unknown or disallowed call '{callee}' (no ambient capabilities)"),
+                span,
+            ));
+        };
+        if arg_count != brick.param_types.len() {
+            return Err(Self::err(
+                "T011_ARITY",
+                format!(
+                    "Brick '{callee}' expects {} args, got {arg_count}",
+                    brick.param_types.len()
+                ),
+                span,
+            ));
+        }
+        Ok(brick)
+    }
+
+    fn check_call(
+        &mut self,
+        callee: &str,
+        args: &[ExprAst],
+        expected: Option<&Ty>,
+        span: Span,
+    ) -> Result<CheckOutcome, MirageError> {
         if let Some(op) = lookup_builtin(callee) {
             return self.check_builtin(op, args, expected, span);
         }
-        let Some(brick) = self.bricks.get(callee) else {
-            return Err(Self::err("S002_CAPABILITY_VIOLATION", format!("Unknown or disallowed call '{callee}' (no ambient capabilities)"), span));
-        };
-        if args.len() != brick.param_types.len() {
-            return Err(Self::err("T011_ARITY", format!("Brick '{callee}' expects {} args, got {}", brick.param_types.len(), args.len()), span));
-        }
-        let callee_priv = brick.uses_privileged_sink || brick.return_ty.contains_trusted(self.schema);
+        let brick = self.resolve_brick_callee(callee, args.len(), span)?;
+        let callee_priv =
+            brick.uses_privileged_sink || brick.return_ty.contains_trusted(self.schema);
         let callee_spends = brick.contract.spend_limit.is_some()
-            || brick.param_types.iter().any(|t| t.contains_budget(self.schema));
+            || brick
+                .param_types
+                .iter()
+                .any(|t| t.contains_budget(self.schema));
         let mut ir_args = Vec::with_capacity(args.len());
-        let mut flags = (brick.return_ty.contains_untrusted(self.schema), brick.return_ty.contains_pii(self.schema), callee_spends, callee_priv);
+        let mut flags = (
+            brick.return_ty.contains_untrusted(self.schema),
+            brick.return_ty.contains_pii(self.schema),
+            callee_spends,
+            callee_priv,
+        );
         for (a, pt) in args.iter().zip(brick.param_types.iter()) {
             let out = self.check_expr(a, Some(pt))?;
             self.check_assignable(&out.ir.ty, pt, a.span)?;
-            if out.untrusted_taint && !pt.contains_untrusted(self.schema) && (callee_priv || callee_spends) {
-                return Err(Self::err("S001_UNTRUSTED_CONTROL", format!("Untrusted-tainted argument cannot pass into privileged brick '{callee}'"), a.span));
-            }
-            if out.pii_taint && !pt.contains_pii(self.schema) && !brick.return_ty.contains_pii(self.schema) {
-                return Err(Self::err("S003_PII_LEAK", format!("Pii-tainted argument cannot pass into non-Pii brick '{callee}'"), a.span));
-            }
+            self.check_call_arg_membranes(
+                callee,
+                &out,
+                pt,
+                brick,
+                callee_priv || callee_spends,
+                a.span,
+            )?;
             flags.0 |= out.untrusted_taint;
             flags.1 |= out.pii_taint;
             flags.2 |= out.did_spend;
             flags.3 |= out.used_privileged_sink;
             ir_args.push(out.ir);
         }
+        let kind = IrKind::CallBrick {
+            callee_hash: brick.merkle_hash.clone(),
+            callee_name: callee.to_string(),
+            args: ir_args,
+        };
         Ok(CheckOutcome {
-            ir: IrExpr::new(
-                brick.return_ty.clone(),
-                IrKind::CallBrick { callee_hash: brick.merkle_hash.clone(), callee_name: callee.to_string(), args: ir_args },
-                span,
-            ),
+            ir: IrExpr::new(brick.return_ty.clone(), kind, span),
             untrusted_taint: flags.0,
             pii_taint: flags.1,
             did_spend: flags.2,
@@ -845,42 +1418,84 @@ impl<'a> BrickChecker<'a> {
         })
     }
 
-    fn check_builtin(&mut self, op: BuiltinOp, args: &[ExprAst], expected: Option<&Ty>, span: Span) -> Result<CheckOutcome, MirageError> {
+    fn check_empty_collection_bi(
+        &self,
+        op: BuiltinOp,
+        args: &[ExprAst],
+        expected: Option<&Ty>,
+        span: Span,
+    ) -> Result<CheckOutcome, MirageError> {
+        check_arity(args, 0, span)?;
+        let ty = match (op, expected) {
+            (BuiltinOp::ListEmpty, Some(Ty::List(el))) => Ty::List(el.clone()),
+            (BuiltinOp::MapEmpty, Some(Ty::Map(k, v))) => Ty::Map(k.clone(), v.clone()),
+            (BuiltinOp::ListEmpty, _) => {
+                return Err(Self::err(
+                    "T010_RESULT_TYPE_NEEDED",
+                    "list_empty() requires known List<T> type",
+                    span,
+                ));
+            }
+            _ => {
+                return Err(Self::err(
+                    "T010_RESULT_TYPE_NEEDED",
+                    "map_empty() requires known Map<K, V> type",
+                    span,
+                ));
+            }
+        };
+        Ok(CheckOutcome::pure(IrExpr::new(
+            ty,
+            IrKind::Builtin { op, args: vec![] },
+            span,
+        )))
+    }
+
+    fn check_builtin(
+        &mut self,
+        op: BuiltinOp,
+        args: &[ExprAst],
+        expected: Option<&Ty>,
+        span: Span,
+    ) -> Result<CheckOutcome, MirageError> {
         match op {
             BuiltinOp::BytesLen => self.unary_bi(op, args, &Ty::Bytes, Ty::Int, span),
             BuiltinOp::BytesGet => self.binary_bi(op, args, &Ty::Bytes, &Ty::Int, Ty::Int, span),
             BuiltinOp::BytesEq => self.binary_bi(op, args, &Ty::Bytes, &Ty::Bytes, Ty::Bool, span),
             BuiltinOp::StrLen => self.unary_bi(op, args, &Ty::Str, Ty::Int, span),
-            BuiltinOp::StrEq | BuiltinOp::StrContains | BuiltinOp::StrStartsWith | BuiltinOp::StrEndsWith => {
+            BuiltinOp::StrEq
+            | BuiltinOp::StrContains
+            | BuiltinOp::StrStartsWith
+            | BuiltinOp::StrEndsWith => {
                 self.binary_bi(op, args, &Ty::Str, &Ty::Str, Ty::Bool, span)
             }
             BuiltinOp::StrConcat => self.binary_bi(op, args, &Ty::Str, &Ty::Str, Ty::Str, span),
-            BuiltinOp::IntMin | BuiltinOp::IntMax => self.binary_bi(op, args, &Ty::Int, &Ty::Int, Ty::Int, span),
-            BuiltinOp::IntClamp => self.ternary_bi(op, args, &Ty::Int, &Ty::Int, &Ty::Int, Ty::Int, span),
-            BuiltinOp::ListEmpty => {
-                check_arity(args, 0, span)?;
-                let Some(Ty::List(el)) = expected else {
-                    return Err(Self::err("T010_RESULT_TYPE_NEEDED", "list_empty() requires known List<T> type", span));
-                };
-                Ok(CheckOutcome::pure(IrExpr::new(Ty::List(el.clone()), IrKind::Builtin { op, args: vec![] }, span)))
+            BuiltinOp::IntMin | BuiltinOp::IntMax => {
+                self.binary_bi(op, args, &Ty::Int, &Ty::Int, Ty::Int, span)
             }
-            BuiltinOp::MapEmpty => {
-                check_arity(args, 0, span)?;
-                let Some(Ty::Map(k, v)) = expected else {
-                    return Err(Self::err("T010_RESULT_TYPE_NEEDED", "map_empty() requires known Map<K, V> type", span));
-                };
-                Ok(CheckOutcome::pure(IrExpr::new(Ty::Map(k.clone(), v.clone()), IrKind::Builtin { op, args: vec![] }, span)))
+            BuiltinOp::IntClamp => {
+                self.ternary_bi(op, args, [&Ty::Int, &Ty::Int, &Ty::Int], Ty::Int, span)
+            }
+            BuiltinOp::ListEmpty | BuiltinOp::MapEmpty => {
+                self.check_empty_collection_bi(op, args, expected, span)
             }
             BuiltinOp::BudgetRemaining => self.check_budget_remaining(args, span),
             BuiltinOp::BudgetSpend => self.check_budget_spend(args, span),
             BuiltinOp::BudgetClose => self.unary_bi(op, args, &Ty::Budget, Ty::Int, span),
-            BuiltinOp::ListLen | BuiltinOp::ListGet | BuiltinOp::ListGetOpt | BuiltinOp::ListPush | BuiltinOp::ListContains => {
-                self.check_list_bi(op, args, span)
+            BuiltinOp::ListLen
+            | BuiltinOp::ListGet
+            | BuiltinOp::ListGetOpt
+            | BuiltinOp::ListPush
+            | BuiltinOp::ListContains => self.check_list_bi(op, args, span),
+            BuiltinOp::MapLen
+            | BuiltinOp::MapContains
+            | BuiltinOp::MapGet
+            | BuiltinOp::MapLookup
+            | BuiltinOp::MapPut
+            | BuiltinOp::MapKeys => self.check_map_bi(op, args, span),
+            BuiltinOp::OptionUnwrapOr | BuiltinOp::OptionIsSome => {
+                self.check_option_bi(op, args, span)
             }
-            BuiltinOp::MapLen | BuiltinOp::MapContains | BuiltinOp::MapGet | BuiltinOp::MapLookup | BuiltinOp::MapPut | BuiltinOp::MapKeys => {
-                self.check_map_bi(op, args, span)
-            }
-            BuiltinOp::OptionUnwrapOr | BuiltinOp::OptionIsSome => self.check_option_bi(op, args, span),
             BuiltinOp::RedactPii | BuiltinOp::PiiWrap | BuiltinOp::PiiLen | BuiltinOp::PiiEq => {
                 self.check_pii_bi(op, args, span)
             }
@@ -888,19 +1503,39 @@ impl<'a> BrickChecker<'a> {
         }
     }
 
-    fn check_budget_remaining(&mut self, args: &[ExprAst], span: Span) -> Result<CheckOutcome, MirageError> {
+    fn check_budget_remaining(
+        &mut self,
+        args: &[ExprAst],
+        span: Span,
+    ) -> Result<CheckOutcome, MirageError> {
         check_arity(args, 1, span)?;
         let ExprKind::Var(vname) = &args[0].kind else {
-            return Err(Self::err("T001_TYPE_MISMATCH", "budget_remaining expects a Budget variable", span));
+            return Err(Self::err(
+                "T001_TYPE_MISMATCH",
+                "budget_remaining expects a Budget variable",
+                span,
+            ));
         };
         let Some((db_idx, b)) = self.lookup(vname) else {
-            return Err(Self::err("T002_UNKNOWN_VAR", format!("Unknown identifier '{vname}'"), span));
+            return Err(Self::err(
+                "T002_UNKNOWN_VAR",
+                format!("Unknown identifier '{vname}'"),
+                span,
+            ));
         };
         if b.ty != Ty::Budget {
-            return Err(Self::err("T001_TYPE_MISMATCH", "budget_remaining requires Budget", span));
+            return Err(Self::err(
+                "T001_TYPE_MISMATCH",
+                "budget_remaining requires Budget",
+                span,
+            ));
         }
         if self.consumed_budgets.contains(&b.id) {
-            return Err(Self::err("L001_BUDGET_USE_AFTER_MOVE", format!("Budget '{vname}' already consumed"), span));
+            return Err(Self::err(
+                "L001_BUDGET_USE_AFTER_MOVE",
+                format!("Budget '{vname}' already consumed"),
+                span,
+            ));
         }
         Ok(CheckOutcome::pure(IrExpr::new(
             Ty::Int,
@@ -912,20 +1547,39 @@ impl<'a> BrickChecker<'a> {
         )))
     }
 
-    fn check_budget_spend(&mut self, args: &[ExprAst], span: Span) -> Result<CheckOutcome, MirageError> {
+    fn check_budget_spend(
+        &mut self,
+        args: &[ExprAst],
+        span: Span,
+    ) -> Result<CheckOutcome, MirageError> {
         check_arity(args, 2, span)?;
         let b = self.check_expr(&args[0], Some(&Ty::Budget))?;
         self.check_assignable(&b.ir.ty, &Ty::Budget, args[0].span)?;
         let cost = self.check_expr(&args[1], Some(&Ty::Int))?;
         self.check_assignable(&cost.ir.ty, &Ty::Int, args[1].span)?;
         if cost.untrusted_taint {
-            return Err(Self::err("S001_UNTRUSTED_CONTROL", "Untrusted value cannot control budget_spend cost", span));
+            return Err(Self::err(
+                "S001_UNTRUSTED_CONTROL",
+                "Untrusted value cannot control budget_spend cost",
+                span,
+            ));
         }
         if cost.pii_taint {
-            return Err(Self::err("S003_PII_LEAK", "Pii value cannot control budget_spend cost", span));
+            return Err(Self::err(
+                "S003_PII_LEAK",
+                "Pii value cannot control budget_spend cost",
+                span,
+            ));
         }
         Ok(CheckOutcome {
-            ir: IrExpr::new(Ty::Budget, IrKind::Builtin { op: BuiltinOp::BudgetSpend, args: vec![b.ir, cost.ir] }, span),
+            ir: IrExpr::new(
+                Ty::Budget,
+                IrKind::Builtin {
+                    op: BuiltinOp::BudgetSpend,
+                    args: vec![b.ir, cost.ir],
+                },
+                span,
+            ),
             untrusted_taint: false,
             pii_taint: false,
             did_spend: true,
@@ -933,113 +1587,260 @@ impl<'a> BrickChecker<'a> {
         })
     }
 
-    fn check_list_bi(&mut self, op: BuiltinOp, args: &[ExprAst], span: Span) -> Result<CheckOutcome, MirageError> {
+    fn check_list_arg(
+        &mut self,
+        arg: &ExprAst,
+        msg: &str,
+        span: Span,
+    ) -> Result<(CheckOutcome, Box<Ty>), MirageError> {
+        let xs = self.check_expr(arg, None)?;
+        let Ty::List(el) = xs.ir.ty.clone() else {
+            return Err(Self::err("T001_TYPE_MISMATCH", msg, span));
+        };
+        Ok((xs, el))
+    }
+
+    fn check_list_val_op(
+        &mut self,
+        op: BuiltinOp,
+        args: &[ExprAst],
+        span: Span,
+    ) -> Result<CheckOutcome, MirageError> {
+        check_arity(args, 2, span)?;
+        let (xs, el) = self.check_list_arg(&args[0], "list op requires List<T>", span)?;
+        let val = self.check_expr(&args[1], Some(&el))?;
+        self.check_assignable(&val.ir.ty, &el, args[1].span)?;
+        let out_ty = if matches!(op, BuiltinOp::ListPush) {
+            Ty::List(el)
+        } else {
+            Ty::Bool
+        };
+        Ok(CheckOutcome::from_two(
+            IrExpr::new(
+                out_ty,
+                IrKind::Builtin {
+                    op,
+                    args: vec![xs.ir.clone(), val.ir.clone()],
+                },
+                span,
+            ),
+            &xs,
+            &val,
+        ))
+    }
+
+    fn check_list_bi(
+        &mut self,
+        op: BuiltinOp,
+        args: &[ExprAst],
+        span: Span,
+    ) -> Result<CheckOutcome, MirageError> {
         match op {
             BuiltinOp::ListLen => {
                 check_arity(args, 1, span)?;
-                let xs = self.check_expr(&args[0], None)?;
-                let Ty::List(_) = xs.ir.ty else {
-                    return Err(Self::err("T001_TYPE_MISMATCH", "list_len requires List<T>", span));
-                };
-                Ok(CheckOutcome::from_sub(IrExpr::new(Ty::Int, IrKind::Builtin { op, args: vec![xs.ir.clone()] }, span), &xs))
+                let (xs, _) = self.check_list_arg(&args[0], "list_len requires List<T>", span)?;
+                Ok(CheckOutcome::from_sub(
+                    IrExpr::new(
+                        Ty::Int,
+                        IrKind::Builtin {
+                            op,
+                            args: vec![xs.ir.clone()],
+                        },
+                        span,
+                    ),
+                    &xs,
+                ))
             }
             BuiltinOp::ListGet | BuiltinOp::ListGetOpt => {
                 check_arity(args, 2, span)?;
-                let xs = self.check_expr(&args[0], None)?;
-                let Ty::List(el) = xs.ir.ty.clone() else {
-                    return Err(Self::err("T001_TYPE_MISMATCH", "list_get requires List<T>", span));
-                };
+                let (xs, el) = self.check_list_arg(&args[0], "list_get requires List<T>", span)?;
                 let idx = self.check_expr(&args[1], Some(&Ty::Int))?;
                 self.check_assignable(&idx.ir.ty, &Ty::Int, args[1].span)?;
-                let out_ty = if matches!(op, BuiltinOp::ListGetOpt) { Ty::Option(el) } else { *el };
-                Ok(CheckOutcome::from_two(IrExpr::new(out_ty, IrKind::Builtin { op, args: vec![xs.ir.clone(), idx.ir.clone()] }, span), &xs, &idx))
-            }
-            BuiltinOp::ListPush | BuiltinOp::ListContains => {
-                check_arity(args, 2, span)?;
-                let xs = self.check_expr(&args[0], None)?;
-                let Ty::List(el) = xs.ir.ty.clone() else {
-                    return Err(Self::err("T001_TYPE_MISMATCH", "list op requires List<T>", span));
+                let out_ty = if matches!(op, BuiltinOp::ListGetOpt) {
+                    Ty::Option(el)
+                } else {
+                    *el
                 };
-                let val = self.check_expr(&args[1], Some(&el))?;
-                self.check_assignable(&val.ir.ty, &el, args[1].span)?;
-                let out_ty = if matches!(op, BuiltinOp::ListPush) { Ty::List(el) } else { Ty::Bool };
-                Ok(CheckOutcome::from_two(IrExpr::new(out_ty, IrKind::Builtin { op, args: vec![xs.ir.clone(), val.ir.clone()] }, span), &xs, &val))
+                Ok(CheckOutcome::from_two(
+                    IrExpr::new(
+                        out_ty,
+                        IrKind::Builtin {
+                            op,
+                            args: vec![xs.ir.clone(), idx.ir.clone()],
+                        },
+                        span,
+                    ),
+                    &xs,
+                    &idx,
+                ))
             }
+            BuiltinOp::ListPush | BuiltinOp::ListContains => self.check_list_val_op(op, args, span),
             _ => unreachable!(),
         }
     }
 
-    fn check_map_bi(&mut self, op: BuiltinOp, args: &[ExprAst], span: Span) -> Result<CheckOutcome, MirageError> {
+    fn check_map_arg(
+        &mut self,
+        arg: &ExprAst,
+        span: Span,
+    ) -> Result<(CheckOutcome, Box<Ty>, Box<Ty>), MirageError> {
+        let m = self.check_expr(arg, None)?;
+        let Ty::Map(k, v) = m.ir.ty.clone() else {
+            return Err(Self::err(
+                "T001_TYPE_MISMATCH",
+                "map op requires Map<K, V>",
+                span,
+            ));
+        };
+        Ok((m, k, v))
+    }
+
+    fn check_map_ternary(
+        &mut self,
+        op: BuiltinOp,
+        args: &[ExprAst],
+        span: Span,
+    ) -> Result<CheckOutcome, MirageError> {
+        check_arity(args, 3, span)?;
+        let (m, k, v) = self.check_map_arg(&args[0], span)?;
+        let key = self.check_expr(&args[1], Some(&k))?;
+        self.check_assignable(&key.ir.ty, &k, args[1].span)?;
+        let third = self.check_expr(&args[2], Some(&v))?;
+        self.check_assignable(&third.ir.ty, &v, args[2].span)?;
+        let out_ty = if matches!(op, BuiltinOp::MapPut) {
+            Ty::Map(k, v)
+        } else {
+            *v
+        };
+        let ir = IrExpr::new(
+            out_ty,
+            IrKind::Builtin {
+                op,
+                args: vec![m.ir.clone(), key.ir.clone(), third.ir.clone()],
+            },
+            span,
+        );
+        Ok(CheckOutcome::from_three(ir, &m, &key, &third))
+    }
+
+    fn check_map_bi(
+        &mut self,
+        op: BuiltinOp,
+        args: &[ExprAst],
+        span: Span,
+    ) -> Result<CheckOutcome, MirageError> {
         match op {
             BuiltinOp::MapLen | BuiltinOp::MapKeys => {
                 check_arity(args, 1, span)?;
-                let m = self.check_expr(&args[0], None)?;
-                let Ty::Map(k, _) = m.ir.ty.clone() else {
-                    return Err(Self::err("T001_TYPE_MISMATCH", "map op requires Map<K, V>", span));
+                let (m, k, _) = self.check_map_arg(&args[0], span)?;
+                let out_ty = if matches!(op, BuiltinOp::MapLen) {
+                    Ty::Int
+                } else {
+                    Ty::List(k)
                 };
-                let out_ty = if matches!(op, BuiltinOp::MapLen) { Ty::Int } else { Ty::List(k) };
-                Ok(CheckOutcome::from_sub(IrExpr::new(out_ty, IrKind::Builtin { op, args: vec![m.ir.clone()] }, span), &m))
+                Ok(CheckOutcome::from_sub(
+                    IrExpr::new(
+                        out_ty,
+                        IrKind::Builtin {
+                            op,
+                            args: vec![m.ir.clone()],
+                        },
+                        span,
+                    ),
+                    &m,
+                ))
             }
             BuiltinOp::MapContains | BuiltinOp::MapLookup => {
                 check_arity(args, 2, span)?;
-                let m = self.check_expr(&args[0], None)?;
-                let Ty::Map(k, v) = m.ir.ty.clone() else {
-                    return Err(Self::err("T001_TYPE_MISMATCH", "map op requires Map<K, V>", span));
-                };
+                let (m, k, v) = self.check_map_arg(&args[0], span)?;
                 let key = self.check_expr(&args[1], Some(&k))?;
                 self.check_assignable(&key.ir.ty, &k, args[1].span)?;
-                let out_ty = if matches!(op, BuiltinOp::MapLookup) { Ty::Option(v) } else { Ty::Bool };
-                Ok(CheckOutcome::from_two(IrExpr::new(out_ty, IrKind::Builtin { op, args: vec![m.ir.clone(), key.ir.clone()] }, span), &m, &key))
-            }
-            BuiltinOp::MapGet | BuiltinOp::MapPut => {
-                check_arity(args, 3, span)?;
-                let m = self.check_expr(&args[0], None)?;
-                let Ty::Map(k, v) = m.ir.ty.clone() else {
-                    return Err(Self::err("T001_TYPE_MISMATCH", "map op requires Map<K, V>", span));
+                let out_ty = if matches!(op, BuiltinOp::MapLookup) {
+                    Ty::Option(v)
+                } else {
+                    Ty::Bool
                 };
-                let key = self.check_expr(&args[1], Some(&k))?;
-                self.check_assignable(&key.ir.ty, &k, args[1].span)?;
-                let third = self.check_expr(&args[2], Some(&v))?;
-                self.check_assignable(&third.ir.ty, &v, args[2].span)?;
-                let out_ty = if matches!(op, BuiltinOp::MapPut) { Ty::Map(k, v) } else { *v };
-                Ok(CheckOutcome {
-                    ir: IrExpr::new(out_ty, IrKind::Builtin { op, args: vec![m.ir, key.ir, third.ir] }, span),
-                    untrusted_taint: m.untrusted_taint || key.untrusted_taint || third.untrusted_taint,
-                    pii_taint: m.pii_taint || key.pii_taint || third.pii_taint,
-                    did_spend: m.did_spend || key.did_spend || third.did_spend,
-                    used_privileged_sink: m.used_privileged_sink || key.used_privileged_sink || third.used_privileged_sink,
-                })
+                Ok(CheckOutcome::from_two(
+                    IrExpr::new(
+                        out_ty,
+                        IrKind::Builtin {
+                            op,
+                            args: vec![m.ir.clone(), key.ir.clone()],
+                        },
+                        span,
+                    ),
+                    &m,
+                    &key,
+                ))
             }
+            BuiltinOp::MapGet | BuiltinOp::MapPut => self.check_map_ternary(op, args, span),
             _ => unreachable!(),
         }
     }
 
-    fn check_option_bi(&mut self, op: BuiltinOp, args: &[ExprAst], span: Span) -> Result<CheckOutcome, MirageError> {
+    fn check_option_arg(
+        &mut self,
+        arg: &ExprAst,
+        msg: &str,
+        bud_msg: &str,
+        span: Span,
+    ) -> Result<(CheckOutcome, Box<Ty>), MirageError> {
+        let opt = self.check_expr(arg, None)?;
+        let Ty::Option(inner) = opt.ir.ty.clone() else {
+            return Err(Self::err("T001_TYPE_MISMATCH", msg, span));
+        };
+        if inner.contains_budget(self.schema) {
+            return Err(Self::err("L002_BUDGET_LEAKED", bud_msg, span));
+        }
+        Ok((opt, inner))
+    }
+
+    fn check_option_bi(
+        &mut self,
+        op: BuiltinOp,
+        args: &[ExprAst],
+        span: Span,
+    ) -> Result<CheckOutcome, MirageError> {
         match op {
             BuiltinOp::OptionIsSome => {
                 check_arity(args, 1, span)?;
-                let opt = self.check_expr(&args[0], None)?;
-                let Ty::Option(inner) = &opt.ir.ty else {
-                    return Err(Self::err("T001_TYPE_MISMATCH", "option_is_some requires Option<T>", span));
-                };
-                if inner.contains_budget(self.schema) {
-                    return Err(Self::err("L002_BUDGET_LEAKED", "Use match instead of option_is_some on Option containing linear Budget", span));
-                }
-                Ok(CheckOutcome::from_sub(IrExpr::new(Ty::Bool, IrKind::Builtin { op, args: vec![opt.ir.clone()] }, span), &opt))
+                let (opt, _) = self.check_option_arg(
+                    &args[0],
+                    "option_is_some requires Option<T>",
+                    "Use match instead of option_is_some on Option containing linear Budget",
+                    span,
+                )?;
+                Ok(CheckOutcome::from_sub(
+                    IrExpr::new(
+                        Ty::Bool,
+                        IrKind::Builtin {
+                            op,
+                            args: vec![opt.ir.clone()],
+                        },
+                        span,
+                    ),
+                    &opt,
+                ))
             }
             BuiltinOp::OptionUnwrapOr => {
                 check_arity(args, 2, span)?;
-                let opt = self.check_expr(&args[0], None)?;
-                let Ty::Option(inner) = opt.ir.ty.clone() else {
-                    return Err(Self::err("T001_TYPE_MISMATCH", "option_unwrap_or requires Option<T>", span));
-                };
-                if inner.contains_budget(self.schema) {
-                    return Err(Self::err("L002_BUDGET_LEAKED", "Use match instead of option_unwrap_or on Option containing linear Budget", span));
-                }
+                let (opt, inner) = self.check_option_arg(
+                    &args[0],
+                    "option_unwrap_or requires Option<T>",
+                    "Use match instead of option_unwrap_or on Option containing linear Budget",
+                    span,
+                )?;
                 let def = self.check_expr(&args[1], Some(&inner))?;
                 self.check_assignable(&def.ir.ty, &inner, args[1].span)?;
                 Ok(CheckOutcome::from_two(
-                    IrExpr::new(*inner, IrKind::Builtin { op, args: vec![opt.ir.clone(), def.ir.clone()] }, span),
+                    IrExpr::new(
+                        *inner,
+                        IrKind::Builtin {
+                            op,
+                            args: vec![opt.ir.clone(), def.ir.clone()],
+                        },
+                        span,
+                    ),
                     &opt,
                     &def,
                 ))
@@ -1048,16 +1849,100 @@ impl<'a> BrickChecker<'a> {
         }
     }
 
-    fn check_pii_bi(&mut self, op: BuiltinOp, args: &[ExprAst], span: Span) -> Result<CheckOutcome, MirageError> {
+    fn check_pii_len(&mut self, args: &[ExprAst], span: Span) -> Result<CheckOutcome, MirageError> {
+        check_arity(args, 1, span)?;
+        let sub = self.check_expr(&args[0], None)?;
+        let Ty::Pii(inner) = &sub.ir.ty else {
+            return Err(Self::err(
+                "T001_TYPE_MISMATCH",
+                "pii_len requires Pii<Str|Bytes>",
+                span,
+            ));
+        };
+        if !matches!(**inner, Ty::Str | Ty::Bytes) {
+            return Err(Self::err(
+                "T001_TYPE_MISMATCH",
+                "pii_len requires Pii<Str> or Pii<Bytes>",
+                span,
+            ));
+        }
+        Ok(CheckOutcome {
+            ir: IrExpr::new(
+                Ty::Pii(Box::new(Ty::Int)),
+                IrKind::Builtin {
+                    op: BuiltinOp::PiiLen,
+                    args: vec![sub.ir],
+                },
+                span,
+            ),
+            untrusted_taint: sub.untrusted_taint,
+            pii_taint: true,
+            did_spend: sub.did_spend,
+            used_privileged_sink: sub.used_privileged_sink,
+        })
+    }
+
+    fn check_pii_eq(&mut self, args: &[ExprAst], span: Span) -> Result<CheckOutcome, MirageError> {
+        check_arity(args, 2, span)?;
+        let a = self.check_expr(&args[0], None)?;
+        let Ty::Pii(ia) = &a.ir.ty else {
+            return Err(Self::err(
+                "T001_TYPE_MISMATCH",
+                "pii_eq requires Pii<T>",
+                span,
+            ));
+        };
+        if !matches!(**ia, Ty::Int | Ty::Str | Ty::Bytes | Ty::Bool) {
+            return Err(Self::err(
+                "T001_TYPE_MISMATCH",
+                "pii_eq requires scalar Pii<Int|Bool|Str|Bytes>",
+                span,
+            ));
+        }
+        let b = self.check_expr(&args[1], Some(&a.ir.ty))?;
+        self.check_assignable(&b.ir.ty, &a.ir.ty, args[1].span)?;
+        Ok(CheckOutcome {
+            ir: IrExpr::new(
+                Ty::Pii(Box::new(Ty::Bool)),
+                IrKind::Builtin {
+                    op: BuiltinOp::PiiEq,
+                    args: vec![a.ir, b.ir],
+                },
+                span,
+            ),
+            untrusted_taint: a.untrusted_taint || b.untrusted_taint,
+            pii_taint: true,
+            did_spend: a.did_spend || b.did_spend,
+            used_privileged_sink: a.used_privileged_sink || b.used_privileged_sink,
+        })
+    }
+
+    fn check_pii_bi(
+        &mut self,
+        op: BuiltinOp,
+        args: &[ExprAst],
+        span: Span,
+    ) -> Result<CheckOutcome, MirageError> {
         match op {
             BuiltinOp::RedactPii => {
                 check_arity(args, 1, span)?;
                 let sub = self.check_expr(&args[0], None)?;
                 let Ty::Pii(_) = sub.ir.ty else {
-                    return Err(Self::err("T001_TYPE_MISMATCH", "redact_pii requires Pii<T>", span));
+                    return Err(Self::err(
+                        "T001_TYPE_MISMATCH",
+                        "redact_pii requires Pii<T>",
+                        span,
+                    ));
                 };
                 Ok(CheckOutcome {
-                    ir: IrExpr::new(Ty::Str, IrKind::Builtin { op, args: vec![sub.ir] }, span),
+                    ir: IrExpr::new(
+                        Ty::Str,
+                        IrKind::Builtin {
+                            op,
+                            args: vec![sub.ir],
+                        },
+                        span,
+                    ),
                     untrusted_taint: false,
                     pii_taint: false,
                     did_spend: sub.did_spend,
@@ -1068,71 +1953,137 @@ impl<'a> BrickChecker<'a> {
                 check_arity(args, 1, span)?;
                 let sub = self.check_expr(&args[0], None)?;
                 if sub.ir.ty.contains_pii(self.schema) || sub.ir.ty.contains_budget(self.schema) {
-                    return Err(Self::err("T001_TYPE_MISMATCH", "pii_wrap requires plain non-Pii non-Budget value", span));
+                    return Err(Self::err(
+                        "T001_TYPE_MISMATCH",
+                        "pii_wrap requires plain non-Pii non-Budget value",
+                        span,
+                    ));
                 }
                 let ty = Ty::Pii(Box::new(sub.ir.ty.clone()));
                 Ok(CheckOutcome {
-                    ir: IrExpr::new(ty, IrKind::Builtin { op, args: vec![sub.ir] }, span),
+                    ir: IrExpr::new(
+                        ty,
+                        IrKind::Builtin {
+                            op,
+                            args: vec![sub.ir],
+                        },
+                        span,
+                    ),
                     untrusted_taint: sub.untrusted_taint,
                     pii_taint: true,
                     did_spend: sub.did_spend,
                     used_privileged_sink: sub.used_privileged_sink,
                 })
             }
-            BuiltinOp::PiiLen => {
-                check_arity(args, 1, span)?;
+            BuiltinOp::PiiLen => self.check_pii_len(args, span),
+            BuiltinOp::PiiEq => self.check_pii_eq(args, span),
+            _ => unreachable!(),
+        }
+    }
+
+    fn check_untrusted_len_alnum(
+        &mut self,
+        op: BuiltinOp,
+        args: &[ExprAst],
+        span: Span,
+    ) -> Result<CheckOutcome, MirageError> {
+        check_arity(args, 1, span)?;
+        match op {
+            BuiltinOp::UntrustedLen => {
                 let sub = self.check_expr(&args[0], None)?;
-                let Ty::Pii(inner) = &sub.ir.ty else {
-                    return Err(Self::err("T001_TYPE_MISMATCH", "pii_len requires Pii<Str|Bytes>", span));
+                let Ty::Untrusted(inner) = &sub.ir.ty else {
+                    return Err(Self::err(
+                        "T001_TYPE_MISMATCH",
+                        "untrusted_len requires Untrusted<Str|Bytes>",
+                        span,
+                    ));
                 };
                 if !matches!(**inner, Ty::Str | Ty::Bytes) {
-                    return Err(Self::err("T001_TYPE_MISMATCH", "pii_len requires Pii<Str> or Pii<Bytes>", span));
+                    return Err(Self::err(
+                        "T001_TYPE_MISMATCH",
+                        "untrusted_len requires Untrusted<Str> or Untrusted<Bytes>",
+                        span,
+                    ));
                 }
                 Ok(CheckOutcome {
-                    ir: IrExpr::new(Ty::Pii(Box::new(Ty::Int)), IrKind::Builtin { op, args: vec![sub.ir] }, span),
-                    untrusted_taint: sub.untrusted_taint,
-                    pii_taint: true,
+                    ir: IrExpr::new(
+                        Ty::Int,
+                        IrKind::Builtin {
+                            op,
+                            args: vec![sub.ir],
+                        },
+                        span,
+                    ),
+                    untrusted_taint: true,
+                    pii_taint: sub.pii_taint,
                     did_spend: sub.did_spend,
                     used_privileged_sink: sub.used_privileged_sink,
                 })
             }
-            BuiltinOp::PiiEq => {
-                check_arity(args, 2, span)?;
-                let a = self.check_expr(&args[0], None)?;
-                let Ty::Pii(ia) = &a.ir.ty else {
-                    return Err(Self::err("T001_TYPE_MISMATCH", "pii_eq requires Pii<T>", span));
-                };
-                if !matches!(**ia, Ty::Int | Ty::Str | Ty::Bytes | Ty::Bool) {
-                    return Err(Self::err("T001_TYPE_MISMATCH", "pii_eq requires scalar Pii<Int|Bool|Str|Bytes>", span));
+            BuiltinOp::SanitizeAlnum => {
+                let want = Ty::Untrusted(Box::new(Ty::Str));
+                let sub = self.check_expr(&args[0], Some(&want))?;
+                self.check_assignable(&sub.ir.ty, &want, args[0].span)?;
+                if sub.pii_taint {
+                    return Err(Self::err(
+                        "S003_PII_LEAK",
+                        "sanitize_alnum rejects Pii-tainted input",
+                        span,
+                    ));
                 }
-                let b = self.check_expr(&args[1], Some(&a.ir.ty))?;
-                self.check_assignable(&b.ir.ty, &a.ir.ty, args[1].span)?;
                 Ok(CheckOutcome {
-                    ir: IrExpr::new(Ty::Pii(Box::new(Ty::Bool)), IrKind::Builtin { op, args: vec![a.ir, b.ir] }, span),
-                    untrusted_taint: a.untrusted_taint || b.untrusted_taint,
-                    pii_taint: true,
-                    did_spend: a.did_spend || b.did_spend,
-                    used_privileged_sink: a.used_privileged_sink || b.used_privileged_sink,
+                    ir: IrExpr::new(
+                        Ty::Trusted(Box::new(Ty::Str)),
+                        IrKind::Builtin {
+                            op,
+                            args: vec![sub.ir],
+                        },
+                        span,
+                    ),
+                    untrusted_taint: false,
+                    pii_taint: false,
+                    did_spend: sub.did_spend,
+                    used_privileged_sink: sub.used_privileged_sink,
                 })
             }
             _ => unreachable!(),
         }
     }
 
-    fn check_camel_bi(&mut self, op: BuiltinOp, args: &[ExprAst], span: Span) -> Result<CheckOutcome, MirageError> {
+    fn check_camel_bi(
+        &mut self,
+        op: BuiltinOp,
+        args: &[ExprAst],
+        span: Span,
+    ) -> Result<CheckOutcome, MirageError> {
         match op {
             BuiltinOp::TrustLiteral => {
                 check_arity(args, 1, span)?;
                 let sub = self.check_expr(&args[0], None)?;
                 if sub.untrusted_taint || sub.ir.ty.contains_untrusted(self.schema) {
-                    return Err(Self::err("S001_UNTRUSTED_CONTROL", "trust_literal rejects Untrusted input", span));
+                    return Err(Self::err(
+                        "S001_UNTRUSTED_CONTROL",
+                        "trust_literal rejects Untrusted input",
+                        span,
+                    ));
                 }
                 if sub.pii_taint || sub.ir.ty.contains_pii(self.schema) {
-                    return Err(Self::err("S003_PII_LEAK", "trust_literal rejects Pii input", span));
+                    return Err(Self::err(
+                        "S003_PII_LEAK",
+                        "trust_literal rejects Pii input",
+                        span,
+                    ));
                 }
                 let ty = Ty::Trusted(Box::new(sub.ir.ty.clone()));
                 Ok(CheckOutcome {
-                    ir: IrExpr::new(ty, IrKind::Builtin { op, args: vec![sub.ir] }, span),
+                    ir: IrExpr::new(
+                        ty,
+                        IrKind::Builtin {
+                            op,
+                            args: vec![sub.ir],
+                        },
+                        span,
+                    ),
                     untrusted_taint: false,
                     pii_taint: false,
                     did_spend: sub.did_spend,
@@ -1143,49 +2094,35 @@ impl<'a> BrickChecker<'a> {
                 check_arity(args, 1, span)?;
                 let sub = self.check_expr(&args[0], None)?;
                 let Ty::Trusted(inner) = &sub.ir.ty else {
-                    return Err(Self::err("S001_UNTRUSTED_CONTROL", "unwrap_trusted requires Trusted<T>", span));
+                    return Err(Self::err(
+                        "S001_UNTRUSTED_CONTROL",
+                        "unwrap_trusted requires Trusted<T>",
+                        span,
+                    ));
                 };
-                let inner_ty = (**inner).clone();
-                Ok(CheckOutcome::from_sub(IrExpr::new(inner_ty, IrKind::Builtin { op, args: vec![sub.ir.clone()] }, span), &sub))
+                let ir = IrExpr::new(
+                    (**inner).clone(),
+                    IrKind::Builtin {
+                        op,
+                        args: vec![sub.ir.clone()],
+                    },
+                    span,
+                );
+                Ok(CheckOutcome::from_sub(ir, &sub))
             }
-            BuiltinOp::UntrustedLen => {
-                check_arity(args, 1, span)?;
-                let sub = self.check_expr(&args[0], None)?;
-                let Ty::Untrusted(inner) = &sub.ir.ty else {
-                    return Err(Self::err("T001_TYPE_MISMATCH", "untrusted_len requires Untrusted<Str|Bytes>", span));
-                };
-                if !matches!(**inner, Ty::Str | Ty::Bytes) {
-                    return Err(Self::err("T001_TYPE_MISMATCH", "untrusted_len requires Untrusted<Str> or Untrusted<Bytes>", span));
-                }
-                Ok(CheckOutcome {
-                    ir: IrExpr::new(Ty::Int, IrKind::Builtin { op, args: vec![sub.ir] }, span),
-                    untrusted_taint: true,
-                    pii_taint: sub.pii_taint,
-                    did_spend: sub.did_spend,
-                    used_privileged_sink: sub.used_privileged_sink,
-                })
-            }
-            BuiltinOp::SanitizeAlnum => {
-                check_arity(args, 1, span)?;
-                let sub = self.check_expr(&args[0], Some(&Ty::Untrusted(Box::new(Ty::Str))))?;
-                self.check_assignable(&sub.ir.ty, &Ty::Untrusted(Box::new(Ty::Str)), args[0].span)?;
-                if sub.pii_taint {
-                    return Err(Self::err("S003_PII_LEAK", "sanitize_alnum rejects Pii-tainted input", span));
-                }
-                Ok(CheckOutcome {
-                    ir: IrExpr::new(Ty::Trusted(Box::new(Ty::Str)), IrKind::Builtin { op, args: vec![sub.ir] }, span),
-                    untrusted_taint: false,
-                    pii_taint: false,
-                    did_spend: sub.did_spend,
-                    used_privileged_sink: sub.used_privileged_sink,
-                })
+            BuiltinOp::UntrustedLen | BuiltinOp::SanitizeAlnum => {
+                self.check_untrusted_len_alnum(op, args, span)
             }
             BuiltinOp::SanitizeIntRange => self.check_sanitize_int_range(args, span),
             _ => unreachable!(),
         }
     }
 
-    fn check_sanitize_int_range(&mut self, args: &[ExprAst], span: Span) -> Result<CheckOutcome, MirageError> {
+    fn check_sanitize_int_range(
+        &mut self,
+        args: &[ExprAst],
+        span: Span,
+    ) -> Result<CheckOutcome, MirageError> {
         check_arity(args, 3, span)?;
         let sub = self.check_expr(&args[0], Some(&Ty::Untrusted(Box::new(Ty::Int))))?;
         self.check_assignable(&sub.ir.ty, &Ty::Untrusted(Box::new(Ty::Int)), args[0].span)?;
@@ -1194,50 +2131,98 @@ impl<'a> BrickChecker<'a> {
         self.check_assignable(&lo.ir.ty, &Ty::Int, args[1].span)?;
         self.check_assignable(&hi.ir.ty, &Ty::Int, args[2].span)?;
         if lo.untrusted_taint || hi.untrusted_taint {
-            return Err(Self::err("S001_UNTRUSTED_CONTROL", "sanitize_int_range bounds cannot be Untrusted-tainted", span));
+            return Err(Self::err(
+                "S001_UNTRUSTED_CONTROL",
+                "sanitize_int_range bounds cannot be Untrusted-tainted",
+                span,
+            ));
         }
         if sub.pii_taint || lo.pii_taint || hi.pii_taint {
-            return Err(Self::err("S003_PII_LEAK", "sanitize_int_range rejects Pii-tainted input or bounds", span));
+            return Err(Self::err(
+                "S003_PII_LEAK",
+                "sanitize_int_range rejects Pii-tainted input or bounds",
+                span,
+            ));
         }
         Ok(CheckOutcome {
             ir: IrExpr::new(
                 Ty::Trusted(Box::new(Ty::Int)),
-                IrKind::Builtin { op: BuiltinOp::SanitizeIntRange, args: vec![sub.ir, lo.ir, hi.ir] },
+                IrKind::Builtin {
+                    op: BuiltinOp::SanitizeIntRange,
+                    args: vec![sub.ir, lo.ir, hi.ir],
+                },
                 span,
             ),
             untrusted_taint: false,
             pii_taint: false,
             did_spend: sub.did_spend || lo.did_spend || hi.did_spend,
-            used_privileged_sink: sub.used_privileged_sink || lo.used_privileged_sink || hi.used_privileged_sink,
+            used_privileged_sink: sub.used_privileged_sink
+                || lo.used_privileged_sink
+                || hi.used_privileged_sink,
         })
     }
 
-    fn unary_bi(&mut self, op: BuiltinOp, args: &[ExprAst], arg_ty: &Ty, ret_ty: Ty, span: Span) -> Result<CheckOutcome, MirageError> {
+    fn unary_bi(
+        &mut self,
+        op: BuiltinOp,
+        args: &[ExprAst],
+        arg_ty: &Ty,
+        ret_ty: Ty,
+        span: Span,
+    ) -> Result<CheckOutcome, MirageError> {
         check_arity(args, 1, span)?;
         let a = self.check_expr(&args[0], Some(arg_ty))?;
         self.check_assignable(&a.ir.ty, arg_ty, args[0].span)?;
-        Ok(CheckOutcome::from_sub(IrExpr::new(ret_ty, IrKind::Builtin { op, args: vec![a.ir.clone()] }, span), &a))
+        Ok(CheckOutcome::from_sub(
+            IrExpr::new(
+                ret_ty,
+                IrKind::Builtin {
+                    op,
+                    args: vec![a.ir.clone()],
+                },
+                span,
+            ),
+            &a,
+        ))
     }
 
-    fn binary_bi(&mut self, op: BuiltinOp, args: &[ExprAst], t1: &Ty, t2: &Ty, ret_ty: Ty, span: Span) -> Result<CheckOutcome, MirageError> {
+    fn binary_bi(
+        &mut self,
+        op: BuiltinOp,
+        args: &[ExprAst],
+        t1: &Ty,
+        t2: &Ty,
+        ret_ty: Ty,
+        span: Span,
+    ) -> Result<CheckOutcome, MirageError> {
         check_arity(args, 2, span)?;
         let a = self.check_expr(&args[0], Some(t1))?;
         self.check_assignable(&a.ir.ty, t1, args[0].span)?;
         let b = self.check_expr(&args[1], Some(t2))?;
         self.check_assignable(&b.ir.ty, t2, args[1].span)?;
-        Ok(CheckOutcome::from_two(IrExpr::new(ret_ty, IrKind::Builtin { op, args: vec![a.ir.clone(), b.ir.clone()] }, span), &a, &b))
+        Ok(CheckOutcome::from_two(
+            IrExpr::new(
+                ret_ty,
+                IrKind::Builtin {
+                    op,
+                    args: vec![a.ir.clone(), b.ir.clone()],
+                },
+                span,
+            ),
+            &a,
+            &b,
+        ))
     }
 
     fn ternary_bi(
         &mut self,
         op: BuiltinOp,
         args: &[ExprAst],
-        t1: &Ty,
-        t2: &Ty,
-        t3: &Ty,
+        tys: [&Ty; 3],
         ret_ty: Ty,
         span: Span,
     ) -> Result<CheckOutcome, MirageError> {
+        let [t1, t2, t3] = tys;
         check_arity(args, 3, span)?;
         let a = self.check_expr(&args[0], Some(t1))?;
         self.check_assignable(&a.ir.ty, t1, args[0].span)?;
@@ -1246,7 +2231,14 @@ impl<'a> BrickChecker<'a> {
         let c = self.check_expr(&args[2], Some(t3))?;
         self.check_assignable(&c.ir.ty, t3, args[2].span)?;
         Ok(CheckOutcome::from_three(
-            IrExpr::new(ret_ty, IrKind::Builtin { op, args: vec![a.ir.clone(), b.ir.clone(), c.ir.clone()] }, span),
+            IrExpr::new(
+                ret_ty,
+                IrKind::Builtin {
+                    op,
+                    args: vec![a.ir.clone(), b.ir.clone(), c.ir.clone()],
+                },
+                span,
+            ),
             &a,
             &b,
             &c,
@@ -1256,7 +2248,11 @@ impl<'a> BrickChecker<'a> {
 
 fn check_arity(args: &[ExprAst], expected: usize, span: Span) -> Result<(), MirageError> {
     if args.len() != expected {
-        Err(MirageError::new("T011_ARITY", format!("Expected {expected} arguments, got {}", args.len())).with_span(span.line, span.col))
+        Err(MirageError::new(
+            "T011_ARITY",
+            format!("Expected {expected} arguments, got {}", args.len()),
+        )
+        .with_span(span.line, span.col))
     } else {
         Ok(())
     }
@@ -1321,19 +2317,32 @@ pub fn resolve_ty(ast: &TyAst, schema: &Schema, span: Span) -> Result<Ty, Mirage
                 } else if schema.enums.contains_key(other) {
                     Ok(Ty::Enum(other.to_string()))
                 } else {
-                    Err(MirageError::new("T003_UNKNOWN_TYPE", format!("Unknown type '{other}'")).with_span(span.line, span.col))
+                    Err(
+                        MirageError::new("T003_UNKNOWN_TYPE", format!("Unknown type '{other}'"))
+                            .with_span(span.line, span.col),
+                    )
                 }
             }
         },
         TyAst::Generic { name, args } => match (name.as_str(), args.as_slice()) {
             ("Option", [a]) => Ok(Ty::Option(Box::new(resolve_ty(a, schema, span)?))),
-            ("Result", [a, b]) => Ok(Ty::Result(Box::new(resolve_ty(a, schema, span)?), Box::new(resolve_ty(b, schema, span)?))),
+            ("Result", [a, b]) => Ok(Ty::Result(
+                Box::new(resolve_ty(a, schema, span)?),
+                Box::new(resolve_ty(b, schema, span)?),
+            )),
             ("List", [a]) => Ok(Ty::List(Box::new(resolve_ty(a, schema, span)?))),
-            ("Map", [k, v]) => Ok(Ty::Map(Box::new(resolve_ty(k, schema, span)?), Box::new(resolve_ty(v, schema, span)?))),
+            ("Map", [k, v]) => Ok(Ty::Map(
+                Box::new(resolve_ty(k, schema, span)?),
+                Box::new(resolve_ty(v, schema, span)?),
+            )),
             ("Trusted", [a]) => Ok(Ty::Trusted(Box::new(resolve_ty(a, schema, span)?))),
             ("Untrusted", [a]) => Ok(Ty::Untrusted(Box::new(resolve_ty(a, schema, span)?))),
             ("Pii", [a]) => Ok(Ty::Pii(Box::new(resolve_ty(a, schema, span)?))),
-            _ => Err(MirageError::new("T003_UNKNOWN_TYPE", format!("Invalid generic type '{name}'")).with_span(span.line, span.col)),
+            _ => Err(MirageError::new(
+                "T003_UNKNOWN_TYPE",
+                format!("Invalid generic type '{name}'"),
+            )
+            .with_span(span.line, span.col)),
         },
     }
 }
@@ -1350,16 +2359,65 @@ pub fn build_schema(ast: &ModuleAst, base: Option<&Schema>) -> Result<Schema, Mi
         let mut resolved = Vec::with_capacity(rec.fields.len());
         for (fname, fty) in &rec.fields {
             let rty = resolve_ty(fty, &schema, rec.span)?;
-            if let Some((lo, hi)) = rec.field_bounds.get(fname) {
-                if !matches!(rty, Ty::Int) || lo > hi {
-                    return Err(MirageError::new("T012_INVALID_RANGE", format!("Invalid Int range on '{}.{fname}'", rec.name)).with_span(rec.span.line, rec.span.col));
-                }
+            if let Some((lo, hi)) = rec.field_bounds.get(fname)
+                && (!matches!(rty, Ty::Int) || lo > hi)
+            {
+                return Err(MirageError::new(
+                    "T012_INVALID_RANGE",
+                    format!("Invalid Int range on '{}.{fname}'", rec.name),
+                )
+                .with_span(rec.span.line, rec.span.col));
             }
             resolved.push((fname.clone(), rty));
         }
-        schema.add_record(RecordDef::with_bounds(rec.name.clone(), resolved, rec.field_bounds.clone()));
+        schema.add_record(RecordDef::with_bounds(
+            rec.name.clone(),
+            resolved,
+            rec.field_bounds.clone(),
+        ));
     }
     Ok(schema)
+}
+
+fn check_requires_clauses(
+    checker: &mut BrickChecker<'_>,
+    requires: &[ExprAst],
+) -> Result<Vec<IrExpr>, MirageError> {
+    let mut req_irs = Vec::new();
+    for r in requires {
+        let saved = checker.consumed_budgets.clone();
+        let ro = checker.check_expr(r, Some(&Ty::Bool))?;
+        checker.check_assignable(&ro.ir.ty, &Ty::Bool, r.span)?;
+        checker.consumed_budgets = saved;
+        req_irs.push(ro.ir);
+    }
+    Ok(req_irs)
+}
+
+fn check_ensures_clauses(
+    checker: &mut BrickChecker<'_>,
+    ensures: &[ExprAst],
+    return_ty: &Ty,
+    schema: &Schema,
+) -> Result<Vec<IrExpr>, MirageError> {
+    let mut ens_irs = Vec::new();
+    if !ensures.is_empty() {
+        let saved = checker.consumed_budgets.clone();
+        checker.push_binding(
+            "result".to_string(),
+            return_ty.clone(),
+            false,
+            return_ty.contains_pii(schema),
+        );
+        for e in ensures {
+            let eo = checker.check_expr(e, Some(&Ty::Bool))?;
+            checker.check_assignable(&eo.ir.ty, &Ty::Bool, e.span)?;
+            ens_irs.push(eo.ir);
+        }
+        checker.stack.pop();
+        checker.consumed_budgets = saved;
+    }
+    Ok(ens_irs)
 }
 
 pub fn check_brick_ast(
@@ -1378,43 +2436,46 @@ pub fn check_brick_ast(
     let mut checker = BrickChecker::new(schema, existing_bricks, opts);
     let mut param_budget_ids = Vec::new();
     for (pname, pty) in param_names.iter().zip(param_types.iter()) {
-        let id = checker.push_binding(pname.clone(), pty.clone(), pty.contains_untrusted(schema), pty.contains_pii(schema));
+        let id = checker.push_binding(
+            pname.clone(),
+            pty.clone(),
+            pty.contains_untrusted(schema),
+            pty.contains_pii(schema),
+        );
         if pty.contains_budget(schema) {
             param_budget_ids.push((id, pname.clone()));
         }
     }
-    let mut req_irs = Vec::new();
-    for r in &brick.requires {
-        let saved = checker.consumed_budgets.clone();
-        let ro = checker.check_expr(r, Some(&Ty::Bool))?;
-        checker.check_assignable(&ro.ir.ty, &Ty::Bool, r.span)?;
-        checker.consumed_budgets = saved;
-        req_irs.push(ro.ir);
-    }
+    let req_irs = check_requires_clauses(&mut checker, &brick.requires)?;
     let body_out = checker.check_expr(&brick.body, Some(&return_ty))?;
     checker.check_assignable(&body_out.ir.ty, &return_ty, brick.span)?;
     for (bid, bname) in param_budget_ids {
         if !checker.consumed_budgets.contains(&bid) {
-            return Err(MirageError::new("L002_BUDGET_LEAKED", format!("Linear Budget parameter '{bname}' was never returned or closed")).with_span(brick.span.line, brick.span.col));
+            return Err(MirageError::new(
+                "L002_BUDGET_LEAKED",
+                format!("Linear Budget parameter '{bname}' was never returned or closed"),
+            )
+            .with_span(brick.span.line, brick.span.col));
         }
     }
-    let mut ens_irs = Vec::new();
-    if !brick.ensures.is_empty() {
-        let saved = checker.consumed_budgets.clone();
-        checker.push_binding("result".to_string(), return_ty.clone(), false, return_ty.contains_pii(schema));
-        for e in &brick.ensures {
-            let eo = checker.check_expr(e, Some(&Ty::Bool))?;
-            checker.check_assignable(&eo.ir.ty, &Ty::Bool, e.span)?;
-            ens_irs.push(eo.ir);
-        }
-        checker.stack.pop();
-        checker.consumed_budgets = saved;
-    }
-    let uses_priv = body_out.used_privileged_sink || body_out.did_spend || return_ty.contains_trusted(schema);
-    let contract = BrickContract { requires: req_irs, ensures: ens_irs, spend_limit: brick.spend_limit };
-    let cb = CanonicalBrick::finalize(brick.name.clone(), param_names, param_types, return_ty, contract, body_out.ir)
-        .with_local_names(checker.local_names)
-        .with_privileged_sink(uses_priv);
+    let ens_irs = check_ensures_clauses(&mut checker, &brick.ensures, &return_ty, schema)?;
+    let uses_priv =
+        body_out.used_privileged_sink || body_out.did_spend || return_ty.contains_trusted(schema);
+    let contract = BrickContract {
+        requires: req_irs,
+        ensures: ens_irs,
+        spend_limit: brick.spend_limit,
+    };
+    let cb = CanonicalBrick::finalize(
+        brick.name.clone(),
+        param_names,
+        param_types,
+        return_ty,
+        contract,
+        body_out.ir,
+    )
+    .with_local_names(checker.local_names)
+    .with_privileged_sink(uses_priv);
     Ok((cb, checker.holes))
 }
 
@@ -1435,5 +2496,10 @@ pub fn check_source(
         brick_order.push(cb.name.clone());
         bricks.insert(cb.name.clone(), cb);
     }
-    Ok(CheckedModule { schema, bricks, brick_order, holes: all_holes })
+    Ok(CheckedModule {
+        schema,
+        bricks,
+        brick_order,
+        holes: all_holes,
+    })
 }

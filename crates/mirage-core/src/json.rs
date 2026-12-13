@@ -186,7 +186,10 @@ impl<'a> JsonParser<'a> {
             }
             if b == b'\\' {
                 if self.pos >= self.bytes.len() {
-                    return Err(MirageError::new("J001_JSON_PARSE", "Truncated string escape"));
+                    return Err(MirageError::new(
+                        "J001_JSON_PARSE",
+                        "Truncated string escape",
+                    ));
                 }
                 let esc = self.bytes[self.pos];
                 self.pos += 1;
@@ -199,18 +202,27 @@ impl<'a> JsonParser<'a> {
                     b't' => out.push('\t'),
                     b'u' => {
                         if self.pos + 4 > self.bytes.len() {
-                            return Err(MirageError::new("J001_JSON_PARSE", "Truncated \\u escape"));
+                            return Err(MirageError::new(
+                                "J001_JSON_PARSE",
+                                "Truncated \\u escape",
+                            ));
                         }
                         let hex = std::str::from_utf8(&self.bytes[self.pos..self.pos + 4])
                             .map_err(|_| MirageError::new("J001_JSON_PARSE", "Bad \\u UTF-8"))?;
                         let code = u32::from_str_radix(hex, 16)
                             .map_err(|_| MirageError::new("J001_JSON_PARSE", "Bad \\u hex"))?;
-                        let ch = char::from_u32(code)
-                            .ok_or_else(|| MirageError::new("J001_JSON_PARSE", "Invalid Unicode scalar"))?;
+                        let ch = char::from_u32(code).ok_or_else(|| {
+                            MirageError::new("J001_JSON_PARSE", "Invalid Unicode scalar")
+                        })?;
                         out.push(ch);
                         self.pos += 4;
                     }
-                    _ => return Err(MirageError::new("J001_JSON_PARSE", "Unknown escape character")),
+                    _ => {
+                        return Err(MirageError::new(
+                            "J001_JSON_PARSE",
+                            "Unknown escape character",
+                        ));
+                    }
                 }
             } else {
                 let start = self.pos - 1;
@@ -218,12 +230,17 @@ impl<'a> JsonParser<'a> {
                 let ch_str = std::str::from_utf8(rest)
                     .ok()
                     .and_then(|s| s.chars().next())
-                    .ok_or_else(|| MirageError::new("J001_JSON_PARSE", "Invalid UTF-8 in JSON string"))?;
+                    .ok_or_else(|| {
+                        MirageError::new("J001_JSON_PARSE", "Invalid UTF-8 in JSON string")
+                    })?;
                 out.push(ch_str);
                 self.pos = start + ch_str.len_utf8();
             }
         }
-        Err(MirageError::new("J001_JSON_PARSE", "Unterminated JSON string"))
+        Err(MirageError::new(
+            "J001_JSON_PARSE",
+            "Unterminated JSON string",
+        ))
     }
 
     fn parse_int(&mut self) -> Result<i64, MirageError> {
@@ -240,7 +257,10 @@ impl<'a> JsonParser<'a> {
             }
         }
         if self.pos == digit_start {
-            return Err(MirageError::new("J001_JSON_PARSE", "Expected integer digits"));
+            return Err(MirageError::new(
+                "J001_JSON_PARSE",
+                "Expected integer digits",
+            ));
         }
         let raw = std::str::from_utf8(&self.bytes[start..self.pos])
             .map_err(|_| MirageError::new("J001_JSON_PARSE", "Invalid number UTF-8"))?;
@@ -268,7 +288,12 @@ impl<'a> JsonParser<'a> {
                     self.pos += 1;
                     return Ok(JsonVal::Arr(items));
                 }
-                _ => return Err(MirageError::new("J001_JSON_PARSE", "Expected ',' or ']' in array")),
+                _ => {
+                    return Err(MirageError::new(
+                        "J001_JSON_PARSE",
+                        "Expected ',' or ']' in array",
+                    ));
+                }
             }
         }
     }
@@ -285,7 +310,10 @@ impl<'a> JsonParser<'a> {
             let key = self.parse_str()?;
             self.skip_ws();
             if self.peek() != Some(b':') {
-                return Err(MirageError::new("J001_JSON_PARSE", "Expected ':' after object key"));
+                return Err(MirageError::new(
+                    "J001_JSON_PARSE",
+                    "Expected ':' after object key",
+                ));
             }
             self.pos += 1;
             let val = self.parse_value(depth + 1)?;
@@ -300,14 +328,22 @@ impl<'a> JsonParser<'a> {
                     self.pos += 1;
                     return Ok(JsonVal::Obj(map));
                 }
-                _ => return Err(MirageError::new("J001_JSON_PARSE", "Expected ',' or '}' in object")),
+                _ => {
+                    return Err(MirageError::new(
+                        "J001_JSON_PARSE",
+                        "Expected ',' or '}' in object",
+                    ));
+                }
             }
         }
     }
 
     fn parse_value(&mut self, depth: usize) -> Result<JsonVal, MirageError> {
         if depth > JSON_DEPTH_MAX {
-            return Err(MirageError::new("J003_JSON_DEPTH", "JSON nesting depth exceeded"));
+            return Err(MirageError::new(
+                "J003_JSON_DEPTH",
+                "JSON nesting depth exceeded",
+            ));
         }
         self.skip_ws();
         match self.peek() {
@@ -334,7 +370,10 @@ impl<'a> JsonParser<'a> {
 
 pub fn parse_json(input: &str) -> Result<JsonVal, MirageError> {
     if input.len() > JSON_BYTES_MAX {
-        return Err(MirageError::new("J004_JSON_SIZE", "JSON payload exceeds max size"));
+        return Err(MirageError::new(
+            "J004_JSON_SIZE",
+            "JSON payload exceeds max size",
+        ));
     }
     let mut parser = JsonParser {
         bytes: input.as_bytes(),
@@ -343,7 +382,10 @@ pub fn parse_json(input: &str) -> Result<JsonVal, MirageError> {
     let val = parser.parse_value(0)?;
     parser.skip_ws();
     if parser.pos != parser.bytes.len() {
-        return Err(MirageError::new("J001_JSON_PARSE", "Trailing tokens after JSON value"));
+        return Err(MirageError::new(
+            "J001_JSON_PARSE",
+            "Trailing tokens after JSON value",
+        ));
     }
     Ok(val)
 }

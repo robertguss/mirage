@@ -27,7 +27,11 @@ impl<'a> R4Projector<'a> {
             self.fresh_id += 1;
             format!("{fallback}_{id}")
         };
-        let base = if is_valid_ident(&desired) { desired } else { format!("{fallback}_{}", self.fresh_id) };
+        let base = if is_valid_ident(&desired) {
+            desired
+        } else {
+            format!("{fallback}_{}", self.fresh_id)
+        };
         if !self.env.iter().any(|x| x == &base) {
             return base;
         }
@@ -98,7 +102,11 @@ impl<'a> R4Projector<'a> {
                 self.env.pop();
                 format!("let {name}: {vty} = {v};\n{pad}{b}")
             }
-            IrKind::If { cond, then_br, else_br } => {
+            IrKind::If {
+                cond,
+                then_br,
+                else_br,
+            } => {
                 let c = self.render_expr(cond, indent);
                 let ip = " ".repeat(indent + 4);
                 let t = self.render_expr(then_br, indent + 4);
@@ -106,7 +114,13 @@ impl<'a> R4Projector<'a> {
                 format!("if ({c}) {{\n{ip}{t}\n{pad}}} else {{\n{ip}{e}\n{pad}}}")
             }
             IrKind::Match { scrutinee, arms } => self.render_match(scrutinee, arms, indent),
-            IrKind::ForFold { start, end, fuel_max, init, step } => {
+            IrKind::ForFold {
+                start,
+                end,
+                fuel_max,
+                init,
+                step,
+            } => {
                 let s = self.render_expr(start, indent);
                 let e = self.render_expr(end, indent);
                 let iv = self.render_expr(init, indent);
@@ -118,7 +132,9 @@ impl<'a> R4Projector<'a> {
                 let st = self.render_expr(step, indent + 4);
                 self.env.pop();
                 self.env.pop();
-                format!("for {idx_name} in {s}..{e} max {fuel_max} with {acc_name} = {iv} {{\n{ip}{st}\n{pad}}}")
+                format!(
+                    "for {idx_name} in {s}..{e} max {fuel_max} with {acc_name} = {iv} {{\n{ip}{st}\n{pad}}}"
+                )
             }
             IrKind::RecordLit { name, fields } => {
                 let parts: Vec<String> = fields
@@ -131,7 +147,9 @@ impl<'a> R4Projector<'a> {
                 let parts: Vec<String> = args.iter().map(|a| self.render_expr(a, indent)).collect();
                 format!("{}({})", op.name(), parts.join(", "))
             }
-            IrKind::CallBrick { callee_name, args, .. } => {
+            IrKind::CallBrick {
+                callee_name, args, ..
+            } => {
                 let parts: Vec<String> = args.iter().map(|a| self.render_expr(a, indent)).collect();
                 format!("{callee_name}({})", parts.join(", "))
             }
@@ -151,7 +169,9 @@ impl<'a> R4Projector<'a> {
         let mut lines = Vec::with_capacity(arms.len());
         for arm in arms {
             let (pat_str, pushed) = match &arm.pat {
-                MatchPatIr::EnumVariant { enum_name, variant } => (format!("{enum_name}::{variant}"), false),
+                MatchPatIr::EnumVariant { enum_name, variant } => {
+                    (format!("{enum_name}::{variant}"), false)
+                }
                 MatchPatIr::Ok => {
                     let n = self.alloc_name("ok_v");
                     self.env.push(n.clone());
@@ -182,7 +202,9 @@ impl<'a> R4Projector<'a> {
 
 fn is_valid_ident(s: &str) -> bool {
     let mut chars = s.chars();
-    let Some(first) = chars.next() else { return false; };
+    let Some(first) = chars.next() else {
+        return false;
+    };
     if !(first.is_ascii_alphabetic() || first == '_') {
         return false;
     }
@@ -191,9 +213,27 @@ fn is_valid_ident(s: &str) -> bool {
     }
     !matches!(
         s,
-        "record" | "enum" | "brick" | "let" | "guard" | "if" | "else" | "match" | "for"
-        | "in" | "with" | "max" | "true" | "false" | "Ok" | "Err" | "Some" | "None"
-        | "requires" | "ensures" | "spend_limit"
+        "record"
+            | "enum"
+            | "brick"
+            | "let"
+            | "guard"
+            | "if"
+            | "else"
+            | "match"
+            | "for"
+            | "in"
+            | "with"
+            | "max"
+            | "true"
+            | "false"
+            | "Ok"
+            | "Err"
+            | "Some"
+            | "None"
+            | "requires"
+            | "ensures"
+            | "spend_limit"
     )
 }
 
@@ -223,7 +263,12 @@ pub fn project_brick_signature_r4(brick: &CanonicalBrick) -> String {
         .zip(brick.param_types.iter())
         .map(|(n, t)| format!("{n}: {}", t.canonical_str()))
         .collect();
-    format!("brick {}({}) -> {}", brick.name, params.join(", "), brick.return_ty.canonical_str())
+    format!(
+        "brick {}({}) -> {}",
+        brick.name,
+        params.join(", "),
+        brick.return_ty.canonical_str()
+    )
 }
 
 pub fn project_brick_r4(brick: &CanonicalBrick) -> String {

@@ -19,7 +19,15 @@ fn schema_obj(props: Vec<(&str, JsonVal)>, required: &[&str]) -> JsonVal {
     JsonVal::obj(vec![
         ("type", JsonVal::Str("object".to_string())),
         ("properties", JsonVal::obj(props)),
-        ("required", JsonVal::Arr(required.iter().map(|s| JsonVal::Str((*s).to_string())).collect())),
+        (
+            "required",
+            JsonVal::Arr(
+                required
+                    .iter()
+                    .map(|s| JsonVal::Str((*s).to_string()))
+                    .collect(),
+            ),
+        ),
         ("additionalProperties", JsonVal::Bool(false)),
     ])
 }
@@ -32,7 +40,7 @@ fn tool_def(name: &str, desc: &str, input_schema: JsonVal) -> JsonVal {
     ])
 }
 
-fn core_tool_defs() -> Vec<JsonVal> {
+fn core_check_and_eval_defs() -> Vec<JsonVal> {
     vec![
         tool_def(
             "mirage_check",
@@ -40,9 +48,18 @@ fn core_tool_defs() -> Vec<JsonVal> {
             schema_obj(
                 vec![
                     ("source", prop("string", "Mirage R4-E2 source code")),
-                    ("z3", prop("boolean", "Run Layer-2 Z3 verification (default false)")),
-                    ("audit_rules", prop("boolean", "Run mutation-based rule audit (default false)")),
-                    ("allow_holes", prop("boolean", "Allow typed holes ?name (default false)")),
+                    (
+                        "z3",
+                        prop("boolean", "Run Layer-2 Z3 verification (default false)"),
+                    ),
+                    (
+                        "audit_rules",
+                        prop("boolean", "Run mutation-based rule audit (default false)"),
+                    ),
+                    (
+                        "allow_holes",
+                        prop("boolean", "Allow typed holes ?name (default false)"),
+                    ),
                 ],
                 &["source"],
             ),
@@ -53,42 +70,63 @@ fn core_tool_defs() -> Vec<JsonVal> {
             schema_obj(
                 vec![
                     ("source", prop("string", "Mirage R4-E2 source code")),
-                    ("brick", prop("string", "Brick or Cell.action name to execute")),
-                    ("args_json", prop("string", "JSON array string of arguments")),
+                    (
+                        "brick",
+                        prop("string", "Brick or Cell.action name to execute"),
+                    ),
+                    (
+                        "args_json",
+                        prop("string", "JSON array string of arguments"),
+                    ),
                 ],
                 &["source", "brick", "args_json"],
-            ),
-        ),
-        tool_def(
-            "mirage_spec_probe",
-            "Probe Loose-Spec JSON (or dual-translator union) via Z3 o1!=o2",
-            schema_obj(
-                vec![
-                    ("spec_a", prop("string", "Primary Loose-Spec JSON string")),
-                    ("spec_b", prop("string", "Optional second Loose-Spec JSON string to union")),
-                ],
-                &["spec_a"],
-            ),
-        ),
-        tool_def(
-            "mirage_world_init",
-            "Initialize a canonical binary IrExpr Mirage World with schema and box/cell definitions",
-            schema_obj(
-                vec![
-                    ("world_dir", prop("string", "Directory path to initialize .mirage/ in")),
-                    ("schema_src", prop("string", "Mirage schema declarations (enums/records)")),
-                    ("boxes", prop("object", "Map of box or Cell name to Mirage brick source")),
-                ],
-                &["world_dir", "schema_src", "boxes"],
             ),
         ),
     ]
 }
 
-fn world_tool_defs() -> Vec<JsonVal> {
-    let dir_only = || schema_obj(vec![("world_dir", prop("string", "World directory path"))], &["world_dir"]);
+fn core_tool_defs() -> Vec<JsonVal> {
+    let mut defs = core_check_and_eval_defs();
+    defs.push(tool_def(
+        "mirage_spec_probe",
+        "Probe Loose-Spec JSON (or dual-translator union) via Z3 o1!=o2",
+        schema_obj(
+            vec![
+                ("spec_a", prop("string", "Primary Loose-Spec JSON string")),
+                (
+                    "spec_b",
+                    prop("string", "Optional second Loose-Spec JSON string to union"),
+                ),
+            ],
+            &["spec_a"],
+        ),
+    ));
+    defs.push(tool_def(
+        "mirage_world_init",
+        "Initialize a canonical binary IrExpr Mirage World with schema and box/cell definitions",
+        schema_obj(
+            vec![
+                (
+                    "world_dir",
+                    prop("string", "Directory path to initialize .mirage/ in"),
+                ),
+                (
+                    "schema_src",
+                    prop("string", "Mirage schema declarations (enums/records)"),
+                ),
+                (
+                    "boxes",
+                    prop("object", "Map of box or Cell name to Mirage brick source"),
+                ),
+            ],
+            &["world_dir", "schema_src", "boxes"],
+        ),
+    ));
+    defs
+}
+
+fn world_edit_tool_defs() -> Vec<JsonVal> {
     vec![
-        tool_def("mirage_world_status", "Inspect durable Mirage World status, Merkle hashes, cells, and Scars", dir_only()),
         tool_def(
             "mirage_world_scope",
             "Project minimal transitive schema scope, sibling signatures, and R4 wire view for one Box or Cell.action slot",
@@ -108,7 +146,10 @@ fn world_tool_defs() -> Vec<JsonVal> {
                     ("world_dir", prop("string", "World directory path")),
                     ("box", prop("string", "Box or Cell.action slot identifier")),
                     ("source", prop("string", "Candidate Mirage brick source")),
-                    ("z3", prop("boolean", "Run Layer-2 Z3 verification (default true)")),
+                    (
+                        "z3",
+                        prop("boolean", "Run Layer-2 Z3 verification (default true)"),
+                    ),
                 ],
                 &["world_dir", "box", "source"],
             ),
@@ -119,12 +160,35 @@ fn world_tool_defs() -> Vec<JsonVal> {
             schema_obj(
                 vec![
                     ("world_dir", prop("string", "World directory path")),
-                    ("seeds", prop("integer", "Number of VOPR seeds (1..=1000, default 80)")),
-                    ("box", prop("string", "Optional single slot identifier to target")),
+                    (
+                        "seeds",
+                        prop("integer", "Number of VOPR seeds (1..=1000, default 80)"),
+                    ),
+                    (
+                        "box",
+                        prop("string", "Optional single slot identifier to target"),
+                    ),
                 ],
                 &["world_dir"],
             ),
         ),
+    ]
+}
+
+fn world_tool_defs() -> Vec<JsonVal> {
+    let dir_only = || {
+        schema_obj(
+            vec![("world_dir", prop("string", "World directory path"))],
+            &["world_dir"],
+        )
+    };
+    let mut defs = vec![tool_def(
+        "mirage_world_status",
+        "Inspect durable Mirage World status, Merkle hashes, cells, and Scars",
+        dir_only(),
+    )];
+    defs.extend(world_edit_tool_defs());
+    defs.extend([
         tool_def("mirage_world_commit", "Atomically commit candidate World hashes verified against all current Scars", dir_only()),
         tool_def("mirage_world_rollback", "Discard staged candidate edits and restore candidate pointers to active hashes", dir_only()),
         tool_def("mirage_world_rewind", "Instant bit-for-bit rewind to previous committed World checkpoint (preserves Sector 2 Scars)", dir_only()),
@@ -139,7 +203,8 @@ fn world_tool_defs() -> Vec<JsonVal> {
                 &["world_dir", "scar_json"],
             ),
         ),
-    ]
+    ]);
+    defs
 }
 
 fn reality_tool_defs() -> Vec<JsonVal> {
@@ -151,8 +216,17 @@ fn reality_tool_defs() -> Vec<JsonVal> {
                 vec![
                     ("world_dir", prop("string", "World directory path")),
                     ("box", prop("string", "Box or Cell.action slot identifier")),
-                    ("args_json", prop("string", "JSON array string of concrete arguments")),
-                    ("want_json", prop("string", "Optional JSON target value (defaults to Result::Ok / Option::Some / true)")),
+                    (
+                        "args_json",
+                        prop("string", "JSON array string of concrete arguments"),
+                    ),
+                    (
+                        "want_json",
+                        prop(
+                            "string",
+                            "Optional JSON target value (defaults to Result::Ok / Option::Some / true)",
+                        ),
+                    ),
                 ],
                 &["world_dir", "box", "args_json"],
             ),
@@ -164,7 +238,13 @@ fn reality_tool_defs() -> Vec<JsonVal> {
                 vec![
                     ("world_dir", prop("string", "World directory path")),
                     ("box", prop("string", "Optional single slot identifier")),
-                    ("z3_frame", prop("boolean", "Run Z3 frame-equivalence / divergence-witness proof (default true)")),
+                    (
+                        "z3_frame",
+                        prop(
+                            "boolean",
+                            "Run Z3 frame-equivalence / divergence-witness proof (default true)",
+                        ),
+                    ),
                 ],
                 &["world_dir"],
             ),
@@ -175,8 +255,17 @@ fn reality_tool_defs() -> Vec<JsonVal> {
             schema_obj(
                 vec![
                     ("src_dir", prop("string", "Source World directory path")),
-                    ("dst_dir", prop("string", "Destination World directory path")),
-                    ("scrub_pii", prop("boolean", "Deterministically scrub all schema Pii fields (default true)")),
+                    (
+                        "dst_dir",
+                        prop("string", "Destination World directory path"),
+                    ),
+                    (
+                        "scrub_pii",
+                        prop(
+                            "boolean",
+                            "Deterministically scrub all schema Pii fields (default true)",
+                        ),
+                    ),
                 ],
                 &["src_dir", "dst_dir"],
             ),
@@ -198,66 +287,113 @@ fn extract_boxes_arg(args: &JsonVal) -> Result<Vec<(String, String)>, MirageErro
         .ok_or_else(|| MirageError::new("MCP001_ARG", "Missing object arg 'boxes'"))?;
     let mut out = Vec::with_capacity(obj.len());
     for (k, v) in obj {
-        let s = v
-            .as_str()
-            .ok_or_else(|| MirageError::new("MCP001_ARG", format!("Box '{k}' value must be string")))?;
+        let s = v.as_str().ok_or_else(|| {
+            MirageError::new("MCP001_ARG", format!("Box '{k}' value must be string"))
+        })?;
         out.push((k.clone(), s.to_string()));
     }
     Ok(out)
 }
 
+fn arg_str<'a>(args: &'a JsonVal, key: &str) -> Result<&'a str, MirageError> {
+    args.get(key)
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| MirageError::new("MCP001_ARG", format!("Missing string arg '{key}'")))
+}
+
+fn arg_bool(args: &JsonVal, key: &str, default: bool) -> bool {
+    args.get(key).and_then(|v| v.as_bool()).unwrap_or(default)
+}
+
+fn dispatch_reality_tool(name: &str, args: &JsonVal) -> Option<Result<JsonVal, MirageError>> {
+    match name {
+        "mirage_why_not" => Some(cmd_world_why_not(
+            Path::new(match arg_str(args, "world_dir") {
+                Ok(v) => v,
+                Err(e) => return Some(Err(e)),
+            }),
+            match arg_str(args, "box") {
+                Ok(v) => v,
+                Err(e) => return Some(Err(e)),
+            },
+            match arg_str(args, "args_json") {
+                Ok(v) => v,
+                Err(e) => return Some(Err(e)),
+            },
+            args.get("want_json").and_then(|v| v.as_str()),
+        )),
+        "mirage_diff_reality" => Some(cmd_world_diff_reality(
+            Path::new(match arg_str(args, "world_dir") {
+                Ok(v) => v,
+                Err(e) => return Some(Err(e)),
+            }),
+            args.get("box").and_then(|v| v.as_str()),
+            arg_bool(args, "z3_frame", true),
+        )),
+        "mirage_world_clone" => Some(cmd_world_clone(
+            Path::new(match arg_str(args, "src_dir") {
+                Ok(v) => v,
+                Err(e) => return Some(Err(e)),
+            }),
+            Path::new(match arg_str(args, "dst_dir") {
+                Ok(v) => v,
+                Err(e) => return Some(Err(e)),
+            }),
+            arg_bool(args, "scrub_pii", true),
+        )),
+        _ => None,
+    }
+}
+
 fn dispatch_tool(name: &str, args: &JsonVal) -> Result<JsonVal, MirageError> {
-    let gs = |k: &str| {
-        args.get(k)
-            .and_then(|v| v.as_str())
-            .ok_or_else(|| MirageError::new("MCP001_ARG", format!("Missing string arg '{k}'")))
-    };
+    if let Some(res) = dispatch_reality_tool(name, args) {
+        return res;
+    }
+    let dir = || arg_str(args, "world_dir").map(Path::new);
     match name {
         "mirage_check" => cmd_check(
-            gs("source")?,
-            args.get("z3").and_then(|v| v.as_bool()).unwrap_or(false),
-            args.get("audit_rules").and_then(|v| v.as_bool()).unwrap_or(false),
-            args.get("allow_holes").and_then(|v| v.as_bool()).unwrap_or(false),
+            arg_str(args, "source")?,
+            arg_bool(args, "z3", false),
+            arg_bool(args, "audit_rules", false),
+            arg_bool(args, "allow_holes", false),
         ),
-        "mirage_eval" => cmd_eval(gs("source")?, gs("brick")?, gs("args_json")?),
-        "mirage_spec_probe" => cmd_spec_probe(gs("spec_a")?, args.get("spec_b").and_then(|v| v.as_str())),
-        "mirage_world_init" => cmd_world_init(Path::new(gs("world_dir")?), gs("schema_src")?, &extract_boxes_arg(args)?),
-        "mirage_world_status" => cmd_world_status(Path::new(gs("world_dir")?)),
-        "mirage_world_scope" => cmd_world_scope(Path::new(gs("world_dir")?), gs("box")?),
+        "mirage_eval" => cmd_eval(
+            arg_str(args, "source")?,
+            arg_str(args, "brick")?,
+            arg_str(args, "args_json")?,
+        ),
+        "mirage_spec_probe" => cmd_spec_probe(
+            arg_str(args, "spec_a")?,
+            args.get("spec_b").and_then(|v| v.as_str()),
+        ),
+        "mirage_world_init" => cmd_world_init(
+            dir()?,
+            arg_str(args, "schema_src")?,
+            &extract_boxes_arg(args)?,
+        ),
+        "mirage_world_status" => cmd_world_status(dir()?),
+        "mirage_world_scope" => cmd_world_scope(dir()?, arg_str(args, "box")?),
         "mirage_world_swap" => cmd_world_swap(
-            Path::new(gs("world_dir")?),
-            gs("box")?,
-            gs("source")?,
-            args.get("z3").and_then(|v| v.as_bool()).unwrap_or(true),
+            dir()?,
+            arg_str(args, "box")?,
+            arg_str(args, "source")?,
+            arg_bool(args, "z3", true),
         ),
         "mirage_world_fuzz" => {
             let seeds = args
                 .get("seeds")
                 .and_then(|v| v.as_i64())
                 .and_then(|n| usize::try_from(n).ok());
-            cmd_world_fuzz(Path::new(gs("world_dir")?), seeds, args.get("box").and_then(|v| v.as_str()))
+            cmd_world_fuzz(dir()?, seeds, args.get("box").and_then(|v| v.as_str()))
         }
-        "mirage_world_commit" => cmd_world_commit(Path::new(gs("world_dir")?)),
-        "mirage_world_rollback" => cmd_world_rollback(Path::new(gs("world_dir")?)),
-        "mirage_world_rewind" => cmd_world_rewind(Path::new(gs("world_dir")?)),
-        "mirage_world_admit_scar" => cmd_world_admit_scar(Path::new(gs("world_dir")?), gs("scar_json")?),
-        "mirage_why_not" => cmd_world_why_not(
-            Path::new(gs("world_dir")?),
-            gs("box")?,
-            gs("args_json")?,
-            args.get("want_json").and_then(|v| v.as_str()),
-        ),
-        "mirage_diff_reality" => cmd_world_diff_reality(
-            Path::new(gs("world_dir")?),
-            args.get("box").and_then(|v| v.as_str()),
-            args.get("z3_frame").and_then(|v| v.as_bool()).unwrap_or(true),
-        ),
-        "mirage_world_clone" => cmd_world_clone(
-            Path::new(gs("src_dir")?),
-            Path::new(gs("dst_dir")?),
-            args.get("scrub_pii").and_then(|v| v.as_bool()).unwrap_or(true),
-        ),
-        _ => Err(MirageError::new("MCP002_TOOL", format!("Unknown MCP tool '{name}'"))),
+        "mirage_world_commit" => cmd_world_commit(dir()?),
+        "mirage_world_rollback" => cmd_world_rollback(dir()?),
+        "mirage_world_rewind" => cmd_world_rewind(dir()?),
+        "mirage_world_admit_scar" => cmd_world_admit_scar(dir()?, arg_str(args, "scar_json")?),
+        _ => Err(MirageError::new(
+            "MCP002_TOOL",
+            format!("Unknown MCP tool '{name}'"),
+        )),
     }
 }
 
@@ -280,14 +416,26 @@ pub fn handle_mcp_request(raw_line: &str) -> JsonVal {
     let result = match method {
         "initialize" => JsonVal::obj(vec![
             ("protocolVersion", JsonVal::Str("2025-03-26".to_string())),
-            ("serverInfo", JsonVal::obj(vec![("name", JsonVal::Str("mirage".to_string())), ("version", JsonVal::Str("0.1.0".to_string()))])),
-            ("capabilities", JsonVal::obj(vec![("tools", JsonVal::obj(vec![]))])),
+            (
+                "serverInfo",
+                JsonVal::obj(vec![
+                    ("name", JsonVal::Str("mirage".to_string())),
+                    ("version", JsonVal::Str("0.1.0".to_string())),
+                ]),
+            ),
+            (
+                "capabilities",
+                JsonVal::obj(vec![("tools", JsonVal::obj(vec![]))]),
+            ),
         ]),
         "tools/list" => JsonVal::obj(vec![("tools", tool_defs())]),
         "tools/call" => {
             let params = req.get("params").cloned().unwrap_or(JsonVal::Null);
             let tname = params.get("name").and_then(|v| v.as_str()).unwrap_or("");
-            let targs = params.get("arguments").cloned().unwrap_or(JsonVal::obj(vec![]));
+            let targs = params
+                .get("arguments")
+                .cloned()
+                .unwrap_or(JsonVal::obj(vec![]));
             let body = match dispatch_tool(tname, &targs) {
                 Ok(v) => v,
                 Err(e) => e.to_json(),
@@ -304,7 +452,11 @@ pub fn handle_mcp_request(raw_line: &str) -> JsonVal {
             return JsonVal::obj(vec![
                 ("jsonrpc", JsonVal::Str("2.0".to_string())),
                 ("id", id),
-                ("error", MirageError::new("MCP003_METHOD", format!("Unknown method '{method}'")).to_json()),
+                (
+                    "error",
+                    MirageError::new("MCP003_METHOD", format!("Unknown method '{method}'"))
+                        .to_json(),
+                ),
             ]);
         }
     };
@@ -319,7 +471,9 @@ pub fn run_mcp_stdio() -> i32 {
     let stdin = io::stdin();
     let mut stdout = io::stdout();
     for line_res in stdin.lock().lines() {
-        let Ok(line) = line_res else { break; };
+        let Ok(line) = line_res else {
+            break;
+        };
         let trimmed = line.trim();
         if trimmed.is_empty() {
             continue;

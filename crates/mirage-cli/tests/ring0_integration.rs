@@ -45,13 +45,23 @@ fn test_sha256_nist_vectors_and_json_roundtrip() {
     );
     let sample = JsonVal::obj(vec![
         ("b", JsonVal::Int(-42)),
-        ("a", JsonVal::Arr(vec![JsonVal::Bool(true), JsonVal::Str("hi\n\"x\"".to_string()), JsonVal::Null])),
+        (
+            "a",
+            JsonVal::Arr(vec![
+                JsonVal::Bool(true),
+                JsonVal::Str("hi\n\"x\"".to_string()),
+                JsonVal::Null,
+            ]),
+        ),
     ]);
     let raw = sample.to_compact_string();
     assert!(raw.starts_with("{\"a\":"));
     assert_eq!(parse_json(&raw).expect("roundtrip"), sample);
     let deep = "[".repeat(80) + &"]".repeat(80);
-    assert_eq!(parse_json(&deep).expect_err("depth cap").code, "J003_JSON_DEPTH");
+    assert_eq!(
+        parse_json(&deep).expect_err("depth cap").code,
+        "J003_JSON_DEPTH"
+    );
 }
 
 #[test]
@@ -72,37 +82,81 @@ brick different_name(gross: Int, extra: Int) -> Int {
 "#;
     let mod_a = check_source(src_a, None, None, &CheckOptions::default()).expect("check A");
     let mod_b = check_source(src_b, None, None, &CheckOptions::default()).expect("check B");
-    assert_eq!(mod_a.bricks["helper_one"].merkle_hash, mod_b.bricks["totally_renamed_helper"].merkle_hash);
-    assert_eq!(mod_a.bricks["compute"].merkle_hash, mod_b.bricks["different_name"].merkle_hash);
+    assert_eq!(
+        mod_a.bricks["helper_one"].merkle_hash,
+        mod_b.bricks["totally_renamed_helper"].merkle_hash
+    );
+    assert_eq!(
+        mod_a.bricks["compute"].merkle_hash,
+        mod_b.bricks["different_name"].merkle_hash
+    );
 }
 
 #[test]
 fn test_camel_taint_pii_linear_budget_and_holes() {
     let bad_taint = "brick f(u: Untrusted<Str>) -> Trusted<Str> { u }";
-    assert_eq!(check_source(bad_taint, None, None, &CheckOptions::default()).expect_err("taint").code, "S001_UNTRUSTED_CONTROL");
+    assert_eq!(
+        check_source(bad_taint, None, None, &CheckOptions::default())
+            .expect_err("taint")
+            .code,
+        "S001_UNTRUSTED_CONTROL"
+    );
     let good_taint = "brick f(u: Untrusted<Str>) -> Trusted<Str> { sanitize_alnum(u) }";
     assert!(check_source(good_taint, None, None, &CheckOptions::default()).is_ok());
 
     let bad_pii = "brick f(email: Pii<Str>) -> Str { email }";
-    assert_eq!(check_source(bad_pii, None, None, &CheckOptions::default()).expect_err("pii").code, "S003_PII_LEAK");
+    assert_eq!(
+        check_source(bad_pii, None, None, &CheckOptions::default())
+            .expect_err("pii")
+            .code,
+        "S003_PII_LEAK"
+    );
     let good_pii = "brick f(email: Pii<Str>) -> Str { redact_pii(email) }";
     assert!(check_source(good_pii, None, None, &CheckOptions::default()).is_ok());
 
-    let double_spend = "brick f(b: Budget) -> Budget { let b1 = budget_spend(b, 5); budget_spend(b, 5) }";
-    assert_eq!(check_source(double_spend, None, None, &CheckOptions::default()).expect_err("dup").code, "L001_BUDGET_USE_AFTER_MOVE");
+    let double_spend =
+        "brick f(b: Budget) -> Budget { let b1 = budget_spend(b, 5); budget_spend(b, 5) }";
+    assert_eq!(
+        check_source(double_spend, None, None, &CheckOptions::default())
+            .expect_err("dup")
+            .code,
+        "L001_BUDGET_USE_AFTER_MOVE"
+    );
     let leaked = "brick f(b: Budget) -> Int { 42 }";
-    assert_eq!(check_source(leaked, None, None, &CheckOptions::default()).expect_err("leak").code, "L002_BUDGET_LEAKED");
-    let branch_mismatch = "brick f(b: Budget, flag: Bool) -> Int { if (flag) { budget_close(b) } else { 0 } }";
-    assert_eq!(check_source(branch_mismatch, None, None, &CheckOptions::default()).expect_err("branch").code, "L003_BUDGET_BRANCH_MISMATCH");
+    assert_eq!(
+        check_source(leaked, None, None, &CheckOptions::default())
+            .expect_err("leak")
+            .code,
+        "L002_BUDGET_LEAKED"
+    );
+    let branch_mismatch =
+        "brick f(b: Budget, flag: Bool) -> Int { if (flag) { budget_close(b) } else { 0 } }";
+    assert_eq!(
+        check_source(branch_mismatch, None, None, &CheckOptions::default())
+            .expect_err("branch")
+            .code,
+        "L003_BUDGET_BRANCH_MISMATCH"
+    );
     let good_budget = "brick f(b: Budget, cost: Int) -> Budget requires cost >= 0 requires cost <= budget_remaining(b) spend_limit 500 { budget_spend(b, cost) }";
     assert!(check_source(good_budget, None, None, &CheckOptions::default()).is_ok());
 
     let bad_cap = "brick f(x: Int) -> Int { shell_exec(x) }";
-    assert_eq!(check_source(bad_cap, None, None, &CheckOptions::default()).expect_err("cap").code, "S002_CAPABILITY_VIOLATION");
+    assert_eq!(
+        check_source(bad_cap, None, None, &CheckOptions::default())
+            .expect_err("cap")
+            .code,
+        "S002_CAPABILITY_VIOLATION"
+    );
 
     let hole_src = "brick f(x: Int) -> Int { let y = x + 1; ?fill_me }";
-    assert_eq!(check_source(hole_src, None, None, &CheckOptions::default()).expect_err("hole").code, "H001_UNFILLED_HOLE");
-    let partial = check_source(hole_src, None, None, &CheckOptions { allow_holes: true }).expect("partial hole");
+    assert_eq!(
+        check_source(hole_src, None, None, &CheckOptions::default())
+            .expect_err("hole")
+            .code,
+        "H001_UNFILLED_HOLE"
+    );
+    let partial = check_source(hole_src, None, None, &CheckOptions { allow_holes: true })
+        .expect("partial hole");
     assert_eq!(partial.holes.len(), 1);
     assert_eq!(partial.holes[0].name, "fill_me");
 }
@@ -139,9 +193,16 @@ brick leaky_split(old_bal: Int) -> Int
     assert_eq!(bad_rep.get("ok"), Some(&JsonVal::Bool(false)));
 
     let weak_src = "brick weak(x: Int) -> Int ensures true { x + 1 }";
-    assert_eq!(cmd_check(weak_src, true, true, false).expect_err("weak spec").code, "R001_WEAK_SPEC");
+    assert_eq!(
+        cmd_check(weak_src, true, true, false)
+            .expect_err("weak spec")
+            .code,
+        "R001_WEAK_SPEC"
+    );
 
-    let mut chain = String::from("brick b0(x: Int) -> Int requires x >= 0 requires x <= 1000000 ensures result >= 1 ensures result <= 1000001 { x + 1 }\n");
+    let mut chain = String::from(
+        "brick b0(x: Int) -> Int requires x >= 0 requires x <= 1000000 ensures result >= 1 ensures result <= 1000001 { x + 1 }\n",
+    );
     for i in 1..8 {
         chain.push_str(&format!(
             "brick b{i}(x: Int) -> Int requires x >= 0 requires x <= 1000000 ensures result >= 1 ensures result <= {} {{ b{}(x) + 1 }}\n",
@@ -201,7 +262,10 @@ fn spec_probe_distinguishes_empty_domains_conflicts_and_multiple_outputs() {
     let conflict = r#"{"inputs":[],"rules":[{"allowed_outputs":[1]},{"allowed_outputs":[0]}]}"#;
     let impossible = cmd_spec_probe(conflict, None).expect("no legal constant");
     assert_eq!(impossible.get("realizable"), Some(&JsonVal::Bool(false)));
-    assert_eq!(impossible.get("conflicting_input"), Some(&JsonVal::obj(vec![])));
+    assert_eq!(
+        impossible.get("conflicting_input"),
+        Some(&JsonVal::obj(vec![]))
+    );
 
     let choice = r#"{"inputs":[],"rules":[{"allowed_outputs":[1,2]}]}"#;
     let ambiguous = cmd_spec_probe(choice, None).expect("two legal constants");
@@ -256,25 +320,41 @@ brick sum_and_map(xs: List<Int>, base: Map<Str, Int>) -> Int {
 
     let buggy_fee_src = "brick calc_fee(usd: Int) -> Int { let f = (usd * 3) / 100; if (f < 30) { 30 } else { f } }";
     let fixed_fee_src = "brick calc_fee(usd: Int) -> Int { let f = (usd * 3) / 100; let capped = if (f < 30) { 30 } else { f }; if (capped > usd) { usd } else { capped } }";
-    let m_bug = check_source(buggy_fee_src, None, None, &CheckOptions::default()).expect("bug brick");
-    let m_fix = check_source(fixed_fee_src, None, None, &CheckOptions::default()).expect("fix brick");
+    let m_bug =
+        check_source(buggy_fee_src, None, None, &CheckOptions::default()).expect("bug brick");
+    let m_fix =
+        check_source(fixed_fee_src, None, None, &CheckOptions::default()).expect("fix brick");
 
     let gen_events = |seed: u64, _max: usize| -> Vec<JsonVal> {
         let mut rng = SplitMix64::new(seed);
         (0..12)
-            .map(|i| JsonVal::obj(vec![("tx", JsonVal::Int(i)), ("usd", JsonVal::Int(rng.next_range(5, 500)))]))
+            .map(|i| {
+                JsonVal::obj(vec![
+                    ("tx", JsonVal::Int(i)),
+                    ("usd", JsonVal::Int(rng.next_range(5, 500))),
+                ])
+            })
             .collect()
     };
     let make_runner = |m: mirage_lang::checker::CheckedModule| {
         move |events: &[JsonVal]| -> TraceRunOutcome {
             let mut ledger = LedgerStateCheck {
                 initial_total_cents: 100_000,
-                balances: BTreeMap::from([("alice".to_string(), 100_000), ("seller".to_string(), 0)]),
+                balances: BTreeMap::from([
+                    ("alice".to_string(), 100_000),
+                    ("seller".to_string(), 0),
+                ]),
                 platform_fees: 0,
                 reserve_pool: 0,
                 seen_txs: BTreeSet::new(),
             };
-            let q = QueueStateCheck { total_enqueued: 0, pending: vec![], delivered: vec![], dead_letter: vec![], max_queue: 4 };
+            let q = QueueStateCheck {
+                total_enqueued: 0,
+                pending: vec![],
+                delivered: vec![],
+                dead_letter: vec![],
+                max_queue: 4,
+            };
             let mut trace = Vec::new();
             for (step, ev) in events.iter().enumerate() {
                 let usd = ev.get("usd").and_then(|v| v.as_i64()).unwrap_or(0);
@@ -292,15 +372,27 @@ brick sum_and_map(xs: List<Int>, base: Map<Str, Int>) -> Int {
                     step,
                     box_id: "pricing".to_string(),
                     input: ev.clone(),
-                    output: JsonVal::obj(vec![("fee", JsonVal::Int(fee)), ("payout", JsonVal::Int(payout))]),
+                    output: JsonVal::obj(vec![
+                        ("fee", JsonVal::Int(fee)),
+                        ("payout", JsonVal::Int(payout)),
+                    ]),
                 });
-                if let Some(inv) = check_ledger_universal_laws(&ledger, &tx_id, false, "Settled", payout)
-                    .or_else(|| check_queue_universal_laws(&q))
+                if let Some(inv) =
+                    check_ledger_universal_laws(&ledger, &tx_id, false, "Settled", payout)
+                        .or_else(|| check_queue_universal_laws(&q))
                 {
-                    return TraceRunOutcome { ok: false, invariant: Some(inv.to_string()), causal_trace: trace };
+                    return TraceRunOutcome {
+                        ok: false,
+                        invariant: Some(inv.to_string()),
+                        causal_trace: trace,
+                    };
                 }
             }
-            TraceRunOutcome { ok: true, invariant: None, causal_trace: trace }
+            TraceRunOutcome {
+                ok: true,
+                invariant: None,
+                causal_trace: trace,
+            }
         }
     };
 
@@ -310,7 +402,12 @@ brick sum_and_map(xs: List<Int>, base: Map<Str, Int>) -> Int {
     let scar = rep_bug.new_scar.expect("shrunk scar crystallized");
     assert_eq!(scar.get("shrunk_len"), Some(&JsonVal::Int(1)));
 
-    let rep_scar = run_vopr_fuzz(std::slice::from_ref(&scar), Some(80), gen_events, make_runner(m_bug));
+    let rep_scar = run_vopr_fuzz(
+        std::slice::from_ref(&scar),
+        Some(80),
+        gen_events,
+        make_runner(m_bug),
+    );
     assert!(!rep_scar.ok);
     assert!(rep_scar.blocked_by.unwrap_or_default().starts_with("SCAR:"));
 
@@ -336,14 +433,34 @@ fn test_durable_world_real_http_cable_replay_rewind_and_mcp() {
     });
     let journal = dir.join(".mirage/cables.jsonl");
     let r1 = live_http_record("fx_api", &addr, "GET", "/fx/EUR", "", &journal).expect("live fx");
-    let r2 = live_http_record("wire_api", &addr, "POST", "/wire", "{\"cents\":500}", &journal).expect("live wire");
+    let r2 = live_http_record(
+        "wire_api",
+        &addr,
+        "POST",
+        "/wire",
+        "{\"cents\":500}",
+        &journal,
+    )
+    .expect("live wire");
     srv.join().expect("server join");
     assert_eq!(r1.status, 200);
     assert_eq!(r2.status, 200);
 
     let mut replayer = CableReplayer::from_jsonl(&journal).expect("load cables");
-    assert_eq!(replayer.replay_call("fx_api", "GET", "/fx/EUR", "").expect("replay 1").resp_body, "{\"rate\":10850}");
-    assert_eq!(replayer.replay_call("wire_api", "POST", "/wire", "{\"cents\":500}").expect("replay 2").status, 200);
+    assert_eq!(
+        replayer
+            .replay_call("fx_api", "GET", "/fx/EUR", "")
+            .expect("replay 1")
+            .resp_body,
+        "{\"rate\":10850}"
+    );
+    assert_eq!(
+        replayer
+            .replay_call("wire_api", "POST", "/wire", "{\"cents\":500}")
+            .expect("replay 2")
+            .status,
+        200
+    );
     assert_eq!(replayer.replay_hits, 2);
     assert_eq!(replayer.live_network_calls, 0);
 
@@ -359,26 +476,45 @@ record UnrelatedC { c1: UnrelatedB, c2: Str }
     cmd_world_init(&dir, schema, &[("pricing".to_string(), box_v1.to_string())]).expect("init");
     let scope = cmd_world_scope(&dir, "pricing").expect("scope");
     let scoped_bytes = scope.get("scoped_bytes").and_then(|v| v.as_i64()).unwrap();
-    let full_bytes = scope.get("full_schema_bytes").and_then(|v| v.as_i64()).unwrap();
+    let full_bytes = scope
+        .get("full_schema_bytes")
+        .and_then(|v| v.as_i64())
+        .unwrap();
     assert!(scoped_bytes < full_bytes);
 
     let swapped = cmd_world_swap(&dir, "pricing", box_v2, true).expect("swap v2");
-    let v2_hash = swapped.get("merkle_hash").and_then(|v| v.as_str()).unwrap().to_string();
-    assert_eq!(cmd_world_commit(&dir).expect_err("unverified commit blocked").code, "W004_UNVERIFIED_COMMIT");
+    let v2_hash = swapped
+        .get("merkle_hash")
+        .and_then(|v| v.as_str())
+        .unwrap()
+        .to_string();
+    assert_eq!(
+        cmd_world_commit(&dir)
+            .expect_err("unverified commit blocked")
+            .code,
+        "W004_UNVERIFIED_COMMIT"
+    );
 
     let store = WorldStore::open(&dir);
     let v1_hash = store.load_manifest().expect("load mf").active_hashes["pricing"].clone();
     let fuzzed = cmd_world_fuzz(&dir, Some(10), None).expect("fuzz v2");
     assert_eq!(fuzzed.get("ok"), Some(&JsonVal::Bool(true)));
     cmd_world_commit(&dir).expect("commit v2");
-    assert_eq!(store.load_manifest().expect("mf").active_hashes["pricing"], v2_hash);
+    assert_eq!(
+        store.load_manifest().expect("mf").active_hashes["pricing"],
+        v2_hash
+    );
 
     let t0 = Instant::now();
     cmd_world_rewind(&dir).expect("rewind v1");
     assert!(t0.elapsed().as_millis() < 50);
-    assert_eq!(store.load_manifest().expect("mf").active_hashes["pricing"], v1_hash);
+    assert_eq!(
+        store.load_manifest().expect("mf").active_hashes["pricing"],
+        v1_hash
+    );
 
-    let mcp_init = handle_mcp_request(r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#);
+    let mcp_init =
+        handle_mcp_request(r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}"#);
     assert_eq!(mcp_init.get("id"), Some(&JsonVal::Int(1)));
     let mcp_call = handle_mcp_request(
         r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"mirage_check","arguments":{"source":"brick id(x: Int) -> Int { x }"}}}"#,
@@ -453,7 +589,12 @@ fn check_fn_lengths(src: &str, path: &Path) {
                 }
                 if opened && depth == 0 {
                     let len = j - start + 1;
-                    assert!(len <= 70, "TigerStyle 70-line violation in {}: line {} len={len}", path.display(), start + 1);
+                    assert!(
+                        len <= 70,
+                        "TigerStyle 70-line violation in {}: line {} len={len}",
+                        path.display(),
+                        start + 1
+                    );
                     i = j;
                     break;
                 }
@@ -495,7 +636,12 @@ brick policy(amount: Int, is_vip: Bool) -> Result<Int, ErrKind>
   Ok(amount)
 }
 "#;
-    mirage_cli::commands::cmd_world_init(&dir, schema, &[("policy".to_string(), box_v1.to_string())]).unwrap();
+    mirage_cli::commands::cmd_world_init(
+        &dir,
+        schema,
+        &[("policy".to_string(), box_v1.to_string())],
+    )
+    .unwrap();
     let box_v1_equiv = r#"
 brick policy(amount: Int, is_vip: Bool) -> Result<Int, ErrKind>
   requires amount >= 0 && amount <= 100000
@@ -506,17 +652,44 @@ brick policy(amount: Int, is_vip: Bool) -> Result<Int, ErrKind>
     mirage_cli::commands::cmd_world_swap(&dir, "policy", box_v1_equiv, true).unwrap();
     let diff_eq = mirage_cli::commands::cmd_world_diff_reality(&dir, Some("policy"), true).unwrap();
     assert_eq!(
-        diff_eq.get("z3_frame_proofs").unwrap().get("policy").unwrap().get("status").unwrap().as_str(),
+        diff_eq
+            .get("z3_frame_proofs")
+            .unwrap()
+            .get("policy")
+            .unwrap()
+            .get("status")
+            .unwrap()
+            .as_str(),
         Some("PROVEN_EQUIVALENT")
     );
 
     let wn = mirage_cli::commands::cmd_world_why_not(&dir, "policy", "[800, false]", None).unwrap();
-    assert_eq!(wn.get("why_not").unwrap().get("counterfactual_found").unwrap().as_bool(), Some(true));
-    let deltas = wn.get("why_not").unwrap().get("minimal_deltas").unwrap().as_arr().unwrap();
+    assert_eq!(
+        wn.get("why_not")
+            .unwrap()
+            .get("counterfactual_found")
+            .unwrap()
+            .as_bool(),
+        Some(true)
+    );
+    let deltas = wn
+        .get("why_not")
+        .unwrap()
+        .get("minimal_deltas")
+        .unwrap()
+        .as_arr()
+        .unwrap();
     assert_eq!(deltas.len(), 1);
 
-    let tools = mirage_cli::mcp::handle_mcp_request(r#"{"jsonrpc":"2.0","id":9,"method":"tools/list"}"#);
-    let tarr = tools.get("result").unwrap().get("tools").unwrap().as_arr().unwrap();
+    let tools =
+        mirage_cli::mcp::handle_mcp_request(r#"{"jsonrpc":"2.0","id":9,"method":"tools/list"}"#);
+    let tarr = tools
+        .get("result")
+        .unwrap()
+        .get("tools")
+        .unwrap()
+        .as_arr()
+        .unwrap();
     assert_eq!(tarr.len(), 15);
 
     let _ = fs::remove_dir_all(&dir);
@@ -525,7 +698,9 @@ brick policy(amount: Int, is_vip: Bool) -> Result<Int, ErrKind>
 
 #[test]
 fn test_tigerstyle_zero_comments_and_70_line_cap() {
-    let crates_root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("crates dir");
+    let crates_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("crates dir");
     let mut files = Vec::new();
     collect_rs_files(crates_root, &mut files);
     assert!(files.len() >= 15);
@@ -534,7 +709,11 @@ fn test_tigerstyle_zero_comments_and_70_line_cap() {
             continue;
         }
         let src = fs::read_to_string(f).expect("read rs");
-        assert!(!has_comment_outside_strings(&src), "TigerStyle zero-comment violation in {}", f.display());
+        assert!(
+            !has_comment_outside_strings(&src),
+            "TigerStyle zero-comment violation in {}",
+            f.display()
+        );
         check_fn_lengths(&src, f);
     }
 }

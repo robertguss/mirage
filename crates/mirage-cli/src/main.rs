@@ -60,26 +60,41 @@ fn dispatch_fuzz(dir: &Path, args: &[String]) -> Result<JsonVal, MirageError> {
 }
 
 fn dispatch_world(cmd: &str, args: &[String]) -> Result<JsonVal, MirageError> {
-    let dir = args.get(1).ok_or_else(|| MirageError::new("CLI001_USAGE", format!("mirage {cmd} <dir> ...")))?;
+    let dir = args
+        .get(1)
+        .ok_or_else(|| MirageError::new("CLI001_USAGE", format!("mirage {cmd} <dir> ...")))?;
     match cmd {
         "init" => {
-            let sf = args.get(2).ok_or_else(|| MirageError::new("CLI001_USAGE", "Missing schema file"))?;
+            let sf = args
+                .get(2)
+                .ok_or_else(|| MirageError::new("CLI001_USAGE", "Missing schema file"))?;
             let mut boxes = Vec::new();
             for spec in args.iter().skip(3) {
-                let (bname, bpath) = spec.split_once('=').ok_or_else(|| MirageError::new("CLI001_USAGE", "Box arg must be name=file"))?;
+                let (bname, bpath) = spec
+                    .split_once('=')
+                    .ok_or_else(|| MirageError::new("CLI001_USAGE", "Box arg must be name=file"))?;
                 boxes.push((bname.to_string(), read_text_file(bpath)?));
             }
             cmd_world_init(Path::new(dir), &read_text_file(sf)?, &boxes)
         }
         "status" => cmd_world_status(Path::new(dir)),
         "scope" => {
-            let box_id = args.get(2).ok_or_else(|| MirageError::new("CLI001_USAGE", "Missing box name"))?;
+            let box_id = args
+                .get(2)
+                .ok_or_else(|| MirageError::new("CLI001_USAGE", "Missing box name"))?;
             cmd_world_scope(Path::new(dir), box_id)
         }
         "swap" => {
-            let box_id = args.get(2).ok_or_else(|| MirageError::new("CLI001_USAGE", "Missing box name"))?;
+            let box_id = args
+                .get(2)
+                .ok_or_else(|| MirageError::new("CLI001_USAGE", "Missing box name"))?;
             let src = read_source_arg(args)?;
-            cmd_world_swap(Path::new(dir), box_id, &src, !args.iter().any(|a| a == "--no-z3"))
+            cmd_world_swap(
+                Path::new(dir),
+                box_id,
+                &src,
+                !args.iter().any(|a| a == "--no-z3"),
+            )
         }
         "fuzz" => dispatch_fuzz(Path::new(dir), args),
         "commit" => cmd_world_commit(Path::new(dir)),
@@ -87,8 +102,12 @@ fn dispatch_world(cmd: &str, args: &[String]) -> Result<JsonVal, MirageError> {
         "rewind" => cmd_world_rewind(Path::new(dir)),
         "admit-scar" => cmd_world_admit_scar(Path::new(dir), &read_source_arg(args)?),
         "why-not" => {
-            let box_id = args.get(2).ok_or_else(|| MirageError::new("CLI001_USAGE", "Missing box name"))?;
-            let ajson = args.get(3).ok_or_else(|| MirageError::new("CLI001_USAGE", "Missing JSON args array"))?;
+            let box_id = args
+                .get(2)
+                .ok_or_else(|| MirageError::new("CLI001_USAGE", "Missing box name"))?;
+            let ajson = args
+                .get(3)
+                .ok_or_else(|| MirageError::new("CLI001_USAGE", "Missing JSON args array"))?;
             let want = flag_val(args, "--want");
             cmd_world_why_not(Path::new(dir), box_id, ajson, want)
         }
@@ -98,7 +117,9 @@ fn dispatch_world(cmd: &str, args: &[String]) -> Result<JsonVal, MirageError> {
             cmd_world_diff_reality(Path::new(dir), bf, z3_frame)
         }
         "clone" => {
-            let dst = args.get(2).ok_or_else(|| MirageError::new("CLI001_USAGE", "mirage clone <src> <dst> [--scrub-pii]"))?;
+            let dst = args.get(2).ok_or_else(|| {
+                MirageError::new("CLI001_USAGE", "mirage clone <src> <dst> [--scrub-pii]")
+            })?;
             let scrub = args.iter().any(|a| a == "--scrub-pii");
             cmd_world_clone(Path::new(dir), Path::new(dst), scrub)
         }
@@ -107,14 +128,23 @@ fn dispatch_world(cmd: &str, args: &[String]) -> Result<JsonVal, MirageError> {
 }
 
 fn flag_val<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
-    args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).map(String::as_str)
+    args.iter()
+        .position(|a| a == flag)
+        .and_then(|i| args.get(i + 1))
+        .map(String::as_str)
 }
 
 fn dispatch_serve(args: &[String]) -> Result<(), MirageError> {
-    let dir = args.get(1).ok_or_else(|| MirageError::new("CLI001_USAGE", "mirage serve <world_dir> [--port N]"))?;
+    let dir = args
+        .get(1)
+        .ok_or_else(|| MirageError::new("CLI001_USAGE", "mirage serve <world_dir> [--port N]"))?;
     let host = flag_val(args, "--host").unwrap_or("127.0.0.1");
-    let port: u16 = flag_val(args, "--port").and_then(|s| s.parse().ok()).unwrap_or(18901);
-    let max_budget: i64 = flag_val(args, "--max-budget").and_then(|s| s.parse().ok()).unwrap_or(100_000);
+    let port: u16 = flag_val(args, "--port")
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(18901);
+    let max_budget: i64 = flag_val(args, "--max-budget")
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(100_000);
     let trace_path = flag_val(args, "--trace").map(PathBuf::from);
     run_serve(Path::new(dir), host, port, max_budget, trace_path)
 }
@@ -128,20 +158,36 @@ fn dispatch(args: &[String]) -> Result<JsonVal, MirageError> {
     };
     match cmd {
         "check" => {
-            let file = args.get(1).ok_or_else(|| MirageError::new("CLI001_USAGE", "mirage check <file> [--z3] [--audit-rules] [--allow-holes]"))?;
+            let file = args.get(1).ok_or_else(|| {
+                MirageError::new(
+                    "CLI001_USAGE",
+                    "mirage check <file> [--z3] [--audit-rules] [--allow-holes]",
+                )
+            })?;
             let z3 = args.iter().any(|a| a == "--z3");
             let audit = args.iter().any(|a| a == "--audit-rules");
             let holes = args.iter().any(|a| a == "--allow-holes");
             cmd_check(&read_text_file(file)?, z3, audit, holes)
         }
         "eval" => {
-            let file = args.get(1).ok_or_else(|| MirageError::new("CLI001_USAGE", "mirage eval <file> <brick> <args_json>"))?;
-            let brick = args.get(2).ok_or_else(|| MirageError::new("CLI001_USAGE", "Missing brick name"))?;
-            let ajson = args.get(3).ok_or_else(|| MirageError::new("CLI001_USAGE", "Missing JSON args array"))?;
+            let file = args.get(1).ok_or_else(|| {
+                MirageError::new("CLI001_USAGE", "mirage eval <file> <brick> <args_json>")
+            })?;
+            let brick = args
+                .get(2)
+                .ok_or_else(|| MirageError::new("CLI001_USAGE", "Missing brick name"))?;
+            let ajson = args
+                .get(3)
+                .ok_or_else(|| MirageError::new("CLI001_USAGE", "Missing JSON args array"))?;
             cmd_eval(&read_text_file(file)?, brick, ajson)
         }
         "spec-probe" => {
-            let fa = args.get(1).ok_or_else(|| MirageError::new("CLI001_USAGE", "mirage spec-probe <spec_a.json> [--union <spec_b.json>]"))?;
+            let fa = args.get(1).ok_or_else(|| {
+                MirageError::new(
+                    "CLI001_USAGE",
+                    "mirage spec-probe <spec_a.json> [--union <spec_b.json>]",
+                )
+            })?;
             let union_idx = args.iter().position(|a| a == "--union");
             let sb = match union_idx.and_then(|i| args.get(i + 1)) {
                 Some(fb) => Some(read_text_file(fb)?),
@@ -150,10 +196,12 @@ fn dispatch(args: &[String]) -> Result<JsonVal, MirageError> {
             cmd_spec_probe(&read_text_file(fa)?, sb.as_deref())
         }
         "diff-oracle" => cmd_diff_oracle(&read_stdin()?),
-        "init" | "status" | "scope" | "swap" | "fuzz" | "commit" | "rollback" | "rewind" | "admit-scar" | "why-not" | "diff-reality" | "clone" => {
-            dispatch_world(cmd, args)
-        }
-        _ => Err(MirageError::new("CLI001_USAGE", format!("Unknown subcommand '{cmd}'"))),
+        "init" | "status" | "scope" | "swap" | "fuzz" | "commit" | "rollback" | "rewind"
+        | "admit-scar" | "why-not" | "diff-reality" | "clone" => dispatch_world(cmd, args),
+        _ => Err(MirageError::new(
+            "CLI001_USAGE",
+            format!("Unknown subcommand '{cmd}'"),
+        )),
     }
 }
 
@@ -175,7 +223,11 @@ fn main() -> ExitCode {
         Ok(jv) => {
             println!("{}", jv.to_pretty_string());
             let ok = jv.get("ok").and_then(|v| v.as_bool()).unwrap_or(true);
-            if ok { ExitCode::SUCCESS } else { ExitCode::from(1) }
+            if ok {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::from(1)
+            }
         }
         Err(err) => {
             println!("{}", err.to_json().to_pretty_string());

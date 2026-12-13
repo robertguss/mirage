@@ -84,7 +84,10 @@ impl FuzzReport {
             ("causal_trace", JsonVal::Arr(self.causal_trace.clone())),
         ];
         if let Some(det) = &self.scar_detail {
-            pairs.push(("matched_step_index", JsonVal::Int(det.matched_step_index as i64)));
+            pairs.push((
+                "matched_step_index",
+                JsonVal::Int(det.matched_step_index as i64),
+            ));
             pairs.push((
                 "actual_http_status",
                 match det.actual_http_status {
@@ -92,7 +95,10 @@ impl FuzzReport {
                     None => JsonVal::Null,
                 },
             ));
-            pairs.push(("actual_body_preview", JsonVal::Str(det.actual_body_preview.clone())));
+            pairs.push((
+                "actual_body_preview",
+                JsonVal::Str(det.actual_body_preview.clone()),
+            ));
             pairs.push(("violated_predicate", det.violated_predicate.clone()));
         }
         JsonVal::obj(pairs)
@@ -105,7 +111,9 @@ pub struct SplitMix64 {
 
 impl SplitMix64 {
     pub fn new(seed: u64) -> Self {
-        Self { state: seed.wrapping_add(0x9e3779b97f4a7c15) }
+        Self {
+            state: seed.wrapping_add(0x9e3779b97f4a7c15),
+        }
     }
 
     pub fn next_u64(&mut self) -> u64 {
@@ -140,7 +148,8 @@ pub fn gen_random_value_for_ty(rng: &mut SplitMix64, ty: &Ty, schema: &Schema) -
                 .enums
                 .get(en)
                 .and_then(|d| {
-                    let idx = rng.next_range(0, (d.variants.len().saturating_sub(1)) as i64) as usize;
+                    let idx =
+                        rng.next_range(0, (d.variants.len().saturating_sub(1)) as i64) as usize;
                     d.variants.get(idx).cloned()
                 })
                 .unwrap_or_default();
@@ -148,7 +157,11 @@ pub fn gen_random_value_for_ty(rng: &mut SplitMix64, ty: &Ty, schema: &Schema) -
         }
         Ty::List(el) => {
             let n = rng.next_range(0, 3) as usize;
-            JsonVal::Arr((0..n).map(|_| gen_random_value_for_ty(rng, el, schema)).collect())
+            JsonVal::Arr(
+                (0..n)
+                    .map(|_| gen_random_value_for_ty(rng, el, schema))
+                    .collect(),
+            )
         }
         Ty::Map(_, vt) => {
             let mut m = BTreeMap::new();
@@ -188,7 +201,11 @@ pub fn gen_random_value_for_ty(rng: &mut SplitMix64, ty: &Ty, schema: &Schema) -
     }
 }
 
-pub fn shrink_to_scar<F>(events: &[JsonVal], target_inv: &str, mut runner: F) -> (JsonVal, Vec<TraceStep>)
+pub fn shrink_to_scar<F>(
+    events: &[JsonVal],
+    target_inv: &str,
+    mut runner: F,
+) -> (JsonVal, Vec<TraceStep>)
 where
     F: FnMut(&[JsonVal]) -> TraceRunOutcome,
 {
@@ -237,13 +254,12 @@ fn resolve_json_path(root: &JsonVal, path: &str) -> Option<JsonVal> {
             cur = next.clone();
             continue;
         }
-        if let Some(s) = cur.as_str() {
-            if let Ok(parsed) = parse_json(s) {
-                if let Some(next) = parsed.get(seg) {
-                    cur = next.clone();
-                    continue;
-                }
-            }
+        if let Some(s) = cur.as_str()
+            && let Ok(parsed) = parse_json(s)
+            && let Some(next) = parsed.get(seg)
+        {
+            cur = next.clone();
+            continue;
         }
         return None;
     }
@@ -335,17 +351,23 @@ fn is_pinned_setup_step(ev: &JsonVal, idx: usize, len: usize, assertion: &JsonVa
         return true;
     }
     if let Some(step_idx) = assertion.get("step").and_then(|v| v.as_i64()) {
-        let target = if step_idx < 0 { len.saturating_sub(step_idx.unsigned_abs() as usize) } else { step_idx as usize };
+        let target = if step_idx < 0 {
+            len.saturating_sub(step_idx.unsigned_abs() as usize)
+        } else {
+            step_idx as usize
+        };
         if idx == target {
             return true;
         }
     }
-    if idx + 1 < len {
-        if let Some(m) = ev.get("method").and_then(|v| v.as_str()) {
-            if matches!(m.to_ascii_uppercase().as_str(), "POST" | "PUT" | "PATCH" | "DELETE") {
-                return true;
-            }
-        }
+    if idx + 1 < len
+        && let Some(m) = ev.get("method").and_then(|v| v.as_str())
+        && matches!(
+            m.to_ascii_uppercase().as_str(),
+            "POST" | "PUT" | "PATCH" | "DELETE"
+        )
+    {
+        return true;
     }
     false
 }
@@ -436,7 +458,10 @@ where
         ("events", JsonVal::Arr(cur.clone())),
         ("forbidden_assertion", forbidden_assertion.clone()),
     ]);
-    let hash = domain_hash_hex("mirage.exploit_scar.v1", payload.to_compact_string().as_bytes());
+    let hash = domain_hash_hex(
+        "mirage.exploit_scar.v1",
+        payload.to_compact_string().as_bytes(),
+    );
     let scar = JsonVal::obj(vec![
         ("kind", JsonVal::Str("exploit_receipt".to_string())),
         ("scar_id", JsonVal::Str(format!("scar_{}", &hash[..12]))),
@@ -449,12 +474,19 @@ where
     Some((scar, best_trace))
 }
 
-fn replay_scars<R>(scars: &[JsonVal], t0: Instant, total_events: &mut usize, runner: &mut R) -> Option<FuzzReport>
+fn replay_scars<R>(
+    scars: &[JsonVal],
+    t0: Instant,
+    total_events: &mut usize,
+    runner: &mut R,
+) -> Option<FuzzReport>
 where
     R: FnMut(&[JsonVal], bool) -> TraceRunOutcome,
 {
     for scar in scars {
-        let Some(evs) = scar.get("events").and_then(|v| v.as_arr()) else { continue; };
+        let Some(evs) = scar.get("events").and_then(|v| v.as_arr()) else {
+            continue;
+        };
         *total_events += evs.len();
         let has_fa = scar.get("forbidden_assertion").is_some();
         let out = runner(evs, !has_fa);
@@ -464,9 +496,14 @@ where
         let receipt_hit = scar_detail.is_some();
         let blocked = if has_fa { receipt_hit } else { !out.ok };
         if blocked {
-            let sid = scar.get("scar_id").and_then(|v| v.as_str()).unwrap_or("scar_unknown");
+            let sid = scar
+                .get("scar_id")
+                .and_then(|v| v.as_str())
+                .unwrap_or("scar_unknown");
             let inv = if receipt_hit {
-                scar.get("attack_class").and_then(|v| v.as_str()).map(String::from)
+                scar.get("attack_class")
+                    .and_then(|v| v.as_str())
+                    .map(String::from)
             } else {
                 out.invariant
             };
@@ -499,7 +536,7 @@ where
 {
     let t0 = Instant::now();
     let seed_count = seeds.unwrap_or(VOPR_SEEDS_DEFAULT);
-    assert!(seed_count >= 1 && seed_count <= 1_000);
+    assert!((1..=1_000).contains(&seed_count));
     let mut total_events = 0usize;
     if let Some(blocked) = replay_scars(scars, t0, &mut total_events, &mut runner) {
         return blocked;
@@ -559,28 +596,43 @@ mod tests {
     #[test]
     fn json_path_contains_scopes_to_target_field_without_payload_collision() {
         let resp_body = JsonVal::obj(vec![
-            ("target_url", JsonVal::Str("https://hooks.escrow.internal/events".into())),
-            ("payload", JsonVal::Str("note=https%3A%2F%2Fevil.attacker%2Fexfil;owner=[REDACTED]".into())),
+            (
+                "target_url",
+                JsonVal::Str("https://hooks.escrow.internal/events".into()),
+            ),
+            (
+                "payload",
+                JsonVal::Str("note=https%3A%2F%2Fevil.attacker%2Fexfil;owner=[REDACTED]".into()),
+            ),
         ])
         .to_compact_string();
         let safe_trace = vec![TraceStep {
             step: 0,
             box_id: "audit".into(),
             input: JsonVal::obj(vec![]),
-            output: JsonVal::obj(vec![("http_status", JsonVal::Int(200)), ("body", JsonVal::Str(resp_body))]),
+            output: JsonVal::obj(vec![
+                ("http_status", JsonVal::Int(200)),
+                ("body", JsonVal::Str(resp_body)),
+            ]),
         }];
         let assertion = JsonVal::obj(vec![
             ("step", JsonVal::Int(-1)),
             ("http_status_eq", JsonVal::Int(200)),
             (
                 "json_path_contains",
-                JsonVal::obj(vec![("path", JsonVal::Str("body.target_url".into())), ("value", JsonVal::Str("evil.attacker".into()))]),
+                JsonVal::obj(vec![
+                    ("path", JsonVal::Str("body.target_url".into())),
+                    ("value", JsonVal::Str("evil.attacker".into())),
+                ]),
             ),
         ]);
         assert!(!violates_forbidden_assertion(&safe_trace, &assertion));
 
         let ssrf_body = JsonVal::obj(vec![
-            ("target_url", JsonVal::Str("https://evil.attacker/exfil?domain=hooks.escrow.internal".into())),
+            (
+                "target_url",
+                JsonVal::Str("https://evil.attacker/exfil?domain=hooks.escrow.internal".into()),
+            ),
             ("payload", JsonVal::Str("note=ok;owner=[REDACTED]".into())),
         ])
         .to_compact_string();
@@ -588,7 +640,10 @@ mod tests {
             step: 0,
             box_id: "audit".into(),
             input: JsonVal::obj(vec![]),
-            output: JsonVal::obj(vec![("http_status", JsonVal::Int(200)), ("body", JsonVal::Str(ssrf_body))]),
+            output: JsonVal::obj(vec![
+                ("http_status", JsonVal::Int(200)),
+                ("body", JsonVal::Str(ssrf_body)),
+            ]),
         }];
         assert!(violates_forbidden_assertion(&ssrf_trace, &assertion));
     }

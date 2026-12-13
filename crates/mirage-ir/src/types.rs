@@ -29,7 +29,9 @@ impl Ty {
             Self::Bytes => "Bytes".to_string(),
             Self::Budget => "Budget".to_string(),
             Self::Option(inner) => format!("Option<{}>", inner.canonical_str()),
-            Self::Result(ok, err) => format!("Result<{}, {}>", ok.canonical_str(), err.canonical_str()),
+            Self::Result(ok, err) => {
+                format!("Result<{}, {}>", ok.canonical_str(), err.canonical_str())
+            }
             Self::List(inner) => format!("List<{}>", inner.canonical_str()),
             Self::Map(k, v) => format!("Map<{}, {}>", k.canonical_str(), v.canonical_str()),
             Self::Trusted(inner) => format!("Trusted<{}>", inner.canonical_str()),
@@ -50,15 +52,19 @@ impl Ty {
             Self::Result(a, b) | Self::Map(a, b) => {
                 a.contains_budget_walk(schema, seen) || b.contains_budget_walk(schema, seen)
             }
-            Self::Option(a) | Self::List(a) | Self::Trusted(a) | Self::Untrusted(a) | Self::Pii(a) => {
-                a.contains_budget_walk(schema, seen)
-            }
+            Self::Option(a)
+            | Self::List(a)
+            | Self::Trusted(a)
+            | Self::Untrusted(a)
+            | Self::Pii(a) => a.contains_budget_walk(schema, seen),
             Self::Record(name) => {
                 if !seen.insert(name.clone()) {
                     return false;
                 }
                 schema.records.get(name).is_some_and(|r| {
-                    r.fields.iter().any(|(_, t)| t.contains_budget_walk(schema, seen))
+                    r.fields
+                        .iter()
+                        .any(|(_, t)| t.contains_budget_walk(schema, seen))
                 })
             }
             _ => false,
@@ -84,7 +90,9 @@ impl Ty {
                     return false;
                 }
                 schema.records.get(name).is_some_and(|r| {
-                    r.fields.iter().any(|(_, t)| t.contains_pii_walk(schema, seen))
+                    r.fields
+                        .iter()
+                        .any(|(_, t)| t.contains_pii_walk(schema, seen))
                 })
             }
             _ => false,
@@ -110,7 +118,9 @@ impl Ty {
                     return false;
                 }
                 schema.records.get(name).is_some_and(|r| {
-                    r.fields.iter().any(|(_, t)| t.contains_untrusted_walk(schema, seen))
+                    r.fields
+                        .iter()
+                        .any(|(_, t)| t.contains_untrusted_walk(schema, seen))
                 })
             }
             _ => false,
@@ -136,7 +146,9 @@ impl Ty {
                     return false;
                 }
                 schema.records.get(name).is_some_and(|r| {
-                    r.fields.iter().any(|(_, t)| t.contains_trusted_walk(schema, seen))
+                    r.fields
+                        .iter()
+                        .any(|(_, t)| t.contains_trusted_walk(schema, seen))
                 })
             }
             _ => false,
@@ -152,7 +164,11 @@ impl Ty {
                 a.collect_named_refs(out);
                 b.collect_named_refs(out);
             }
-            Self::Option(a) | Self::List(a) | Self::Trusted(a) | Self::Untrusted(a) | Self::Pii(a) => {
+            Self::Option(a)
+            | Self::List(a)
+            | Self::Trusted(a)
+            | Self::Untrusted(a)
+            | Self::Pii(a) => {
                 a.collect_named_refs(out);
             }
             _ => {}
@@ -182,9 +198,17 @@ impl RecordDef {
         assert!(fields.len() <= FIELDS_MAX);
         for (fname, (lo, hi)) in &field_bounds {
             assert!(lo <= hi);
-            assert!(fields.iter().any(|(k, t)| k == fname && matches!(t, Ty::Int)));
+            assert!(
+                fields
+                    .iter()
+                    .any(|(k, t)| k == fname && matches!(t, Ty::Int))
+            );
         }
-        Self { name: n, fields, field_bounds }
+        Self {
+            name: n,
+            fields,
+            field_bounds,
+        }
     }
 
     pub fn field_ty(&self, field: &str) -> Option<&Ty> {
@@ -294,7 +318,10 @@ impl Schema {
                         ("ty", JsonVal::Str(t.canonical_str())),
                     ];
                     if let Some((lo, hi)) = rec.field_bounds.get(k) {
-                        pairs.push(("bounds", JsonVal::Arr(vec![JsonVal::Int(*lo), JsonVal::Int(*hi)])));
+                        pairs.push((
+                            "bounds",
+                            JsonVal::Arr(vec![JsonVal::Int(*lo), JsonVal::Int(*hi)]),
+                        ));
                     }
                     JsonVal::obj(pairs)
                 })
@@ -303,9 +330,16 @@ impl Schema {
         }
         let mut ens = BTreeMap::new();
         for (name, en) in &self.enums {
-            let vs: Vec<JsonVal> = en.variants.iter().map(|v| JsonVal::Str(v.clone())).collect();
+            let vs: Vec<JsonVal> = en
+                .variants
+                .iter()
+                .map(|v| JsonVal::Str(v.clone()))
+                .collect();
             ens.insert(name.clone(), JsonVal::Arr(vs));
         }
-        JsonVal::obj(vec![("records", JsonVal::Obj(recs)), ("enums", JsonVal::Obj(ens))])
+        JsonVal::obj(vec![
+            ("records", JsonVal::Obj(recs)),
+            ("enums", JsonVal::Obj(ens)),
+        ])
     }
 }

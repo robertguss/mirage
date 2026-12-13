@@ -15,7 +15,11 @@ pub struct RuleAuditReport {
 
 impl RuleAuditReport {
     pub fn to_json(&self) -> JsonVal {
-        let surv: Vec<JsonVal> = self.survived_mutants.iter().map(|s| JsonVal::Str(s.clone())).collect();
+        let surv: Vec<JsonVal> = self
+            .survived_mutants
+            .iter()
+            .map(|s| JsonVal::Str(s.clone()))
+            .collect();
         JsonVal::obj(vec![
             ("ok", JsonVal::Bool(self.ok)),
             ("mutants_killed", JsonVal::Int(self.mutants_killed as i64)),
@@ -25,7 +29,12 @@ impl RuleAuditReport {
     }
 }
 
-fn mutate_expr_for_ty(expr: &IrExpr, ty: &Ty, schema: &Schema, prefix: &str) -> Vec<(String, IrExpr)> {
+fn mutate_expr_for_ty(
+    expr: &IrExpr,
+    ty: &Ty,
+    schema: &Schema,
+    prefix: &str,
+) -> Vec<(String, IrExpr)> {
     let mut out = Vec::new();
     match ty {
         Ty::Int => {
@@ -42,28 +51,38 @@ fn mutate_expr_for_ty(expr: &IrExpr, ty: &Ty, schema: &Schema, prefix: &str) -> 
             out.push((format!("{prefix}CONST_NEG"), neg_const));
         }
         Ty::Bool => {
-            let inv = IrExpr::synth(Ty::Bool, IrKind::Unary { op: UnOp::Not, expr: Box::new(expr.clone()) });
+            let inv = IrExpr::synth(
+                Ty::Bool,
+                IrKind::Unary {
+                    op: UnOp::Not,
+                    expr: Box::new(expr.clone()),
+                },
+            );
             out.push((format!("{prefix}INVERT_BOOL"), inv));
         }
         Ty::Enum(ename) => {
-            if let Some(ed) = schema.enums.get(ename) {
-                if ed.variants.len() >= 2 {
-                    for idx in 0..2 {
-                        let v = &ed.variants[idx];
-                        out.push((
-                            format!("{prefix}CONST_ENUM_{idx}"),
-                            IrExpr::synth(
-                                Ty::Enum(ename.clone()),
-                                IrKind::EnumLit { enum_name: ename.clone(), variant: v.clone() },
-                            ),
-                        ));
-                    }
+            if let Some(ed) = schema.enums.get(ename)
+                && ed.variants.len() >= 2
+            {
+                for (idx, v) in ed.variants.iter().take(2).enumerate() {
+                    out.push((
+                        format!("{prefix}CONST_ENUM_{idx}"),
+                        IrExpr::synth(
+                            Ty::Enum(ename.clone()),
+                            IrKind::EnumLit {
+                                enum_name: ename.clone(),
+                                variant: v.clone(),
+                            },
+                        ),
+                    ));
                 }
             }
         }
         Ty::Record(rname) => mutate_record_fields(expr, rname, schema, prefix, &mut out),
         Ty::Option(inner_ty) => mutate_option(expr, inner_ty, schema, prefix, &mut out),
-        Ty::Result(ok_ty, err_ty) => mutate_result_ok(expr, ok_ty, err_ty, schema, prefix, &mut out),
+        Ty::Result(ok_ty, err_ty) => {
+            mutate_result_ok(expr, ok_ty, err_ty, schema, prefix, &mut out)
+        }
         _ => {}
     }
     out
@@ -76,14 +95,24 @@ fn mutate_record_fields(
     prefix: &str,
     out: &mut Vec<(String, IrExpr)>,
 ) {
-    let Some(rdef) = schema.records.get(rname) else { return; };
+    let Some(rdef) = schema.records.get(rname) else {
+        return;
+    };
     let var0 = IrExpr::synth(Ty::Record(rname.to_string()), IrKind::Var(0));
     for (target_name, target_ty) in &rdef.fields {
         let base_access = IrExpr::synth(
             target_ty.clone(),
-            IrKind::FieldAccess { base: Box::new(var0.clone()), field: target_name.clone() },
+            IrKind::FieldAccess {
+                base: Box::new(var0.clone()),
+                field: target_name.clone(),
+            },
         );
-        let sub_muts = mutate_expr_for_ty(&base_access, target_ty, schema, &format!("{prefix}{target_name}_"));
+        let sub_muts = mutate_expr_for_ty(
+            &base_access,
+            target_ty,
+            schema,
+            &format!("{prefix}{target_name}_"),
+        );
         if let Some((mname, mfield)) = sub_muts.into_iter().next() {
             let mut fields = Vec::with_capacity(rdef.fields.len());
             for (fname, fty) in &rdef.fields {
@@ -94,18 +123,27 @@ fn mutate_record_fields(
                         fname.clone(),
                         IrExpr::synth(
                             fty.clone(),
-                            IrKind::FieldAccess { base: Box::new(var0.clone()), field: fname.clone() },
+                            IrKind::FieldAccess {
+                                base: Box::new(var0.clone()),
+                                field: fname.clone(),
+                            },
                         ),
                     ));
                 }
             }
             let rec_body = IrExpr::synth(
                 Ty::Record(rname.to_string()),
-                IrKind::RecordLit { name: rname.to_string(), fields },
+                IrKind::RecordLit {
+                    name: rname.to_string(),
+                    fields,
+                },
             );
             let wrapped = IrExpr::synth(
                 Ty::Record(rname.to_string()),
-                IrKind::Let { value: Box::new(expr.clone()), body: Box::new(rec_body) },
+                IrKind::Let {
+                    value: Box::new(expr.clone()),
+                    body: Box::new(rec_body),
+                },
             );
             out.push((mname, wrapped));
         }
@@ -120,7 +158,10 @@ fn mutate_option(
     out: &mut Vec<(String, IrExpr)>,
 ) {
     let opt_ty = Ty::Option(Box::new(inner_ty.clone()));
-    out.push((format!("{prefix}CONST_NONE"), IrExpr::synth(opt_ty.clone(), IrKind::OptionNone)));
+    out.push((
+        format!("{prefix}CONST_NONE"),
+        IrExpr::synth(opt_ty.clone(), IrKind::OptionNone),
+    ));
     let val_var = IrExpr::synth(inner_ty.clone(), IrKind::Var(0));
     let sub_muts = mutate_expr_for_ty(&val_var, inner_ty, schema, &format!("{prefix}SOME_"));
     for (mname, mval) in sub_muts.into_iter().take(2) {
@@ -129,8 +170,14 @@ fn mutate_option(
             IrKind::Match {
                 scrutinee: Box::new(expr.clone()),
                 arms: vec![
-                    MatchArmIr { pat: MatchPatIr::Some, body: IrExpr::synth(opt_ty.clone(), IrKind::OptionSome(Box::new(mval))) },
-                    MatchArmIr { pat: MatchPatIr::None, body: IrExpr::synth(opt_ty.clone(), IrKind::OptionNone) },
+                    MatchArmIr {
+                        pat: MatchPatIr::Some,
+                        body: IrExpr::synth(opt_ty.clone(), IrKind::OptionSome(Box::new(mval))),
+                    },
+                    MatchArmIr {
+                        pat: MatchPatIr::None,
+                        body: IrExpr::synth(opt_ty.clone(), IrKind::OptionNone),
+                    },
                 ],
             },
         );
@@ -156,8 +203,17 @@ fn mutate_result_ok(
             IrKind::Match {
                 scrutinee: Box::new(expr.clone()),
                 arms: vec![
-                    MatchArmIr { pat: MatchPatIr::Ok, body: IrExpr::synth(res_ty.clone(), IrKind::ResultOk(Box::new(mok))) },
-                    MatchArmIr { pat: MatchPatIr::Err, body: IrExpr::synth(res_ty.clone(), IrKind::ResultErr(Box::new(err_var.clone()))) },
+                    MatchArmIr {
+                        pat: MatchPatIr::Ok,
+                        body: IrExpr::synth(res_ty.clone(), IrKind::ResultOk(Box::new(mok))),
+                    },
+                    MatchArmIr {
+                        pat: MatchPatIr::Err,
+                        body: IrExpr::synth(
+                            res_ty.clone(),
+                            IrKind::ResultErr(Box::new(err_var.clone())),
+                        ),
+                    },
                 ],
             },
         );
@@ -198,7 +254,10 @@ pub fn audit_brick_rules(
     if mutants.is_empty() {
         return Err(MirageError::new(
             "R001_WEAK_SPEC",
-            format!("Cannot audit rules on '{}': no mutable scalar/enum fields in return type", brick.name),
+            format!(
+                "Cannot audit rules on '{}': no mutable scalar/enum fields in return type",
+                brick.name
+            ),
         ));
     }
     let mut survived = Vec::new();
@@ -215,7 +274,11 @@ pub fn audit_brick_rules(
     if !ok {
         return Err(MirageError::new(
             "R001_WEAK_SPEC",
-            format!("Contract on '{}' failed to kill mutants: {}", brick.name, survived.join(", ")),
+            format!(
+                "Contract on '{}' failed to kill mutants: {}",
+                brick.name,
+                survived.join(", ")
+            ),
         ));
     }
     Ok(RuleAuditReport {

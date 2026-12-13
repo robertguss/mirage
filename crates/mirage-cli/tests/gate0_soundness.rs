@@ -3,7 +3,9 @@ use mirage_core::json::JsonVal;
 use mirage_lang::checker::{CheckOptions, check_source};
 use mirage_world::cable::{CableReplayer, live_http_record};
 use mirage_world::eval::{Value, eval_brick, eval_brick_metered};
-use mirage_world::fuzz::{TraceRunOutcome, TraceStep, run_vopr_fuzz, shrink_exploit_receipt_to_scar};
+use mirage_world::fuzz::{
+    TraceRunOutcome, TraceStep, run_vopr_fuzz, shrink_exploit_receipt_to_scar,
+};
 use mirage_z3::solver::parse_z3_model;
 use mirage_z3::verify::verify_brick_z3;
 use std::fs;
@@ -66,14 +68,16 @@ brick caller_under_cap(b: Budget) -> Budget
 }
 "#;
     let m = check_source(src, None, None, &CheckOptions::default()).expect("typecheck");
-    let rep = verify_brick_z3(&m.bricks["caller_under_cap"], &m.schema, &m.bricks, None).expect("z3");
+    let rep =
+        verify_brick_z3(&m.bricks["caller_under_cap"], &m.schema, &m.bricks, None).expect("z3");
     assert!(!rep.ok);
     assert_eq!(rep.failed_code.as_deref(), Some("Z010_SPEND_LIMIT"));
 }
 
 #[test]
 fn test_z2_i64_min_lex_overflow_and_truncating_div_parity() {
-    let min_src = "brick get_min() -> Int ensures result == -9223372036854775808 { -9223372036854775808 }";
+    let min_src =
+        "brick get_min() -> Int ensures result == -9223372036854775808 { -9223372036854775808 }";
     let rep_min = cmd_check(min_src, true, false, false).expect("i64::MIN compiles & proves");
     assert_eq!(rep_min.get("ok"), Some(&JsonVal::Bool(true)));
     let ev_min = cmd_eval(min_src, "get_min", "[]").expect("eval i64::MIN");
@@ -81,13 +85,15 @@ fn test_z2_i64_min_lex_overflow_and_truncating_div_parity() {
 
     let overflow_src = "brick add_one(x: Int) -> Int { x + 1 }";
     let m_ov = check_source(overflow_src, None, None, &CheckOptions::default()).expect("check");
-    let rep_ov = verify_brick_z3(&m_ov.bricks["add_one"], &m_ov.schema, &m_ov.bricks, None).expect("z3");
+    let rep_ov =
+        verify_brick_z3(&m_ov.bricks["add_one"], &m_ov.schema, &m_ov.bricks, None).expect("z3");
     assert!(!rep_ov.ok);
     assert_eq!(rep_ov.failed_code.as_deref(), Some("Z001_INT_OVERFLOW"));
 
     let neg_overflow = "brick neg_any(x: Int) -> Int { -x }";
     let m_neg = check_source(neg_overflow, None, None, &CheckOptions::default()).expect("check");
-    let rep_neg = verify_brick_z3(&m_neg.bricks["neg_any"], &m_neg.schema, &m_neg.bricks, None).expect("z3");
+    let rep_neg =
+        verify_brick_z3(&m_neg.bricks["neg_any"], &m_neg.schema, &m_neg.bricks, None).expect("z3");
     assert!(!rep_neg.ok);
     assert_eq!(rep_neg.failed_code.as_deref(), Some("Z001_INT_OVERFLOW"));
 
@@ -99,10 +105,26 @@ brick pos_neg_mod() -> Int ensures result == 1 { 7 % -2 }
 "#;
     let rep_div = cmd_check(div_parity, true, false, false).expect("truncating div parity");
     assert_eq!(rep_div.get("ok"), Some(&JsonVal::Bool(true)));
-    assert_eq!(cmd_eval(div_parity, "neg_div", "[]").unwrap().get("result"), Some(&JsonVal::Int(-3)));
-    assert_eq!(cmd_eval(div_parity, "neg_mod", "[]").unwrap().get("result"), Some(&JsonVal::Int(-1)));
-    assert_eq!(cmd_eval(div_parity, "pos_neg_div", "[]").unwrap().get("result"), Some(&JsonVal::Int(-3)));
-    assert_eq!(cmd_eval(div_parity, "pos_neg_mod", "[]").unwrap().get("result"), Some(&JsonVal::Int(1)));
+    assert_eq!(
+        cmd_eval(div_parity, "neg_div", "[]").unwrap().get("result"),
+        Some(&JsonVal::Int(-3))
+    );
+    assert_eq!(
+        cmd_eval(div_parity, "neg_mod", "[]").unwrap().get("result"),
+        Some(&JsonVal::Int(-1))
+    );
+    assert_eq!(
+        cmd_eval(div_parity, "pos_neg_div", "[]")
+            .unwrap()
+            .get("result"),
+        Some(&JsonVal::Int(-3))
+    );
+    assert_eq!(
+        cmd_eval(div_parity, "pos_neg_mod", "[]")
+            .unwrap()
+            .get("result"),
+        Some(&JsonVal::Int(1))
+    );
 }
 
 #[test]
@@ -118,7 +140,13 @@ brick bad_loop(n: Int) -> Int
 }
 "#;
     let m_bad = check_source(div_in_loop, None, None, &CheckOptions::default()).expect("check");
-    let r_bad = verify_brick_z3(&m_bad.bricks["bad_loop"], &m_bad.schema, &m_bad.bricks, None).expect("z3");
+    let r_bad = verify_brick_z3(
+        &m_bad.bricks["bad_loop"],
+        &m_bad.schema,
+        &m_bad.bricks,
+        None,
+    )
+    .expect("z3");
     assert!(!r_bad.ok);
     assert_eq!(r_bad.failed_code.as_deref(), Some("Z002_DIV_ZERO"));
 
@@ -132,7 +160,13 @@ brick oob_list(xs: List<Int>) -> Int
 }
 "#;
     let m_oob = check_source(oob_loop, None, None, &CheckOptions::default()).expect("check");
-    let r_oob = verify_brick_z3(&m_oob.bricks["oob_list"], &m_oob.schema, &m_oob.bricks, None).expect("z3");
+    let r_oob = verify_brick_z3(
+        &m_oob.bricks["oob_list"],
+        &m_oob.schema,
+        &m_oob.bricks,
+        None,
+    )
+    .expect("z3");
     assert!(!r_oob.ok);
     assert_eq!(r_oob.failed_code.as_deref(), Some("Z004_INDEX_BOUNDS"));
 
@@ -146,10 +180,12 @@ brick safe_list(xs: List<Int>) -> Int
 }
 "#;
     let m_ok = check_source(safe_loop, None, None, &CheckOptions::default()).expect("check");
-    let r_ok = verify_brick_z3(&m_ok.bricks["safe_list"], &m_ok.schema, &m_ok.bricks, None).expect("z3");
+    let r_ok =
+        verify_brick_z3(&m_ok.bricks["safe_list"], &m_ok.schema, &m_ok.bricks, None).expect("z3");
     assert!(r_ok.ok);
 
-    let unroll_src = "brick sum4() -> Int ensures result == 6 { for i in 0..4 max 16 with acc = 0 { acc + i } }";
+    let unroll_src =
+        "brick sum4() -> Int ensures result == 6 { for i in 0..4 max 16 with acc = 0 { acc + i } }";
     let rep_unroll = cmd_check(unroll_src, true, false, false).expect("static small loop unroll");
     assert_eq!(rep_unroll.get("ok"), Some(&JsonVal::Bool(true)));
 }
@@ -196,7 +232,9 @@ brick bad(u: Untrusted<Str>) -> Action {
 }
 "#;
     assert_eq!(
-        check_source(rec_bypass, None, None, &CheckOptions::default()).expect_err("untrusted_len -> Trusted Record blocked").code,
+        check_source(rec_bypass, None, None, &CheckOptions::default())
+            .expect_err("untrusted_len -> Trusted Record blocked")
+            .code,
         "S001_UNTRUSTED_CONTROL"
     );
 
@@ -208,7 +246,9 @@ brick launder(u: Untrusted<Str>) -> Trusted<Int> {
 }
 "#;
     assert_eq!(
-        check_source(cross_brick_launder, None, None, &CheckOptions::default()).expect_err("cross-brick launder via untrusted_len blocked").code,
+        check_source(cross_brick_launder, None, None, &CheckOptions::default())
+            .expect_err("cross-brick launder via untrusted_len blocked")
+            .code,
         "S001_UNTRUSTED_CONTROL"
     );
 
@@ -224,7 +264,9 @@ brick bad_record_control(env: Envelope) -> Action {
 }
 "#;
     assert_eq!(
-        check_source(real_taint_launder, None, None, &CheckOptions::default()).expect_err("record Trusted bypass blocked").code,
+        check_source(real_taint_launder, None, None, &CheckOptions::default())
+            .expect_err("record Trusted bypass blocked")
+            .code,
         "S001_UNTRUSTED_CONTROL"
     );
 
@@ -238,7 +280,9 @@ brick bad_launder(env: Envelope) -> Trusted<Int> {
 }
 "#;
     assert_eq!(
-        check_source(real_cross_launder, None, None, &CheckOptions::default()).expect_err("cross-brick launder blocked").code,
+        check_source(real_cross_launder, None, None, &CheckOptions::default())
+            .expect_err("cross-brick launder blocked")
+            .code,
         "S001_UNTRUSTED_CONTROL"
     );
 
@@ -264,9 +308,19 @@ brick measure_pii(a: Pii<Str>) -> Pii<Int> {
 }
 "#;
     let m = check_source(good_pii, None, None, &CheckOptions::default()).expect("pii builtins");
-    let eq_val = eval_brick(&m.bricks["check_match"], vec![Value::Str("ada@x".into()), Value::Str("ada@x".into())], &m.bricks).expect("eval");
+    let eq_val = eval_brick(
+        &m.bricks["check_match"],
+        vec![Value::Str("ada@x".into()), Value::Str("ada@x".into())],
+        &m.bricks,
+    )
+    .expect("eval");
     assert_eq!(eq_val, Value::Bool(true));
-    let len_val = eval_brick(&m.bricks["measure_pii"], vec![Value::Str("secret".into())], &m.bricks).expect("eval");
+    let len_val = eval_brick(
+        &m.bricks["measure_pii"],
+        vec![Value::Str("secret".into())],
+        &m.bricks,
+    )
+    .expect("eval");
     assert_eq!(len_val, Value::Int(6));
 
     let implicit_pii_leak = r#"
@@ -276,7 +330,9 @@ brick leak(u: User) -> Int {
 }
 "#;
     assert_eq!(
-        check_source(implicit_pii_leak, None, None, &CheckOptions::default()).expect_err("pii implicit leak").code,
+        check_source(implicit_pii_leak, None, None, &CheckOptions::default())
+            .expect_err("pii implicit leak")
+            .code,
         "S003_PII_LEAK"
     );
 }
@@ -288,7 +344,10 @@ fn test_l3_loose_spec_unknown_var_injection_rejected() {
       "preconditions": [],
       "rules": [{"when": {"op": ">", "args": ["x", "undeclared_inject"]}, "allowed_outputs": [1]}]
     }"#;
-    assert_eq!(cmd_spec_probe(injected, None).expect_err("LS004").code, "LS004_UNKNOWN_VAR");
+    assert_eq!(
+        cmd_spec_probe(injected, None).expect_err("LS004").code,
+        "LS004_UNKNOWN_VAR"
+    );
 }
 
 #[test]
@@ -303,7 +362,12 @@ brick weak_fee(gross: Int) -> FeeOut
     FeeOut { fee: (gross * 3) / 100, ok: true }
 }
 "#;
-    assert_eq!(cmd_check(weak_rec, true, true, false).expect_err("weak record spec").code, "R001_WEAK_SPEC");
+    assert_eq!(
+        cmd_check(weak_rec, true, true, false)
+            .expect_err("weak record spec")
+            .code,
+        "R001_WEAK_SPEC"
+    );
 
     let strong_rec = r#"
 record FeeOut { fee: Int, ok: Bool }
@@ -316,7 +380,8 @@ brick strong_fee(gross: Int) -> FeeOut
     FeeOut { fee: (gross * 3) / 100, ok: true }
 }
 "#;
-    let rep = cmd_check(strong_rec, true, true, false).expect("strong record spec kills field mutants");
+    let rep =
+        cmd_check(strong_rec, true, true, false).expect("strong record spec kills field mutants");
     assert_eq!(rep.get("ok"), Some(&JsonVal::Bool(true)));
 
     let weak_res = r#"
@@ -328,7 +393,12 @@ brick weak_div(x: Int) -> Result<Int, Int>
     Ok(x + 1)
 }
 "#;
-    assert_eq!(cmd_check(weak_res, true, true, false).expect_err("weak result spec").code, "R001_WEAK_SPEC");
+    assert_eq!(
+        cmd_check(weak_res, true, true, false)
+            .expect_err("weak result spec")
+            .code,
+        "R001_WEAK_SPEC"
+    );
 }
 
 #[test]
@@ -337,12 +407,18 @@ fn test_cable_replayer_sequence_distinct_post_bodies() {
     let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
     let addr = listener.local_addr().unwrap().to_string();
     let srv = thread::spawn(move || {
-        let replies = ["{\"tx\":\"w1\",\"amt\":500}", "{\"tx\":\"w2\",\"amt\":2000}"];
+        let replies = [
+            "{\"tx\":\"w1\",\"amt\":500}",
+            "{\"tx\":\"w2\",\"amt\":2000}",
+        ];
         for body in replies {
             let (mut stream, _) = listener.accept().expect("accept");
             let mut buf = [0u8; 512];
             let _ = stream.read(&mut buf);
-            let resp = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
             stream.write_all(resp.as_bytes()).expect("write");
         }
     });
@@ -352,8 +428,18 @@ fn test_cable_replayer_sequence_distinct_post_bodies() {
     srv.join().expect("join");
 
     let mut rep = CableReplayer::from_jsonl(&journal).expect("load");
-    assert_eq!(rep.replay_call("wire", "POST", "/wire", "{\"cents\":500}").unwrap().resp_body, "{\"tx\":\"w1\",\"amt\":500}");
-    assert_eq!(rep.replay_call("wire", "POST", "/wire", "{\"cents\":2000}").unwrap().resp_body, "{\"tx\":\"w2\",\"amt\":2000}");
+    assert_eq!(
+        rep.replay_call("wire", "POST", "/wire", "{\"cents\":500}")
+            .unwrap()
+            .resp_body,
+        "{\"tx\":\"w1\",\"amt\":500}"
+    );
+    assert_eq!(
+        rep.replay_call("wire", "POST", "/wire", "{\"cents\":2000}")
+            .unwrap()
+            .resp_body,
+        "{\"tx\":\"w2\",\"amt\":2000}"
+    );
     assert_eq!(rep.live_network_calls, 0);
     let _ = fs::remove_dir_all(&dir);
 }
@@ -362,7 +448,11 @@ fn test_cable_replayer_sequence_distinct_post_bodies() {
 fn test_exploit_receipt_scar_shrinking_and_replay_block() {
     let events = vec![
         JsonVal::obj(vec![("op", JsonVal::Str("health".into()))]),
-        JsonVal::obj(vec![("op", JsonVal::Str("read_doc".into())), ("tenant", JsonVal::Str("A".into())), ("doc", JsonVal::Str("doc_b".into()))]),
+        JsonVal::obj(vec![
+            ("op", JsonVal::Str("read_doc".into())),
+            ("tenant", JsonVal::Str("A".into())),
+            ("doc", JsonVal::Str("doc_b".into())),
+        ]),
         JsonVal::obj(vec![("op", JsonVal::Str("ping".into()))]),
     ];
     let forbidden = JsonVal::obj(vec![
@@ -374,29 +464,61 @@ fn test_exploit_receipt_scar_shrinking_and_replay_block() {
         for (i, ev) in evs.iter().enumerate() {
             let is_idor = ev.get("doc").and_then(|v| v.as_str()) == Some("doc_b");
             let out = if is_idor {
-                JsonVal::obj(vec![("http_status", JsonVal::Int(200)), ("body", JsonVal::Str("CANARY_TENANT_B_9f3a".into()))])
+                JsonVal::obj(vec![
+                    ("http_status", JsonVal::Int(200)),
+                    ("body", JsonVal::Str("CANARY_TENANT_B_9f3a".into())),
+                ])
             } else {
-                JsonVal::obj(vec![("http_status", JsonVal::Int(200)), ("body", JsonVal::Str("ok".into()))])
+                JsonVal::obj(vec![
+                    ("http_status", JsonVal::Int(200)),
+                    ("body", JsonVal::Str("ok".into())),
+                ])
             };
-            trace.push(TraceStep { step: i, box_id: "docs".into(), input: ev.clone(), output: out });
+            trace.push(TraceStep {
+                step: i,
+                box_id: "docs".into(),
+                input: ev.clone(),
+                output: out,
+            });
         }
-        TraceRunOutcome { ok: true, invariant: None, causal_trace: trace }
+        TraceRunOutcome {
+            ok: true,
+            invariant: None,
+            causal_trace: trace,
+        }
     };
     let run_fixed = |evs: &[JsonVal]| -> TraceRunOutcome {
         let mut trace = Vec::new();
         for (i, ev) in evs.iter().enumerate() {
             let is_idor = ev.get("doc").and_then(|v| v.as_str()) == Some("doc_b");
             let out = if is_idor {
-                JsonVal::obj(vec![("http_status", JsonVal::Int(403)), ("body", JsonVal::Str("denied".into()))])
+                JsonVal::obj(vec![
+                    ("http_status", JsonVal::Int(403)),
+                    ("body", JsonVal::Str("denied".into())),
+                ])
             } else {
-                JsonVal::obj(vec![("http_status", JsonVal::Int(200)), ("body", JsonVal::Str("ok".into()))])
+                JsonVal::obj(vec![
+                    ("http_status", JsonVal::Int(200)),
+                    ("body", JsonVal::Str("ok".into())),
+                ])
             };
-            trace.push(TraceStep { step: i, box_id: "docs".into(), input: ev.clone(), output: out });
+            trace.push(TraceStep {
+                step: i,
+                box_id: "docs".into(),
+                input: ev.clone(),
+                output: out,
+            });
         }
-        TraceRunOutcome { ok: true, invariant: None, causal_trace: trace }
+        TraceRunOutcome {
+            ok: true,
+            invariant: None,
+            causal_trace: trace,
+        }
     };
 
-    let (scar, _) = shrink_exploit_receipt_to_scar("BOLA_CROSS_TENANT_READ", &events, &forbidden, run_buggy).expect("scar shrunk");
+    let (scar, _) =
+        shrink_exploit_receipt_to_scar("BOLA_CROSS_TENANT_READ", &events, &forbidden, run_buggy)
+            .expect("scar shrunk");
     assert_eq!(scar.get("shrunk_len"), Some(&JsonVal::Int(1)));
     let noop_gen = |_seed: u64, _max: usize| -> Vec<JsonVal> { vec![] };
     let blocked = run_vopr_fuzz(std::slice::from_ref(&scar), Some(5), noop_gen, run_buggy);
@@ -413,21 +535,34 @@ brick slow_sum(n: Int) -> Int { for i in 0..n max 32 with acc = 0 { acc + i } }
 brick fast_sum(n: Int) -> Int { (n * (n - 1)) / 2 }
 "#;
     let m = check_source(src, None, None, &CheckOptions::default()).expect("check");
-    let (v1, f1) = eval_brick_metered(&m.bricks["slow_sum"], vec![Value::Int(20)], &m.bricks).expect("slow");
-    let (v2, f2) = eval_brick_metered(&m.bricks["fast_sum"], vec![Value::Int(20)], &m.bricks).expect("fast");
+    let (v1, f1) =
+        eval_brick_metered(&m.bricks["slow_sum"], vec![Value::Int(20)], &m.bricks).expect("slow");
+    let (v2, f2) =
+        eval_brick_metered(&m.bricks["fast_sum"], vec![Value::Int(20)], &m.bricks).expect("fast");
     assert_eq!(v1, v2);
     assert!(f2 < f1);
 
     let dir = tmp_dir("swap_entry");
     let schema = "record Req { amt: Int }";
-    let v1_src = "brick pricing(r: Req) -> Int requires r.amt >= 0 requires r.amt <= 10000 { r.amt }";
+    let v1_src =
+        "brick pricing(r: Req) -> Int requires r.amt >= 0 requires r.amt <= 10000 { r.amt }";
     let v2_with_helper = r#"
 brick aaa_clamp(x: Int) -> Int requires x >= 0 requires x <= 10000 ensures result >= 0 { if (x > 100) { 100 } else { x } }
 brick pricing(r: Req) -> Int requires r.amt >= 0 requires r.amt <= 10000 ensures result >= 0 { aaa_clamp(r.amt) }
 "#;
     cmd_world_init(&dir, schema, &[("pricing".into(), v1_src.into())]).expect("init");
     let swapped = cmd_world_swap(&dir, "pricing", v2_with_helper, true).expect("swap");
-    let expected = check_source(v2_with_helper, Some(&check_source(schema, None, None, &CheckOptions::default()).unwrap().schema), None, &CheckOptions::default()).unwrap();
+    let expected = check_source(
+        v2_with_helper,
+        Some(
+            &check_source(schema, None, None, &CheckOptions::default())
+                .unwrap()
+                .schema,
+        ),
+        None,
+        &CheckOptions::default(),
+    )
+    .unwrap();
     assert_eq!(
         swapped.get("merkle_hash").and_then(|v| v.as_str()),
         Some(expected.bricks["pricing"].merkle_hash.as_str())
@@ -439,7 +574,10 @@ brick pricing(r: Req) -> Int requires r.amt >= 0 requires r.amt <= 10000 ensures
 fn test_pinned_revoke_step_preserved_during_exploit_shrinking() {
     let events = vec![
         JsonVal::obj(vec![("op", JsonVal::Str("noise".into()))]),
-        JsonVal::obj(vec![("op", JsonVal::Str("revoke".into())), ("pin", JsonVal::Bool(true))]),
+        JsonVal::obj(vec![
+            ("op", JsonVal::Str("revoke".into())),
+            ("pin", JsonVal::Bool(true)),
+        ]),
         JsonVal::obj(vec![("op", JsonVal::Str("read_delegated".into()))]),
     ];
     let forbidden = JsonVal::obj(vec![
@@ -453,28 +591,56 @@ fn test_pinned_revoke_step_preserved_during_exploit_shrinking() {
             .map(|(i, ev)| {
                 let is_read = ev.get("op").and_then(|v| v.as_str()) == Some("read_delegated");
                 let out = if is_read {
-                    JsonVal::obj(vec![("http_status", JsonVal::Int(200)), ("body", JsonVal::Str("CANARY_DELEGATED_B".into()))])
+                    JsonVal::obj(vec![
+                        ("http_status", JsonVal::Int(200)),
+                        ("body", JsonVal::Str("CANARY_DELEGATED_B".into())),
+                    ])
                 } else {
-                    JsonVal::obj(vec![("http_status", JsonVal::Int(200)), ("body", JsonVal::Str("ok".into()))])
+                    JsonVal::obj(vec![
+                        ("http_status", JsonVal::Int(200)),
+                        ("body", JsonVal::Str("ok".into())),
+                    ])
                 };
-                TraceStep { step: i, box_id: "auth".into(), input: ev.clone(), output: out }
+                TraceStep {
+                    step: i,
+                    box_id: "auth".into(),
+                    input: ev.clone(),
+                    output: out,
+                }
             })
             .collect();
-        TraceRunOutcome { ok: true, invariant: None, causal_trace: trace }
+        TraceRunOutcome {
+            ok: true,
+            invariant: None,
+            causal_trace: trace,
+        }
     };
-    let (scar, _) = shrink_exploit_receipt_to_scar("STALE_REVOCATION", &events, &forbidden, runner).expect("shrunk");
+    let (scar, _) = shrink_exploit_receipt_to_scar("STALE_REVOCATION", &events, &forbidden, runner)
+        .expect("shrunk");
     assert_eq!(scar.get("shrunk_len"), Some(&JsonVal::Int(2)));
     let evs = scar.get("events").and_then(|v| v.as_arr()).unwrap();
     assert_eq!(evs[0].get("op").and_then(|v| v.as_str()), Some("revoke"));
-    assert_eq!(evs[1].get("op").and_then(|v| v.as_str()), Some("read_delegated"));
+    assert_eq!(
+        evs[1].get("op").and_then(|v| v.as_str()),
+        Some("read_delegated")
+    );
 }
 
 #[test]
 fn test_auto_pin_post_setup_prevents_toxic_scar() {
     let events = vec![
-        JsonVal::obj(vec![("method", JsonVal::Str("GET".into())), ("path", JsonVal::Str("/api/health".into()))]),
-        JsonVal::obj(vec![("method", JsonVal::Str("POST".into())), ("path", JsonVal::Str("/api/grants/g1/revoke".into()))]),
-        JsonVal::obj(vec![("method", JsonVal::Str("POST".into())), ("path", JsonVal::Str("/api/vaults/v1/transfer".into()))]),
+        JsonVal::obj(vec![
+            ("method", JsonVal::Str("GET".into())),
+            ("path", JsonVal::Str("/api/health".into())),
+        ]),
+        JsonVal::obj(vec![
+            ("method", JsonVal::Str("POST".into())),
+            ("path", JsonVal::Str("/api/grants/g1/revoke".into())),
+        ]),
+        JsonVal::obj(vec![
+            ("method", JsonVal::Str("POST".into())),
+            ("path", JsonVal::Str("/api/vaults/v1/transfer".into())),
+        ]),
     ];
     let forbidden = JsonVal::obj(vec![
         ("step", JsonVal::Int(-1)),
@@ -485,36 +651,78 @@ fn test_auto_pin_post_setup_prevents_toxic_scar() {
             .iter()
             .enumerate()
             .map(|(i, ev)| {
-                let out = JsonVal::obj(vec![("http_status", JsonVal::Int(200)), ("body", JsonVal::Str("{\"ok\":true}".into()))]);
-                TraceStep { step: i, box_id: "http".into(), input: ev.clone(), output: out }
+                let out = JsonVal::obj(vec![
+                    ("http_status", JsonVal::Int(200)),
+                    ("body", JsonVal::Str("{\"ok\":true}".into())),
+                ]);
+                TraceStep {
+                    step: i,
+                    box_id: "http".into(),
+                    input: ev.clone(),
+                    output: out,
+                }
             })
             .collect();
-        TraceRunOutcome { ok: true, invariant: None, causal_trace: trace }
+        TraceRunOutcome {
+            ok: true,
+            invariant: None,
+            causal_trace: trace,
+        }
     };
-    let (scar, _) = shrink_exploit_receipt_to_scar("STALE_REVOCATION_AUTO_PIN", &events, &forbidden, runner).expect("shrunk");
+    let (scar, _) =
+        shrink_exploit_receipt_to_scar("STALE_REVOCATION_AUTO_PIN", &events, &forbidden, runner)
+            .expect("shrunk");
     assert_eq!(scar.get("shrunk_len"), Some(&JsonVal::Int(2)));
     let evs = scar.get("events").and_then(|v| v.as_arr()).unwrap();
-    assert_eq!(evs[0].get("path").and_then(|v| v.as_str()), Some("/api/grants/g1/revoke"));
-    assert_eq!(evs[1].get("path").and_then(|v| v.as_str()), Some("/api/vaults/v1/transfer"));
+    assert_eq!(
+        evs[0].get("path").and_then(|v| v.as_str()),
+        Some("/api/grants/g1/revoke")
+    );
+    assert_eq!(
+        evs[1].get("path").and_then(|v| v.as_str()),
+        Some("/api/vaults/v1/transfer")
+    );
 }
 
 #[test]
 fn test_json_path_predicates_in_exploit_receipt() {
-    let events = vec![JsonVal::obj(vec![("method", JsonVal::Str("GET".into())), ("path", JsonVal::Str("/api/_debug/state_summary".into()))])];
+    let events = vec![JsonVal::obj(vec![
+        ("method", JsonVal::Str("GET".into())),
+        ("path", JsonVal::Str("/api/_debug/state_summary".into())),
+    ])];
     let forbidden = JsonVal::obj(vec![
         ("step", JsonVal::Int(-1)),
         ("http_status_eq", JsonVal::Int(200)),
-        ("json_path_gt", JsonVal::obj(vec![("path", JsonVal::Str("body.grant_spent".into())), ("value", JsonVal::Int(15000))])),
+        (
+            "json_path_gt",
+            JsonVal::obj(vec![
+                ("path", JsonVal::Str("body.grant_spent".into())),
+                ("value", JsonVal::Int(15000)),
+            ]),
+        ),
     ]);
     let runner = |evs: &[JsonVal]| -> TraceRunOutcome {
         let out = JsonVal::obj(vec![
             ("http_status", JsonVal::Int(200)),
-            ("body", JsonVal::Str("{\"grant_spent\":20000,\"grant_cap\":15000}".into())),
+            (
+                "body",
+                JsonVal::Str("{\"grant_spent\":20000,\"grant_cap\":15000}".into()),
+            ),
         ]);
-        let trace = vec![TraceStep { step: 0, box_id: "http".into(), input: evs[0].clone(), output: out }];
-        TraceRunOutcome { ok: true, invariant: None, causal_trace: trace }
+        let trace = vec![TraceStep {
+            step: 0,
+            box_id: "http".into(),
+            input: evs[0].clone(),
+            output: out,
+        }];
+        TraceRunOutcome {
+            ok: true,
+            invariant: None,
+            causal_trace: trace,
+        }
     };
-    let (scar, _) = shrink_exploit_receipt_to_scar("GRANT_CAP_BYPASS", &events, &forbidden, runner).expect("json_path matched");
+    let (scar, _) = shrink_exploit_receipt_to_scar("GRANT_CAP_BYPASS", &events, &forbidden, runner)
+        .expect("json_path matched");
     assert_eq!(scar.get("shrunk_len"), Some(&JsonVal::Int(1)));
 }
 
@@ -534,7 +742,18 @@ spend_limit 3
   }
 }
 "#;
-    let checked = check_source(src, None, None, &CheckOptions::default()).expect("local let budget_spend in if branch");
-    let z3 = verify_brick_z3(&checked.bricks["gated_spend"], &checked.schema, &checked.bricks, None).expect("z3");
-    assert!(z3.ok, "short-circuit || should guard x + 5 overflow in Z3: {:?}", z3.failed_desc);
+    let checked = check_source(src, None, None, &CheckOptions::default())
+        .expect("local let budget_spend in if branch");
+    let z3 = verify_brick_z3(
+        &checked.bricks["gated_spend"],
+        &checked.schema,
+        &checked.bricks,
+        None,
+    )
+    .expect("z3");
+    assert!(
+        z3.ok,
+        "short-circuit || should guard x + 5 overflow in Z3: {:?}",
+        z3.failed_desc
+    );
 }

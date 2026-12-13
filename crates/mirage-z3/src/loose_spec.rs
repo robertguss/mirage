@@ -37,7 +37,13 @@ impl LooseSpecProbeReport {
             ("ok", JsonVal::Bool(self.realizable)),
             ("realizable", JsonVal::Bool(self.realizable)),
             ("unambiguous", JsonVal::Bool(self.unambiguous)),
-            ("conflicting_input", self.conflicting_input.clone().map(JsonVal::Obj).unwrap_or(JsonVal::Null)),
+            (
+                "conflicting_input",
+                self.conflicting_input
+                    .clone()
+                    .map(JsonVal::Obj)
+                    .unwrap_or(JsonVal::Null),
+            ),
             ("ambiguity_count", JsonVal::Int(qs.len() as i64)),
             ("questions", JsonVal::Arr(qs)),
             ("elapsed_ms", JsonVal::Int(self.elapsed_ms)),
@@ -45,9 +51,16 @@ impl LooseSpecProbeReport {
     }
 }
 
-fn compile_expr_to_smt(node: &JsonVal, allowed_vars: &BTreeSet<String>) -> Result<String, MirageError> {
+fn compile_expr_to_smt(
+    node: &JsonVal,
+    allowed_vars: &BTreeSet<String>,
+) -> Result<String, MirageError> {
     if let Some(n) = node.as_i64() {
-        return Ok(if n < 0 { format!("(- {})", -(n as i128)) } else { n.to_string() });
+        return Ok(if n < 0 {
+            format!("(- {})", -(n as i128))
+        } else {
+            n.to_string()
+        });
     }
     if let Some(b) = node.as_bool() {
         return Ok(if b { "true" } else { "false" }.to_string());
@@ -62,7 +75,10 @@ fn compile_expr_to_smt(node: &JsonVal, allowed_vars: &BTreeSet<String>) -> Resul
         return Ok(format!("ls_{s}"));
     }
     let Some(obj) = node.as_obj() else {
-        return Err(MirageError::new("LS001_EXPR", "Unsupported Loose-Spec expression node"));
+        return Err(MirageError::new(
+            "LS001_EXPR",
+            "Unsupported Loose-Spec expression node",
+        ));
     };
     let op = obj
         .get("op")
@@ -86,7 +102,12 @@ fn compile_expr_to_smt(node: &JsonVal, allowed_vars: &BTreeSet<String>) -> Resul
             }
             return Ok(format!("(not (= {} {}))", compiled[0], compiled[1]));
         }
-        _ => return Err(MirageError::new("LS001_EXPR", format!("Unknown Loose-Spec op '{op}'"))),
+        _ => {
+            return Err(MirageError::new(
+                "LS001_EXPR",
+                format!("Unknown Loose-Spec op '{op}'"),
+            ));
+        }
     };
     Ok(format!("({smt_op} {})", compiled.join(" ")))
 }
@@ -101,7 +122,10 @@ fn build_spec_pred(
         .and_then(|v| v.as_arr())
         .ok_or_else(|| MirageError::new("LS002_RULES", "Loose-Spec JSON requires 'rules' array"))?;
     if rules.is_empty() {
-        return Err(MirageError::new("LS002_RULES", "Loose-Spec 'rules' cannot be empty"));
+        return Err(MirageError::new(
+            "LS002_RULES",
+            "Loose-Spec 'rules' cannot be empty",
+        ));
     }
     let mut clauses = Vec::with_capacity(rules.len());
     for rule in rules {
@@ -114,17 +138,28 @@ fn build_spec_pred(
             .and_then(|v| v.as_arr())
             .ok_or_else(|| MirageError::new("LS002_RULES", "Rule missing 'allowed_outputs'"))?;
         if outs.is_empty() {
-            return Err(MirageError::new("LS002_RULES", "Rule 'allowed_outputs' cannot be empty"));
+            return Err(MirageError::new(
+                "LS002_RULES",
+                "Rule 'allowed_outputs' cannot be empty",
+            ));
         }
         let mut eqs = Vec::with_capacity(outs.len());
         for o in outs {
             let expr = compile_expr_to_smt(o, allowed_vars)?;
             eqs.push(format!("(= {out_sym} {expr})"));
         }
-        let disj = if eqs.len() == 1 { eqs[0].clone() } else { format!("(or {})", eqs.join(" ")) };
+        let disj = if eqs.len() == 1 {
+            eqs[0].clone()
+        } else {
+            format!("(or {})", eqs.join(" "))
+        };
         clauses.push(format!("(=> {cond} {disj})"));
     }
-    Ok(if clauses.len() == 1 { clauses[0].clone() } else { format!("(and {})", clauses.join(" ")) })
+    Ok(if clauses.len() == 1 {
+        clauses[0].clone()
+    } else {
+        format!("(and {})", clauses.join(" "))
+    })
 }
 
 fn is_valid_ident(name: &str) -> bool {
@@ -134,10 +169,9 @@ fn is_valid_ident(name: &str) -> bool {
 }
 
 fn build_header(spec: &JsonVal) -> Result<(String, BTreeSet<String>), MirageError> {
-    let inputs = spec
-        .get("inputs")
-        .and_then(|v| v.as_arr())
-        .ok_or_else(|| MirageError::new("LS003_INPUTS", "Loose-Spec JSON requires 'inputs' array"))?;
+    let inputs = spec.get("inputs").and_then(|v| v.as_arr()).ok_or_else(|| {
+        MirageError::new("LS003_INPUTS", "Loose-Spec JSON requires 'inputs' array")
+    })?;
     let mut script = String::new();
     let mut allowed = BTreeSet::new();
     for inp in inputs {
@@ -146,7 +180,10 @@ fn build_header(spec: &JsonVal) -> Result<(String, BTreeSet<String>), MirageErro
             .and_then(|v| v.as_str())
             .ok_or_else(|| MirageError::new("LS003_INPUTS", "Input missing 'name'"))?;
         if !is_valid_ident(name) {
-            return Err(MirageError::new("LS003_INPUTS", format!("Invalid input identifier '{name}'")));
+            return Err(MirageError::new(
+                "LS003_INPUTS",
+                format!("Invalid input identifier '{name}'"),
+            ));
         }
         let ty = inp
             .get("ty")
@@ -155,7 +192,12 @@ fn build_header(spec: &JsonVal) -> Result<(String, BTreeSet<String>), MirageErro
         let smt_ty = match ty {
             "Int" => "Int",
             "Bool" => "Bool",
-            _ => return Err(MirageError::new("LS003_INPUTS", format!("Unsupported input ty '{ty}'"))),
+            _ => {
+                return Err(MirageError::new(
+                    "LS003_INPUTS",
+                    format!("Unsupported input ty '{ty}'"),
+                ));
+            }
         };
         allowed.insert(name.to_string());
         script.push_str(&format!("(declare-const ls_{name} {smt_ty})\n"));
@@ -174,15 +216,27 @@ pub fn merge_loose_specs(spec_a: &JsonVal, spec_b: &JsonVal) -> Result<JsonVal, 
         .get("inputs")
         .ok_or_else(|| MirageError::new("LS003_INPUTS", "spec_a missing 'inputs'"))?
         .clone();
-    let preconditions = spec_a.get("preconditions").cloned().unwrap_or(JsonVal::Arr(Vec::new()));
+    let preconditions = spec_a
+        .get("preconditions")
+        .cloned()
+        .unwrap_or(JsonVal::Arr(Vec::new()));
     let mut rules = Vec::new();
-    let ra = spec_a.get("rules").and_then(|v| v.as_arr()).ok_or_else(|| MirageError::new("LS002_RULES", "spec_a missing 'rules'"))?;
-    let rb = spec_b.get("rules").and_then(|v| v.as_arr()).ok_or_else(|| MirageError::new("LS002_RULES", "spec_b missing 'rules'"))?;
+    let ra = spec_a
+        .get("rules")
+        .and_then(|v| v.as_arr())
+        .ok_or_else(|| MirageError::new("LS002_RULES", "spec_a missing 'rules'"))?;
+    let rb = spec_b
+        .get("rules")
+        .and_then(|v| v.as_arr())
+        .ok_or_else(|| MirageError::new("LS002_RULES", "spec_b missing 'rules'"))?;
     for a in ra {
         for b in rb {
             let wa = a.get("when").cloned().unwrap_or(JsonVal::Bool(true));
             let wb = b.get("when").cloned().unwrap_or(JsonVal::Bool(true));
-            let combined_when = JsonVal::obj(vec![("op", JsonVal::Str("and".to_string())), ("args", JsonVal::Arr(vec![wa, wb]))]);
+            let combined_when = JsonVal::obj(vec![
+                ("op", JsonVal::Str("and".to_string())),
+                ("args", JsonVal::Arr(vec![wa, wb])),
+            ]);
             let mut merged_outs = Vec::new();
             for src in [a, b] {
                 if let Some(arr) = src.get("allowed_outputs").and_then(|v| v.as_arr()) {
@@ -193,7 +247,10 @@ pub fn merge_loose_specs(spec_a: &JsonVal, spec_b: &JsonVal) -> Result<JsonVal, 
                     }
                 }
             }
-            rules.push(JsonVal::obj(vec![("when", combined_when), ("allowed_outputs", JsonVal::Arr(merged_outs))]));
+            rules.push(JsonVal::obj(vec![
+                ("when", combined_when),
+                ("allowed_outputs", JsonVal::Arr(merged_outs)),
+            ]));
         }
     }
     Ok(JsonVal::obj(vec![
@@ -222,7 +279,10 @@ fn model_inputs(
     let mut inputs = BTreeMap::new();
     for name in names {
         let value = model.get(&format!("ls_{name}")).ok_or_else(|| {
-            MirageError::new("Z000_Z3_MODEL", format!("Missing or unrepresentable input '{name}'"))
+            MirageError::new(
+                "Z000_Z3_MODEL",
+                format!("Missing or unrepresentable input '{name}'"),
+            )
         })?;
         inputs.insert(name.clone(), value.clone());
     }
@@ -231,19 +291,25 @@ fn model_inputs(
 
 fn input_exclusion(inputs: &BTreeMap<String, JsonVal>) -> String {
     assert!(!inputs.is_empty());
-    let terms: Vec<_> = inputs.iter().map(|(name, value)| {
-        let literal = match value {
-            JsonVal::Int(n) if *n < 0 => format!("(- {})", -(*n as i128)),
-            JsonVal::Int(_) | JsonVal::Bool(_) => value.to_compact_string(),
-            _ => unreachable!(),
-        };
-        format!("(not (= ls_{name} {literal}))")
-    }).collect();
+    let terms: Vec<_> = inputs
+        .iter()
+        .map(|(name, value)| {
+            let literal = match value {
+                JsonVal::Int(n) if *n < 0 => format!("(- {})", -(*n as i128)),
+                JsonVal::Int(_) | JsonVal::Bool(_) => value.to_compact_string(),
+                _ => unreachable!(),
+            };
+            format!("(not (= ls_{name} {literal}))")
+        })
+        .collect();
     format!("(assert (or {}))\n", terms.join(" "))
 }
 
-pub fn probe_loose_spec(spec: &JsonVal, max_questions: usize) -> Result<LooseSpecProbeReport, MirageError> {
-    assert!(max_questions >= 1 && max_questions <= 16);
+pub fn probe_loose_spec(
+    spec: &JsonVal,
+    max_questions: usize,
+) -> Result<LooseSpecProbeReport, MirageError> {
+    assert!((1..=16).contains(&max_questions));
     let t0 = Instant::now();
     let (header, names) = build_header(spec)?;
     let pred_o1 = build_spec_pred(spec, "mirage_o1", &names)?;
@@ -266,11 +332,18 @@ pub fn probe_loose_spec(spec: &JsonVal, max_questions: usize) -> Result<LooseSpe
     );
     let mut questions = Vec::new();
     for _ in 0..max_questions {
-        let Some(model) = probe_model(&script)? else { break; };
+        let Some(model) = probe_model(&script)? else {
+            break;
+        };
         let inputs = model_inputs(&names, &model)?;
-        let output = |name: &str| model.get(name).and_then(JsonVal::as_i64).ok_or_else(|| {
-            MirageError::new("Z000_Z3_MODEL", format!("Missing or unrepresentable output '{name}'"))
-        });
+        let output = |name: &str| {
+            model.get(name).and_then(JsonVal::as_i64).ok_or_else(|| {
+                MirageError::new(
+                    "Z000_Z3_MODEL",
+                    format!("Missing or unrepresentable output '{name}'"),
+                )
+            })
+        };
         if !inputs.is_empty() {
             script.push_str(&input_exclusion(&inputs));
         }

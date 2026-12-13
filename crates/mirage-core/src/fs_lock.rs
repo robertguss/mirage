@@ -20,8 +20,9 @@ pub struct FileLock {
 impl FileLock {
     pub fn acquire(lock_path: &Path) -> Result<Self, MirageError> {
         if let Some(parent) = lock_path.parent() {
-            fs::create_dir_all(parent)
-                .map_err(|e| MirageError::new("IO001_DIR", format!("create_dir_all failed: {e}")))?;
+            fs::create_dir_all(parent).map_err(|e| {
+                MirageError::new("IO001_DIR", format!("create_dir_all failed: {e}"))
+            })?;
         }
         let file = OpenOptions::new()
             .create(true)
@@ -32,7 +33,10 @@ impl FileLock {
             .map_err(|e| MirageError::new("IO002_LOCK_OPEN", format!("lock open failed: {e}")))?;
         let rc = unsafe { flock(file.as_raw_fd(), LOCK_EX) };
         if rc != 0 {
-            return Err(MirageError::new("IO003_LOCK_ACQUIRE", "flock LOCK_EX failed"));
+            return Err(MirageError::new(
+                "IO003_LOCK_ACQUIRE",
+                "flock LOCK_EX failed",
+            ));
         }
         Ok(Self { file })
     }

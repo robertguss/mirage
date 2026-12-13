@@ -22,10 +22,10 @@ fn find_header_end(buf: &[u8]) -> Option<usize> {
 
 fn parse_content_length(head: &str) -> usize {
     for line in head.lines().skip(1) {
-        if let Some((k, v)) = line.split_once(':') {
-            if k.trim().eq_ignore_ascii_case("content-length") {
-                return v.trim().parse().unwrap_or(0);
-            }
+        if let Some((k, v)) = line.split_once(':')
+            && k.trim().eq_ignore_ascii_case("content-length")
+        {
+            return v.trim().parse().unwrap_or(0);
         }
     }
     0
@@ -73,7 +73,12 @@ pub fn parse_http_request(stream: &mut TcpStream) -> Option<HttpRequest> {
     }
     let body_end = total_need.min(buf.len());
     let body = String::from_utf8_lossy(&buf[head_end + 4..body_end]).to_string();
-    Some(HttpRequest { method, path, headers, body })
+    Some(HttpRequest {
+        method,
+        path,
+        headers,
+        body,
+    })
 }
 
 pub fn write_http_response(stream: &mut TcpStream, resp: &HttpResponse) {

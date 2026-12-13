@@ -103,7 +103,13 @@ fn encode_match_ir(buf: &mut Vec<u8>, scrutinee: &IrExpr, arms: &[MatchArmIr]) {
 fn encode_ir_compound(buf: &mut Vec<u8>, kind: &IrKind) {
     match kind {
         IrKind::Match { scrutinee, arms } => encode_match_ir(buf, scrutinee, arms),
-        IrKind::ForFold { start, end, fuel_max, init, step } => {
+        IrKind::ForFold {
+            start,
+            end,
+            fuel_max,
+            init,
+            step,
+        } => {
             buf.push(11);
             encode_ir(buf, start);
             encode_ir(buf, end);
@@ -143,7 +149,9 @@ fn encode_ir_compound(buf: &mut Vec<u8>, kind: &IrKind) {
             buf.push(op.tag());
             encode_ir_list(buf, args);
         }
-        IrKind::CallBrick { callee_hash, args, .. } => {
+        IrKind::CallBrick {
+            callee_hash, args, ..
+        } => {
             buf.push(18);
             push_str(buf, callee_hash);
             encode_ir_list(buf, args);
@@ -203,7 +211,11 @@ pub fn encode_ir(buf: &mut Vec<u8>, expr: &IrExpr) {
             encode_ir(buf, value);
             encode_ir(buf, body);
         }
-        IrKind::If { cond, then_br, else_br } => {
+        IrKind::If {
+            cond,
+            then_br,
+            else_br,
+        } => {
             buf.push(9);
             encode_ir(buf, cond);
             encode_ir(buf, then_br);
@@ -293,11 +305,18 @@ struct Cursor<'a> {
 
 impl<'a> Cursor<'a> {
     fn new(bytes: &'a [u8]) -> Self {
-        Self { bytes, pos: 0, nodes: 0 }
+        Self {
+            bytes,
+            pos: 0,
+            nodes: 0,
+        }
     }
 
     fn read_u8(&mut self) -> Result<u8, CodecErr> {
-        let b = *self.bytes.get(self.pos).ok_or(CodecErr("Unexpected EOF reading u8"))?;
+        let b = *self
+            .bytes
+            .get(self.pos)
+            .ok_or(CodecErr("Unexpected EOF reading u8"))?;
         self.pos += 1;
         Ok(b)
     }
@@ -362,9 +381,15 @@ impl<'a> Cursor<'a> {
             3 => Ok(Ty::Str),
             4 => Ok(Ty::Bytes),
             5 => Ok(Ty::Budget),
-            6 => Ok(Ty::Result(Box::new(self.read_ty(depth + 1)?), Box::new(self.read_ty(depth + 1)?))),
+            6 => Ok(Ty::Result(
+                Box::new(self.read_ty(depth + 1)?),
+                Box::new(self.read_ty(depth + 1)?),
+            )),
             7 => Ok(Ty::List(Box::new(self.read_ty(depth + 1)?))),
-            8 => Ok(Ty::Map(Box::new(self.read_ty(depth + 1)?), Box::new(self.read_ty(depth + 1)?))),
+            8 => Ok(Ty::Map(
+                Box::new(self.read_ty(depth + 1)?),
+                Box::new(self.read_ty(depth + 1)?),
+            )),
             9 => Ok(Ty::Trusted(Box::new(self.read_ty(depth + 1)?))),
             10 => Ok(Ty::Untrusted(Box::new(self.read_ty(depth + 1)?))),
             11 => Ok(Ty::Pii(Box::new(self.read_ty(depth + 1)?))),
@@ -457,21 +482,37 @@ impl<'a> Cursor<'a> {
                 enum_name: self.read_nonempty_str()?,
                 variant: self.read_nonempty_str()?,
             }),
-            15 => Ok(IrKind::ResultOk(Box::new(self.read_ir(depth + 1, callees)?))),
-            16 => Ok(IrKind::ResultErr(Box::new(self.read_ir(depth + 1, callees)?))),
+            15 => Ok(IrKind::ResultOk(Box::new(
+                self.read_ir(depth + 1, callees)?,
+            ))),
+            16 => Ok(IrKind::ResultErr(Box::new(
+                self.read_ir(depth + 1, callees)?,
+            ))),
             17 => {
-                let op = BuiltinOp::from_tag(self.read_u8()?).ok_or(CodecErr("Unknown BuiltinOp tag"))?;
+                let op = BuiltinOp::from_tag(self.read_u8()?)
+                    .ok_or(CodecErr("Unknown BuiltinOp tag"))?;
                 let args = self.read_ir_list(PARAMS_MAX, depth, callees)?;
                 Ok(IrKind::Builtin { op, args })
             }
             18 => {
                 let callee_hash = self.read_nonempty_str()?;
                 let args = self.read_ir_list(PARAMS_MAX, depth, callees)?;
-                let callee_name = callees.get(&callee_hash).cloned().unwrap_or_else(|| callee_hash.clone());
-                Ok(IrKind::CallBrick { callee_hash, callee_name, args })
+                let callee_name = callees
+                    .get(&callee_hash)
+                    .cloned()
+                    .unwrap_or_else(|| callee_hash.clone());
+                Ok(IrKind::CallBrick {
+                    callee_hash,
+                    callee_name,
+                    args,
+                })
             }
-            19 => Ok(IrKind::Hole { name: self.read_nonempty_str()? }),
-            20 => Ok(IrKind::OptionSome(Box::new(self.read_ir(depth + 1, callees)?))),
+            19 => Ok(IrKind::Hole {
+                name: self.read_nonempty_str()?,
+            }),
+            20 => Ok(IrKind::OptionSome(Box::new(
+                self.read_ir(depth + 1, callees)?,
+            ))),
             21 => Ok(IrKind::OptionNone),
             _ => Err(CodecErr("Unknown canonical IrKind tag")),
         }
@@ -487,7 +528,9 @@ impl<'a> Cursor<'a> {
         }
         self.nodes += 1;
         if self.nodes > AST_NODES_MAX {
-            return Err(CodecErr("Canonical IrExpr node count exceeds AST_NODES_MAX"));
+            return Err(CodecErr(
+                "Canonical IrExpr node count exceeds AST_NODES_MAX",
+            ));
         }
         let ty = self.read_ty(0)?;
         let tag = self.read_u8()?;
@@ -506,7 +549,10 @@ impl<'a> Cursor<'a> {
             5 => IrKind::Var(self.read_u32()?),
             6 => {
                 let op = UnOp::from_tag(self.read_u8()?).ok_or(CodecErr("Unknown UnOp tag"))?;
-                IrKind::Unary { op, expr: Box::new(self.read_ir(depth + 1, callees)?) }
+                IrKind::Unary {
+                    op,
+                    expr: Box::new(self.read_ir(depth + 1, callees)?),
+                }
             }
             7 => {
                 let op = BinOp::from_tag(self.read_u8()?).ok_or(CodecErr("Unknown BinOp tag"))?;
@@ -582,7 +628,11 @@ fn decode_brick_inner(
     Ok(DecodedBrickBody {
         param_types,
         return_ty,
-        contract: BrickContract { requires, ensures, spend_limit },
+        contract: BrickContract {
+            requires,
+            ensures,
+            spend_limit,
+        },
         body,
     })
 }
@@ -601,7 +651,10 @@ pub fn decode_canonical_brick(
     }
     let decoded = decode_brick_bytes(bytes, &labels.callee_names)?;
     if labels.name.is_empty() || labels.param_names.len() != decoded.param_types.len() {
-        return Err(MirageError::new("C011_LABEL_DECODE", "Brick label sidecar mismatches canonical arity"));
+        return Err(MirageError::new(
+            "C011_LABEL_DECODE",
+            "Brick label sidecar mismatches canonical arity",
+        ));
     }
     Ok(CanonicalBrick::finalize(
         labels.name.clone(),

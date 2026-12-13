@@ -73,8 +73,14 @@ impl WorldManifest {
                 Some(v) => json_to_cells(v)?,
                 None => BTreeMap::new(),
             },
-            active_hashes: json_to_map(jv.get("active_hashes").ok_or_else(|| err("active_hashes"))?)?,
-            candidate_hashes: json_to_map(jv.get("candidate_hashes").ok_or_else(|| err("candidate_hashes"))?)?,
+            active_hashes: json_to_map(
+                jv.get("active_hashes")
+                    .ok_or_else(|| err("active_hashes"))?,
+            )?,
+            candidate_hashes: json_to_map(
+                jv.get("candidate_hashes")
+                    .ok_or_else(|| err("candidate_hashes"))?,
+            )?,
             fuzz_passed_hashes: match jv.get("fuzz_passed_hashes") {
                 Some(JsonVal::Null) | None => None,
                 Some(v) => Some(json_to_map(v)?),
@@ -109,20 +115,28 @@ fn map_to_json(m: &BTreeMap<String, String>) -> JsonVal {
 }
 
 fn json_to_map(jv: &JsonVal) -> Result<BTreeMap<String, String>, MirageError> {
-    let obj = jv.as_obj().ok_or_else(|| MirageError::new("W001_MANIFEST", "Expected JSON string map"))?;
+    let obj = jv
+        .as_obj()
+        .ok_or_else(|| MirageError::new("W001_MANIFEST", "Expected JSON string map"))?;
     let mut out = BTreeMap::new();
     for (k, v) in obj {
-        let s = v.as_str().ok_or_else(|| MirageError::new("W001_MANIFEST", "Expected string value in map"))?;
+        let s = v
+            .as_str()
+            .ok_or_else(|| MirageError::new("W001_MANIFEST", "Expected string value in map"))?;
         out.insert(k.clone(), s.to_string());
     }
     Ok(out)
 }
 
 fn json_to_str_vec(jv: &JsonVal) -> Result<Vec<String>, MirageError> {
-    let arr = jv.as_arr().ok_or_else(|| MirageError::new("W001_MANIFEST", "Expected JSON string array"))?;
+    let arr = jv
+        .as_arr()
+        .ok_or_else(|| MirageError::new("W001_MANIFEST", "Expected JSON string array"))?;
     let mut out = Vec::with_capacity(arr.len());
     for v in arr {
-        let s = v.as_str().ok_or_else(|| MirageError::new("W001_MANIFEST", "Expected string in array"))?;
+        let s = v
+            .as_str()
+            .ok_or_else(|| MirageError::new("W001_MANIFEST", "Expected string in array"))?;
         out.push(s.to_string());
     }
     Ok(out)
@@ -131,13 +145,18 @@ fn json_to_str_vec(jv: &JsonVal) -> Result<Vec<String>, MirageError> {
 fn cells_to_json(cells: &BTreeMap<String, Vec<String>>) -> JsonVal {
     let mut out = BTreeMap::new();
     for (k, slots) in cells {
-        out.insert(k.clone(), JsonVal::Arr(slots.iter().cloned().map(JsonVal::Str).collect()));
+        out.insert(
+            k.clone(),
+            JsonVal::Arr(slots.iter().cloned().map(JsonVal::Str).collect()),
+        );
     }
     JsonVal::Obj(out)
 }
 
 fn json_to_cells(jv: &JsonVal) -> Result<BTreeMap<String, Vec<String>>, MirageError> {
-    let obj = jv.as_obj().ok_or_else(|| MirageError::new("W001_MANIFEST", "Expected cells object"))?;
+    let obj = jv
+        .as_obj()
+        .ok_or_else(|| MirageError::new("W001_MANIFEST", "Expected cells object"))?;
     let mut out = BTreeMap::new();
     for (k, v) in obj {
         out.insert(k.clone(), json_to_str_vec(v)?);
@@ -148,10 +167,10 @@ fn json_to_cells(jv: &JsonVal) -> Result<BTreeMap<String, Vec<String>>, MirageEr
 pub fn sorted_scar_ids(scars: &[JsonVal]) -> Vec<String> {
     let mut set = BTreeSet::new();
     for s in scars {
-        if let Some(id) = s.get("scar_id").and_then(|v| v.as_str()) {
-            if !id.is_empty() {
-                set.insert(id.to_string());
-            }
+        if let Some(id) = s.get("scar_id").and_then(|v| v.as_str())
+            && !id.is_empty()
+        {
+            set.insert(id.to_string());
         }
     }
     set.into_iter().collect()
@@ -163,7 +182,9 @@ pub struct WorldStore {
 
 impl WorldStore {
     pub fn open(dir: &Path) -> Self {
-        Self { root: dir.join(".mirage") }
+        Self {
+            root: dir.join(".mirage"),
+        }
     }
 
     pub fn dir(&self) -> &Path {
@@ -202,35 +223,55 @@ impl WorldStore {
 
     pub fn load_schema(&self, schema_hash: &str) -> Result<Schema, MirageError> {
         let path = self.root.join("cas").join(format!("{schema_hash}.mirs"));
-        let bytes = fs::read(&path)
-            .map_err(|e| MirageError::new("W002_NOT_INIT", format!("Read schema CAS failed: {e}")))?;
+        let bytes = fs::read(&path).map_err(|e| {
+            MirageError::new("W002_NOT_INIT", format!("Read schema CAS failed: {e}"))
+        })?;
         let actual = domain_hash_hex("mirage.schema.v1", &bytes);
         if actual != schema_hash {
-            return Err(MirageError::new("C012_HASH_MISMATCH", "Schema CAS hash mismatch"));
+            return Err(MirageError::new(
+                "C012_HASH_MISMATCH",
+                "Schema CAS hash mismatch",
+            ));
         }
         decode_schema_bytes(&bytes)
     }
 
     pub fn put_brick(&self, brick: &CanonicalBrick) -> Result<(), MirageError> {
         assert!(brick.merkle_hash.len() == 64);
-        let bytes = encode_brick_bytes(&brick.param_types, &brick.return_ty, &brick.contract, &brick.body);
-        let bin_path = self.root.join("cas").join(format!("{}.mirb", brick.merkle_hash));
+        let bytes = encode_brick_bytes(
+            &brick.param_types,
+            &brick.return_ty,
+            &brick.contract,
+            &brick.body,
+        );
+        let bin_path = self
+            .root
+            .join("cas")
+            .join(format!("{}.mirb", brick.merkle_hash));
         if !bin_path.exists() {
             atomic_write_bytes(&bin_path, &bytes)?;
         }
         let labels = BrickLabels::from_brick(brick);
-        let lbl_path = self.root.join("cas").join(format!("{}.labels.json", brick.merkle_hash));
+        let lbl_path = self
+            .root
+            .join("cas")
+            .join(format!("{}.labels.json", brick.merkle_hash));
         atomic_write_json(&lbl_path, &labels.to_json())?;
         Ok(())
     }
 
     pub fn load_brick(&self, hash: &str) -> Result<CanonicalBrick, MirageError> {
         let bin_path = self.root.join("cas").join(format!("{hash}.mirb"));
-        let bytes = fs::read(&bin_path)
-            .map_err(|e| MirageError::new("W008_CAS_MISS", format!("Missing CAS brick '{hash}': {e}")))?;
+        let bytes = fs::read(&bin_path).map_err(|e| {
+            MirageError::new("W008_CAS_MISS", format!("Missing CAS brick '{hash}': {e}"))
+        })?;
         let lbl_path = self.root.join("cas").join(format!("{hash}.labels.json"));
-        let lbl_raw = fs::read_to_string(&lbl_path)
-            .map_err(|e| MirageError::new("W008_CAS_MISS", format!("Missing label sidecar '{hash}': {e}")))?;
+        let lbl_raw = fs::read_to_string(&lbl_path).map_err(|e| {
+            MirageError::new(
+                "W008_CAS_MISS",
+                format!("Missing label sidecar '{hash}': {e}"),
+            )
+        })?;
         let labels = BrickLabels::from_json(&parse_json(&lbl_raw)?)?;
         decode_canonical_brick(&bytes, hash, &labels)
     }
@@ -266,8 +307,9 @@ impl WorldStore {
     }
 
     pub fn load_manifest(&self) -> Result<WorldManifest, MirageError> {
-        let raw = fs::read_to_string(self.root.join("world.json"))
-            .map_err(|e| MirageError::new("W002_NOT_INIT", format!("Read world.json failed: {e}")))?;
+        let raw = fs::read_to_string(self.root.join("world.json")).map_err(|e| {
+            MirageError::new("W002_NOT_INIT", format!("Read world.json failed: {e}"))
+        })?;
         WorldManifest::from_json(&parse_json(&raw)?)
     }
 
@@ -276,8 +318,9 @@ impl WorldStore {
     }
 
     pub fn load_snapshot(&self) -> Result<JsonVal, MirageError> {
-        let raw = fs::read_to_string(self.root.join("snapshot.json"))
-            .map_err(|e| MirageError::new("W002_NOT_INIT", format!("Read snapshot.json failed: {e}")))?;
+        let raw = fs::read_to_string(self.root.join("snapshot.json")).map_err(|e| {
+            MirageError::new("W002_NOT_INIT", format!("Read snapshot.json failed: {e}"))
+        })?;
         parse_json(&raw)
     }
 
@@ -299,7 +342,10 @@ impl WorldStore {
     pub fn append_scar_locked(&self, scar: JsonVal) -> Result<(usize, bool), MirageError> {
         let new_id = scar.get("scar_id").and_then(|v| v.as_str()).unwrap_or("");
         let mut scars = self.load_scars()?;
-        if scars.iter().any(|s| s.get("scar_id").and_then(|v| v.as_str()) == Some(new_id)) {
+        if scars
+            .iter()
+            .any(|s| s.get("scar_id").and_then(|v| v.as_str()) == Some(new_id))
+        {
             return Ok((scars.len(), false));
         }
         scars.push(scar);
@@ -346,7 +392,10 @@ impl WorldStore {
         self.append_wal("STAGE", m, &ids)
     }
 
-    pub fn commit_candidate(&self, next_snapshot: Option<&JsonVal>) -> Result<WorldManifest, MirageError> {
+    pub fn commit_candidate(
+        &self,
+        next_snapshot: Option<&JsonVal>,
+    ) -> Result<WorldManifest, MirageError> {
         let _guard = self.lock()?;
         let mut m = self.load_manifest()?;
         let cur_scars = self.current_scar_ids()?;
@@ -387,12 +436,16 @@ impl WorldStore {
         let _guard = self.lock()?;
         let mut m = self.load_manifest()?;
         let Some(ph) = m.prev_active_hashes.take() else {
-            return Err(MirageError::new("W005_NO_REWIND", "No previous committed checkpoint available for rewind"));
+            return Err(MirageError::new(
+                "W005_NO_REWIND",
+                "No previous committed checkpoint available for rewind",
+            ));
         };
         let prev_snap_path = self.root.join("snapshot_prev.json");
         if prev_snap_path.exists() {
-            let prev_raw = fs::read_to_string(&prev_snap_path)
-                .map_err(|e| MirageError::new("W005_NO_REWIND", format!("Read snapshot_prev failed: {e}")))?;
+            let prev_raw = fs::read_to_string(&prev_snap_path).map_err(|e| {
+                MirageError::new("W005_NO_REWIND", format!("Read snapshot_prev failed: {e}"))
+            })?;
             let prev_snap = parse_json(&prev_raw)?;
             atomic_write_json(&self.root.join("snapshot.json"), &prev_snap)?;
         }
@@ -424,7 +477,12 @@ impl WorldStore {
         Ok(out)
     }
 
-    fn append_wal(&self, op: &str, m: &WorldManifest, scar_ids: &[String]) -> Result<(), MirageError> {
+    fn append_wal(
+        &self,
+        op: &str,
+        m: &WorldManifest,
+        scar_ids: &[String],
+    ) -> Result<(), MirageError> {
         let fuzz_ok = m.fuzz_passed_hashes.as_ref() == Some(&m.candidate_hashes)
             && m.fuzz_passed_scars.as_ref() == Some(&scar_ids.to_vec());
         append_jsonl(
@@ -442,7 +500,10 @@ impl WorldStore {
                         None => JsonVal::Null,
                     },
                 ),
-                ("scar_ids", JsonVal::Arr(scar_ids.iter().cloned().map(JsonVal::Str).collect())),
+                (
+                    "scar_ids",
+                    JsonVal::Arr(scar_ids.iter().cloned().map(JsonVal::Str).collect()),
+                ),
                 ("ts_ms", JsonVal::Int(now_unix_ms())),
             ]),
         )

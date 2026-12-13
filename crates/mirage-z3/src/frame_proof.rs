@@ -40,15 +40,36 @@ fn smt_val_eq(a: &SmtVal, b: &SmtVal) -> Option<String> {
                 let vy = my.get(k)?;
                 parts.push(smt_val_eq(vx, vy)?);
             }
-            if parts.is_empty() { Some("true".to_string()) } else { Some(format!("(and {})", parts.join(" "))) }
+            if parts.is_empty() {
+                Some("true".to_string())
+            } else {
+                Some(format!("(and {})", parts.join(" ")))
+            }
         }
-        (SmtVal::Opt { is_some: ix, val: vx }, SmtVal::Opt { is_some: iy, val: vy }) => {
+        (
+            SmtVal::Opt {
+                is_some: ix,
+                val: vx,
+            },
+            SmtVal::Opt {
+                is_some: iy,
+                val: vy,
+            },
+        ) => {
             let veq = smt_val_eq(vx, vy)?;
             Some(format!("(and (= {ix} {iy}) (=> {ix} {veq}))"))
         }
         (
-            SmtVal::Res { is_ok: ix, ok_v: ox, err_v: ex },
-            SmtVal::Res { is_ok: iy, ok_v: oy, err_v: ey },
+            SmtVal::Res {
+                is_ok: ix,
+                ok_v: ox,
+                err_v: ex,
+            },
+            SmtVal::Res {
+                is_ok: iy,
+                ok_v: oy,
+                err_v: ey,
+            },
         ) => {
             let oeq = smt_val_eq(ox, oy)?;
             let eeq = smt_val_eq(ex, ey)?;
@@ -58,7 +79,12 @@ fn smt_val_eq(a: &SmtVal, b: &SmtVal) -> Option<String> {
     }
 }
 
-fn frame_rep(status: &str, equiv: bool, witness: BTreeMap<String, JsonVal>, t0: Instant) -> FrameProofReport {
+fn frame_rep(
+    status: &str,
+    equiv: bool,
+    witness: BTreeMap<String, JsonVal>,
+    t0: Instant,
+) -> FrameProofReport {
     FrameProofReport {
         status: status.to_string(),
         proven_equivalent: equiv,
@@ -76,19 +102,35 @@ pub fn prove_frame_equivalence_z3(
 ) -> Result<FrameProofReport, MirageError> {
     let t0 = Instant::now();
     if old_brick.merkle_hash == new_brick.merkle_hash {
-        return Ok(frame_rep("IDENTICAL_MERKLE_HASH", true, BTreeMap::new(), t0));
+        return Ok(frame_rep(
+            "IDENTICAL_MERKLE_HASH",
+            true,
+            BTreeMap::new(),
+            t0,
+        ));
     }
-    if old_brick.param_types != new_brick.param_types || old_brick.return_ty != new_brick.return_ty {
+    if old_brick.param_types != new_brick.param_types || old_brick.return_ty != new_brick.return_ty
+    {
         return Ok(frame_rep("SIGNATURE_CHANGED", false, BTreeMap::new(), t0));
     }
     let mut ctx = SmtCtx::new(schema, all_bricks);
-    for (idx, (pname, pty)) in old_brick.param_names.iter().zip(old_brick.param_types.iter()).enumerate() {
+    for (idx, (pname, pty)) in old_brick
+        .param_names
+        .iter()
+        .zip(old_brick.param_types.iter())
+        .enumerate()
+    {
         let sym = mangle_param(idx, pname);
         ctx.mangled_to_orig.insert(sym.clone(), pname.clone());
         let sv = ctx.declare_ty(&sym, pty, "true");
         ctx.env.push(sv);
     }
-    for req in old_brick.contract.requires.iter().chain(new_brick.contract.requires.iter()) {
+    for req in old_brick
+        .contract
+        .requires
+        .iter()
+        .chain(new_brick.contract.requires.iter())
+    {
         if let Some(ra) = ctx.encode(req, "true").as_atom() {
             ctx.assumes.push(ra.to_string());
         }
@@ -99,11 +141,18 @@ pub fn prove_frame_equivalence_z3(
         return Ok(frame_rep("UNSUPPORTED_OPAQUE", false, BTreeMap::new(), t0));
     };
     let mut script = build_base_smt(&ctx);
-    script.push_str(&format!("(assert (not {eq_expr}))\n(check-sat)\n(get-model)\n"));
+    script.push_str(&format!(
+        "(assert (not {eq_expr}))\n(check-sat)\n(get-model)\n"
+    ));
     let resp = run_z3_smt2(&script, timeout_ms)?;
     match resp.status {
         Z3Status::Unsat => Ok(frame_rep("PROVEN_EQUIVALENT", true, BTreeMap::new(), t0)),
-        Z3Status::Sat => Ok(frame_rep("DIVERGENCE_WITNESS", false, remap_model(resp.model, &ctx.mangled_to_orig), t0)),
+        Z3Status::Sat => Ok(frame_rep(
+            "DIVERGENCE_WITNESS",
+            false,
+            remap_model(resp.model, &ctx.mangled_to_orig),
+            t0,
+        )),
         Z3Status::Unknown => Ok(frame_rep("UNKNOWN", false, BTreeMap::new(), t0)),
     }
 }

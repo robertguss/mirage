@@ -59,7 +59,10 @@ pub fn cmd_check(
         .collect();
     Ok(JsonVal::obj(vec![
         ("ok", JsonVal::Bool(all_ok)),
-        ("schema_hash", JsonVal::Str(compute_schema_hash(&checked.schema))),
+        (
+            "schema_hash",
+            JsonVal::Str(compute_schema_hash(&checked.schema)),
+        ),
         ("bricks", JsonVal::Arr(brick_reports)),
         ("holes", JsonVal::Arr(holes_json)),
     ]))
@@ -67,16 +70,25 @@ pub fn cmd_check(
 
 pub fn cmd_eval(src: &str, brick_name: &str, args_json: &str) -> Result<JsonVal, MirageError> {
     let checked = check_source(src, None, None, &CheckOptions { allow_holes: false })?;
-    let brick = checked
-        .bricks
-        .get(brick_name)
-        .ok_or_else(|| MirageError::new("E011_UNKNOWN_BRICK", format!("Brick '{brick_name}' not found")))?;
+    let brick = checked.bricks.get(brick_name).ok_or_else(|| {
+        MirageError::new(
+            "E011_UNKNOWN_BRICK",
+            format!("Brick '{brick_name}' not found"),
+        )
+    })?;
     let parsed = parse_json(args_json)?;
     let arr = parsed
         .as_arr()
         .ok_or_else(|| MirageError::new("E002_JSON_DECODE", "eval args must be a JSON array"))?;
     if arr.len() != brick.param_types.len() {
-        return Err(MirageError::new("T011_ARITY", format!("Expected {} args, got {}", brick.param_types.len(), arr.len())));
+        return Err(MirageError::new(
+            "T011_ARITY",
+            format!(
+                "Expected {} args, got {}",
+                brick.param_types.len(),
+                arr.len()
+            ),
+        ));
     }
     let mut vals = Vec::with_capacity(arr.len());
     for (jv, ty) in arr.iter().zip(brick.param_types.iter()) {
@@ -128,7 +140,10 @@ fn register_box_bricks(
         let brick = select_entry_brick(checked, box_id)?;
         active_hashes.insert(box_id.to_string(), brick.merkle_hash.clone());
         if let Some((cell, _)) = box_id.split_once('.') {
-            cells.entry(cell.to_string()).or_default().push(box_id.to_string());
+            cells
+                .entry(cell.to_string())
+                .or_default()
+                .push(box_id.to_string());
         }
     }
     Ok(())
@@ -146,7 +161,12 @@ pub fn cmd_world_init(
     let mut cells = BTreeMap::new();
     let mut compiled_bricks = base.bricks.clone();
     for (box_id, bsrc) in boxes {
-        let checked = check_source(bsrc, Some(&base.schema), Some(&compiled_bricks), &CheckOptions { allow_holes: false })?;
+        let checked = check_source(
+            bsrc,
+            Some(&base.schema),
+            Some(&compiled_bricks),
+            &CheckOptions { allow_holes: false },
+        )?;
         register_box_bricks(&store, box_id, &checked, &mut active_hashes, &mut cells)?;
         for b in checked.bricks.values() {
             compiled_bricks.insert(b.name.clone(), b.clone());
@@ -181,7 +201,10 @@ pub fn cmd_world_status(dir: &Path) -> Result<JsonVal, MirageError> {
         ("ok", JsonVal::Bool(true)),
         ("version", JsonVal::Int(m.version)),
         ("scars_count", JsonVal::Int(scars.len() as i64)),
-        ("scar_ids", JsonVal::Arr(ids.into_iter().map(JsonVal::Str).collect())),
+        (
+            "scar_ids",
+            JsonVal::Arr(ids.into_iter().map(JsonVal::Str).collect()),
+        ),
         ("manifest", m.to_json()),
     ]))
 }
@@ -190,26 +213,29 @@ fn select_entry_brick<'a>(
     checked: &'a CheckedModule,
     box_id: &str,
 ) -> Result<&'a CanonicalBrick, MirageError> {
-    if checked.brick_order.iter().any(|n| n == box_id) {
-        if let Some(b) = checked.bricks.get(box_id) {
-            return Ok(b);
-        }
+    if checked.brick_order.iter().any(|n| n == box_id)
+        && let Some(b) = checked.bricks.get(box_id)
+    {
+        return Ok(b);
     }
-    if let Some((_, short_name)) = box_id.split_once('.') {
-        if checked.brick_order.iter().any(|n| n == short_name) {
-            if let Some(b) = checked.bricks.get(short_name) {
-                return Ok(b);
-            }
-        }
+    if let Some((_, short_name)) = box_id.split_once('.')
+        && checked.brick_order.iter().any(|n| n == short_name)
+        && let Some(b) = checked.bricks.get(short_name)
+    {
+        return Ok(b);
     }
-    let last_name = checked
-        .brick_order
-        .last()
-        .ok_or_else(|| MirageError::new("W006_NO_BRICK", format!("No brick found for box '{box_id}'")))?;
-    checked
-        .bricks
-        .get(last_name)
-        .ok_or_else(|| MirageError::new("W006_NO_BRICK", format!("Missing entry brick '{last_name}'")))
+    let last_name = checked.brick_order.last().ok_or_else(|| {
+        MirageError::new(
+            "W006_NO_BRICK",
+            format!("No brick found for box '{box_id}'"),
+        )
+    })?;
+    checked.bricks.get(last_name).ok_or_else(|| {
+        MirageError::new(
+            "W006_NO_BRICK",
+            format!("Missing entry brick '{last_name}'"),
+        )
+    })
 }
 
 fn verify_or_err(
@@ -221,14 +247,16 @@ fn verify_or_err(
     let z3_json = zrep.to_json();
     if !zrep.ok {
         let mut err = MirageError::new(
-            zrep.failed_code.unwrap_or_else(|| "Z020_POSTCONDITION".to_string()),
-            zrep.failed_desc.unwrap_or_else(|| "Z3 verification failed".to_string()),
+            zrep.failed_code
+                .unwrap_or_else(|| "Z020_POSTCONDITION".to_string()),
+            zrep.failed_desc
+                .unwrap_or_else(|| "Z3 verification failed".to_string()),
         )
         .with_details(z3_json);
-        if let Some(sp) = zrep.failed_span {
-            if sp.is_known() {
-                err = err.with_span(sp.line, sp.col);
-            }
+        if let Some(sp) = zrep.failed_span
+            && sp.is_known()
+        {
+            err = err.with_span(sp.line, sp.col);
         }
         return Err(err);
     }
@@ -253,16 +281,15 @@ pub fn cmd_world_scope(dir: &Path, box_id: &str) -> Result<JsonVal, MirageError>
     let projected = project_brick_r4(&brick);
     let cell = m.cell_of_slot(box_id).map(String::from);
     let mut sibling_sigs = Vec::new();
-    if let Some(cname) = &cell {
-        if let Some(slots) = m.cells.get(cname) {
-            for sid in slots {
-                if sid != box_id {
-                    if let Some(sh) = m.candidate_hashes.get(sid) {
-                        if let Ok(sb) = store.load_brick(sh) {
-                            sibling_sigs.push(JsonVal::Str(project_brick_signature_r4(&sb)));
-                        }
-                    }
-                }
+    if let Some(cname) = &cell
+        && let Some(slots) = m.cells.get(cname)
+    {
+        for sid in slots {
+            if sid != box_id
+                && let Some(sh) = m.candidate_hashes.get(sid)
+                && let Ok(sb) = store.load_brick(sh)
+            {
+                sibling_sigs.push(JsonVal::Str(project_brick_signature_r4(&sb)));
             }
         }
     }
@@ -313,7 +340,12 @@ fn relink_dependents(
             let proj = project_brick_r4(&pbrick);
             let mut dep_env = all_bricks.clone();
             dep_env.remove(&pbrick.name);
-            let rechecked = check_source(&proj, Some(schema), Some(&dep_env), &CheckOptions { allow_holes: false })?;
+            let rechecked = check_source(
+                &proj,
+                Some(schema),
+                Some(&dep_env),
+                &CheckOptions { allow_holes: false },
+            )?;
             let nb = select_entry_brick(&rechecked, &slot_id)?.clone();
             if run_z3 {
                 let _ = verify_or_err(&nb, schema, &rechecked.bricks)?;
@@ -330,7 +362,12 @@ fn relink_dependents(
     Ok(())
 }
 
-pub fn cmd_world_swap(dir: &Path, box_id: &str, new_src: &str, run_z3: bool) -> Result<JsonVal, MirageError> {
+pub fn cmd_world_swap(
+    dir: &Path,
+    box_id: &str,
+    new_src: &str,
+    run_z3: bool,
+) -> Result<JsonVal, MirageError> {
     let store = WorldStore::open(dir);
     let _guard = store.lock()?;
     let mut m = store.load_manifest()?;
@@ -343,7 +380,12 @@ pub fn cmd_world_swap(dir: &Path, box_id: &str, new_src: &str, run_z3: bool) -> 
     let old_brick = store.load_brick(&old_hash)?;
     let mut peers = store.load_bricks_map(&m.candidate_hashes)?;
     peers.remove(&old_brick.name);
-    let checked = check_source(new_src, Some(&schema), Some(&peers), &CheckOptions { allow_holes: false })?;
+    let checked = check_source(
+        new_src,
+        Some(&schema),
+        Some(&peers),
+        &CheckOptions { allow_holes: false },
+    )?;
     let brick = select_entry_brick(&checked, box_id)?.clone();
     let z3_json = if run_z3 {
         verify_or_err(&brick, &schema, &checked.bricks)?
@@ -353,7 +395,8 @@ pub fn cmd_world_swap(dir: &Path, box_id: &str, new_src: &str, run_z3: bool) -> 
     for b in checked.bricks.values() {
         store.put_brick(b)?;
     }
-    m.candidate_hashes.insert(box_id.to_string(), brick.merkle_hash.clone());
+    m.candidate_hashes
+        .insert(box_id.to_string(), brick.merkle_hash.clone());
     relink_dependents(&store, &mut m, &schema, box_id, &old_brick, &brick, run_z3)?;
     m.fuzz_passed_hashes = None;
     m.fuzz_passed_scars = None;
@@ -405,6 +448,29 @@ fn gen_slot_event(
     None
 }
 
+fn decode_event_args(
+    raw_args: &[JsonVal],
+    brick: &CanonicalBrick,
+    schema: &Schema,
+) -> Result<Vec<Value>, String> {
+    let mut vals = Vec::with_capacity(brick.param_types.len());
+    for (jv, ty) in raw_args.iter().zip(brick.param_types.iter()) {
+        vals.push(Value::from_json(jv, ty, schema).map_err(|e| e.code)?);
+    }
+    if vals.len() != brick.param_types.len() {
+        return Err("T011_ARITY".to_string());
+    }
+    Ok(vals)
+}
+
+fn fail_trace(inv: String, causal_trace: Vec<TraceStep>) -> TraceRunOutcome {
+    TraceRunOutcome {
+        ok: false,
+        invariant: Some(inv),
+        causal_trace,
+    }
+}
+
 fn eval_fuzz_trace(
     events: &[JsonVal],
     check_inv: bool,
@@ -418,44 +484,29 @@ fn eval_fuzz_trace(
             continue;
         };
         let Some(brick) = slot_bricks.get(slot_id) else {
-            return TraceRunOutcome {
-                ok: false,
-                invariant: Some(format!("INV_UNKNOWN_BOX_{slot_id}")),
-                causal_trace: trace,
-            };
+            return fail_trace(format!("INV_UNKNOWN_BOX_{slot_id}"), trace);
         };
         let empty = Vec::new();
         let raw_args = ev.get("args").and_then(|v| v.as_arr()).unwrap_or(&empty);
-        let mut vals = Vec::with_capacity(brick.param_types.len());
-        for (jv, ty) in raw_args.iter().zip(brick.param_types.iter()) {
-            match Value::from_json(jv, ty, schema) {
-                Ok(v) => vals.push(v),
-                Err(e) => {
-                    return TraceRunOutcome { ok: false, invariant: Some(e.code), causal_trace: trace };
-                }
-            }
-        }
-        if vals.len() != brick.param_types.len() {
-            return TraceRunOutcome { ok: false, invariant: Some("T011_ARITY".to_string()), causal_trace: trace };
-        }
+        let vals = match decode_event_args(raw_args, brick, schema) {
+            Ok(v) => v,
+            Err(code) => return fail_trace(code, trace),
+        };
         if !eval_brick_requires(brick, &vals, all_bricks).unwrap_or(false) {
             continue;
         }
         match eval_brick_metered(brick, vals.clone(), all_bricks) {
             Ok((out_val, _)) => {
-                let out_json = out_val.to_json();
                 trace.push(TraceStep {
                     step,
                     box_id: slot_id.to_string(),
                     input: JsonVal::Arr(raw_args.to_vec()),
-                    output: out_json,
+                    output: out_val.to_json(),
                 });
-                if check_inv && !eval_brick_ensures(brick, &vals, &out_val, all_bricks).unwrap_or(false) {
-                    return TraceRunOutcome {
-                        ok: false,
-                        invariant: Some(format!("INV_ENSURES_{slot_id}")),
-                        causal_trace: trace,
-                    };
+                if check_inv
+                    && !eval_brick_ensures(brick, &vals, &out_val, all_bricks).unwrap_or(false)
+                {
+                    return fail_trace(format!("INV_ENSURES_{slot_id}"), trace);
                 }
             }
             Err(e) => {
@@ -465,11 +516,15 @@ fn eval_fuzz_trace(
                     input: JsonVal::Arr(raw_args.to_vec()),
                     output: e.to_json(),
                 });
-                return TraceRunOutcome { ok: false, invariant: Some(e.code), causal_trace: trace };
+                return fail_trace(e.code, trace);
             }
         }
     }
-    TraceRunOutcome { ok: true, invariant: None, causal_trace: trace }
+    TraceRunOutcome {
+        ok: true,
+        invariant: None,
+        causal_trace: trace,
+    }
 }
 
 pub fn cmd_world_fuzz(
@@ -489,7 +544,10 @@ pub fn cmd_world_fuzz(
     let targets: Vec<String> = match box_filter {
         Some(b) => {
             if !slot_bricks.contains_key(b) {
-                return Err(MirageError::new("W007_UNKNOWN_BOX", format!("Unknown box '{b}'")));
+                return Err(MirageError::new(
+                    "W007_UNKNOWN_BOX",
+                    format!("Unknown box '{b}'"),
+                ));
             }
             vec![b.to_string()]
         }
@@ -660,13 +718,23 @@ pub fn cmd_world_why_not(
         Some(w) => Some(parse_json(w)?),
         None => None,
     };
-    let cf = analyze_why_not_z3(&brick, raw_args, want_val.as_ref(), &schema, &all_bricks, None)?;
+    let cf = analyze_why_not_z3(
+        &brick,
+        raw_args,
+        want_val.as_ref(),
+        &schema,
+        &all_bricks,
+        None,
+    )?;
     Ok(JsonVal::obj(vec![
         ("ok", JsonVal::Bool(true)),
         ("box", JsonVal::Str(box_id.to_string())),
         ("requires_ok", JsonVal::Bool(req_ok)),
         ("actual_output", actual_out),
-        ("causal_branches", JsonVal::Arr(branches.iter().map(|b| b.to_json()).collect())),
+        (
+            "causal_branches",
+            JsonVal::Arr(branches.iter().map(|b| b.to_json()).collect()),
+        ),
         ("why_not", cf.to_json()),
     ]))
 }
@@ -687,11 +755,17 @@ pub fn cmd_world_diff_reality(
             all_bricks.insert(k, v);
         }
         for (slot_id, cand_h) in &m.candidate_hashes {
-            if let Some(bf) = box_filter {
-                if slot_id != bf { continue; }
+            if let Some(bf) = box_filter
+                && slot_id != bf
+            {
+                continue;
             }
-            let Some(act_h) = m.active_hashes.get(slot_id) else { continue };
-            if box_filter.is_none() && act_h == cand_h { continue; }
+            let Some(act_h) = m.active_hashes.get(slot_id) else {
+                continue;
+            };
+            if box_filter.is_none() && act_h == cand_h {
+                continue;
+            }
             let old_b = store.load_brick(act_h)?;
             let new_b = store.load_brick(cand_h)?;
             let rep = prove_frame_equivalence_z3(&old_b, &new_b, &schema, &all_bricks, None)?;
@@ -705,10 +779,15 @@ pub fn cmd_world_diff_reality(
     ]))
 }
 
-pub fn cmd_world_clone(src_dir: &Path, dst_dir: &Path, scrub_pii: bool) -> Result<JsonVal, MirageError> {
+pub fn cmd_world_clone(
+    src_dir: &Path,
+    dst_dir: &Path,
+    scrub_pii: bool,
+) -> Result<JsonVal, MirageError> {
     clone_world(src_dir, dst_dir, scrub_pii)
 }
 
 pub fn read_text_file(path: &str) -> Result<String, MirageError> {
-    fs::read_to_string(path).map_err(|e| MirageError::new("IO009_READ", format!("Failed reading '{path}': {e}")))
+    fs::read_to_string(path)
+        .map_err(|e| MirageError::new("IO009_READ", format!("Failed reading '{path}': {e}")))
 }

@@ -69,7 +69,11 @@ impl MirageError {
 impl fmt::Display for MirageError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.span {
-            Some(sp) => write!(f, "{} ({}:{}): {}", self.code, sp.line, sp.col, self.message),
+            Some(sp) => write!(
+                f,
+                "{} ({}:{}): {}",
+                self.code, sp.line, sp.col, self.message
+            ),
             None => write!(f, "{}: {}", self.code, self.message),
         }
     }
