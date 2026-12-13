@@ -14,9 +14,9 @@ PostgreSQL or SQLite can own your rows. Existing HTTP servers and frontend views
   - `mirage-lang`: `R4-E2` lexer/parser/checker (`guard`, `..base` record spread, `Int[LO..=HI]` bounds, `Option<T>`, `Result<T, E>`, bounded `for ... with` loops) plus Layer-1 membranes (`Trusted<T>`/`Untrusted<T>` CaMeL taint, `Pii<T>` non-interference, linear `Budget`, zero ambient capabilities).
   - `mirage-ir`: Canonical binary `.mirb`/`.mirs` IR with de Bruijn alpha-equivalent SHA-256 Merkle hashing.
   - `mirage-z3`: Modular-contract Z3 verifier, `o1 != o2` Loose-Spec ambiguity prober (`spec-probe`), MaxSMT counterfactual diagnostics (`why-not`), `frame_proof`, and `rule_audit`.
-  - `mirage-world` & `mirage-cli`: Content-addressed store, Two-Sector `mirage serve` HTTP daemon, 15-tool MCP server, VOPR fuzzer, and append-only Scar replay.
-  - *(Code/CLI identifiers currently use `brick`, `box`, `world`, and `cable`; see [`docs/glossary.md`](docs/glossary.md) for the exact code-to-concept map.)*
-- **Formal artifacts ([`specs/`](specs/)):** `MirageCore` Lean 4 core (18 axiom-clean theorems + 1,000-case differential oracle against Rust) and `OrganismLifecycle.tla` TLA+ lifecycle model + trace validator. Known verification and runtime debt is tracked openly in [`docs/ROADMAP.md`](docs/ROADMAP.md) (`Phase 1`).
+  - `mirage-world` & `mirage-cli`: Crash-safe content-addressed store, Two-Sector `mirage serve` HTTP daemon (`--admin-token` / `MIRAGE_ADMIN_TOKEN`), 21-tool MCP server, VOPR fuzzer, stateful causal trajectory replay, Scoped Obligations (`mirage obligate`), distinguishing-history escalation (`mirage diff-histories`), and cross-stack consumer impact manifests (`mirage impact`).
+  - *(Existing code/CLI identifiers currently retain `brick`, `box`, and `world`; see [`docs/glossary.md`](docs/glossary.md) for the exact code-to-concept map.)*
+- **Formal artifacts ([`specs/`](specs/)):** Zero-`sorry` `MirageCore` Lean 4 proofs (`2,484` verified theorems, `1,402` decoded call checks, `1,454`-case Z3 differential oracle against Rust), `OrganismLifecycle.tla` + crash/recovery/admission TLC models (`6` positive + `17` negative configs + Rust daemon trace validator), and `32` verified Kani harnesses (`12` in `mirage-ir`, `20` in `mirage-world`).
 - **Quick local verification (requires Rust toolchain + `z3` on `PATH`):**
   ```bash
   cargo fmt --all -- --check
@@ -30,10 +30,10 @@ PostgreSQL or SQLite can own your rows. Existing HTTP servers and frontend views
 
 [`docs/ROADMAP.md`](docs/ROADMAP.md) is the single source of truth. Waves 3–6 physics/compiler expansion, local RL training, `Path C` absorption, and Rails archaeology are frozen in [`docs/archive/horizon.md`](docs/archive/horizon.md) until Phase 3 ships.
 
-1. **Phase 0 — Identity Alignment, Repo Pruning & CI Gate:** Single-voiced Direction A docs, truthful code vocabulary mapping, green `cargo fmt` + `clippy -D warnings`, and automated `.github/workflows/ci.yml`.
-2. **Phase 1 — Close Verification, Soundness & Runtime Debt:** Zero-`sorry` `specs/lean/` hygiene, fix live `NoUncommittedScarLeak` TLA+ violation, harden `OrganismRuntime` WAL reload & `excise_event`, fix `frame_proof` / `rule_audit` / type-directed PII scrubbing, and audit unwired code.
-3. **Phase 2 — Executable Scoped Obligations & Cross-Stack Impact Loop:** Promote stateful causal replay, authority-scoped obligations + positive capability witnesses, distinguishing-history escalation, and declarative cross-stack consumer probes out of one-off scripts into `mirage` CLI/MCP.
-4. **Phase 3 — Single Real Dogfood Application:** Evolve one real polyglot application (SQLite + HTTP + Mirage) across 5 requirement changes with memoryless fresh agents and measure Mirage against a plain-repo baseline.
+1. **Phase 0 — Identity Alignment, Repo Pruning & CI Gate (Complete):** Single-voiced Direction A docs, truthful code vocabulary mapping, green `cargo fmt` + `clippy -D warnings`, and automated `.github/workflows/ci.yml`.
+2. **Phase 1 — Close Verification, Soundness & Runtime Debt (Complete):** Zero-`sorry` `specs/lean/` hygiene, `NoUncommittedScarLeak` fix, crash-safe `OrganismRuntime` WAL reload & `excise_event`, `frame_proof` / `rule_audit` / type-directed PII scrubbing fixes, YAGNI dead-code removal, and 32 Kani harnesses.
+3. **Phase 2 — Executable Scoped Obligations & Cross-Stack Impact Loop (Complete):** Stateful causal trajectory replay, first-class Scoped Obligations (`mirage obligate`), bounded BFS + stateful WAL distinguishing-history escalation (`mirage diff-histories`), and declarative cross-stack consumer probes (`mirage impact`) in zero-dep Rust CLI & MCP.
+4. **Phase 3 — Single Real Dogfood Application (Next):** Evolve one real polyglot application (SQLite + HTTP + Mirage) across 5 requirement changes with memoryless fresh agents and measure Mirage against a plain-repo baseline.
 
 ---
 

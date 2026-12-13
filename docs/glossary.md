@@ -180,20 +180,20 @@ Use this translation table whenever moving between conceptual docs and live Rust
 
 These primitives promote the Day-3 findings (`spikes/reservation-promises/`, `spikes/cafe-handoff/`) into first-class `mirage` CLI and MCP capabilities (see [`docs/ROADMAP.md`](ROADMAP.md)):
 
-### Scoped Obligation
-- **Plain English:** A durable, executable promise attached to a capability—combining a replayable causal event history with who authorized it, why it exists, which entities or time window it covers, and a paired positive capability witness.
-- **Technical Mechanics:** Extends raw Scars so replay threads candidate-produced intermediate state across multi-step event sequences (avoiding fixed-input blind spots), carries lifecycle state (`Observed` / `Provisional` / `Authorized` / `Superseded`) + effective scope so policy updates do not trigger autoimmunity, and pairs negative regression checks with positive capability witnesses so blanket-refusal fixes cannot pass.
-- **Status:** Planned (`Phase 2`).
+### Scoped Obligation (`mirage obligate`)
+- **Plain English:** A durable, executable promise attached to a capability—combining a replayable causal event history with who authorized it, why it exists, which slots or tags it covers, and paired positive capability or equivalence checks.
+- **Technical Mechanics:** Stored in `.mirage/obligations.json` (`crates/mirage-world/src/obligation.rs`) and executed via stateful trajectory replay (`trajectory.rs`). Carries lifecycle state (`Observed` / `Provisional` / `Authorized` / `Superseded`), required rationale, scope filters, and three executable kinds (`Forbidden`, `Capability`, `PairedEquivalence`). Only `Authorized` obligations block `mirage fuzz` / `mirage commit`, while `Observed`/`Provisional` obligations surface advisory warnings without autoimmunity.
+- **Status:** Implemented (`0.1.0`, Phase 2).
 
-### Distinguishing History
+### Distinguishing History (`mirage diff-histories`)
 - **Plain English:** The shortest concrete sequence of user-visible events where the currently active rule and a proposed candidate rule disagree—surfaced to the human owner whenever intent is underspecified.
-- **Technical Mechanics:** Compares active and candidate decision rules over reachable stateful histories rather than single-step static inputs alone, isolating the smallest concrete case that forces an explicit owner decision.
-- **Status:** Planned (`Phase 2`).
+- **Technical Mechanics:** Implemented in `crates/mirage-world/src/history_diff.rs` supporting both bounded BFS (`--spec`) over `(active_state, candidate_state)` pairs and stateful WAL replay (default, optional `--visible` paths), projecting declared customer-visible fields and emitting ready-to-admit `Provisional` obligation drafts.
+- **Status:** Implemented (`0.1.0`, Phase 2).
 
 ### Cross-Stack Consumer Impact (`mirage impact`)
 - **Plain English:** Running declarative probes against external views, databases, or services that depend on a Mirage decision rule alongside local Z3 and obligation checks—catching cases where a rule passes every local proof while breaking downstream user experience.
-- **Technical Mechanics:** Generalizes the manual `pickup.ready.json` + `impact.py` manifest from `spikes/cafe-handoff/impact.md` into a first-class verification step executed on candidate proposals.
-- **Status:** Planned (`Phase 2`).
+- **Technical Mechanics:** Implemented in `crates/mirage-world/src/impact.rs`, executing local Z3 proofs, Scoped Obligations, watched-file SHA-256 staleness verification (`--record-hashes`), and zero-dep stdlib HTTP + bounded local command consumer probes from `.mirage/impact.json` (or `--manifest`).
+- **Status:** Implemented (`0.1.0`, Phase 2).
 
 ---
 
