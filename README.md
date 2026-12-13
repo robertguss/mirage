@@ -14,7 +14,7 @@ PostgreSQL or SQLite can own your rows. Existing HTTP servers and frontend views
   - `mirage-lang`: `R4-E2` lexer/parser/checker (`guard`, `..base` record spread, `Int[LO..=HI]` bounds, `Option<T>`, `Result<T, E>`, bounded `for ... with` loops) plus Layer-1 membranes (`Trusted<T>`/`Untrusted<T>` CaMeL taint, `Pii<T>` non-interference, linear `Budget`, zero ambient capabilities).
   - `mirage-ir`: Canonical binary `.mirb`/`.mirs` IR with de Bruijn alpha-equivalent SHA-256 Merkle hashing.
   - `mirage-z3`: Modular-contract Z3 verifier, `o1 != o2` Loose-Spec ambiguity prober (`spec-probe`), MaxSMT counterfactual diagnostics (`why-not`), `frame_proof`, and `rule_audit`.
-  - `mirage-world` & `mirage-cli`: Crash-safe content-addressed store, Two-Sector `mirage serve` HTTP daemon (`--admin-token` / `MIRAGE_ADMIN_TOKEN`), 21-tool MCP server, VOPR fuzzer, stateful causal trajectory replay, Scoped Obligations (`mirage obligate`), distinguishing-history escalation (`mirage diff-histories`), and cross-stack consumer impact manifests (`mirage impact`).
+  - `mirage-world` & `mirage-cli`: Crash-safe content-addressed store, candidate schema evolution (`mirage schema`), Two-Sector `mirage serve` HTTP daemon (`--admin-token` / `MIRAGE_ADMIN_TOKEN`), 22-tool MCP server, VOPR fuzzer, stateful causal trajectory replay, Scoped Obligations (`mirage obligate`), distinguishing-history escalation (`mirage diff-histories`), and cross-stack consumer impact manifests (`mirage impact`).
   - *(Existing code/CLI identifiers currently retain `brick`, `box`, and `world`; see [`docs/glossary.md`](docs/glossary.md) for the exact code-to-concept map.)*
 - **Formal artifacts ([`specs/`](specs/)):** Zero-`sorry` `MirageCore` Lean 4 proofs (`2,484` verified theorems, `1,402` decoded call checks, `1,454`-case Z3 differential oracle against Rust), `OrganismLifecycle.tla` + crash/recovery/admission TLC models (`6` positive + `17` negative configs + Rust daemon trace validator), and `32` verified Kani harnesses (`12` in `mirage-ir`, `20` in `mirage-world`).
 - **Quick local verification (requires Rust toolchain + `z3` on `PATH`):**
@@ -28,12 +28,12 @@ PostgreSQL or SQLite can own your rows. Existing HTTP servers and frontend views
 
 ## Active Roadmap (Direction A: Phases 0–3)
 
-[`docs/ROADMAP.md`](docs/ROADMAP.md) is the single source of truth. Waves 3–6 physics/compiler expansion, local RL training, `Path C` absorption, and Rails archaeology are frozen in [`docs/archive/horizon.md`](docs/archive/horizon.md) until Phase 3 ships.
+[`docs/ROADMAP.md`](docs/ROADMAP.md) is the single source of truth. Waves 3–6 physics/compiler expansion, local RL training, `Path C` absorption, and Rails archaeology remain frozen in [`docs/archive/horizon.md`](docs/archive/horizon.md) following the Phase 3 re-evaluation gate.
 
 1. **Phase 0 — Identity Alignment, Repo Pruning & CI Gate (Complete):** Single-voiced Direction A docs, truthful code vocabulary mapping, green `cargo fmt` + `clippy -D warnings`, and automated `.github/workflows/ci.yml`.
 2. **Phase 1 — Close Verification, Soundness & Runtime Debt (Complete):** Zero-`sorry` `specs/lean/` hygiene, `NoUncommittedScarLeak` fix, crash-safe `OrganismRuntime` WAL reload & `excise_event`, `frame_proof` / `rule_audit` / type-directed PII scrubbing fixes, YAGNI dead-code removal, and 32 Kani harnesses.
 3. **Phase 2 — Executable Scoped Obligations & Cross-Stack Impact Loop (Complete):** Stateful causal trajectory replay, first-class Scoped Obligations (`mirage obligate`), bounded BFS + stateful WAL distinguishing-history escalation (`mirage diff-histories`), and declarative cross-stack consumer probes (`mirage impact`) in zero-dep Rust CLI & MCP.
-4. **Phase 3 — Single Real Dogfood Application (Next):** Evolve one real polyglot application (SQLite + HTTP + Mirage) across 5 requirement changes with memoryless fresh agents and measure Mirage against a plain-repo baseline.
+4. **Phase 3 — Single Real Dogfood Application (Complete):** Added `mirage schema`, built [`apps/daybreak-coffee/`](apps/daybreak-coffee/) + plain control & black-box oracle ([`apps/daybreak-coffee-eval/`](apps/daybreak-coffee-eval/)), ran a 10-session fresh-agent A/B trial across 5 real changes, and published candid cost/proof findings + horizon verdict in [`docs/research/phase3-daybreak-report.md`](docs/research/phase3-daybreak-report.md).
 
 ---
 
@@ -74,6 +74,7 @@ PostgreSQL or SQLite can own your rows. Existing HTTP servers and frontend views
 | [`docs/style.md`](docs/style.md) | Mirage TigerStyle engineering laws (70-line function cap, zero code comments) |
 | [`docs/archive/horizon.md`](docs/archive/horizon.md) | Frozen horizon (Waves 3–6, RL, `Path C`, Rails study) parked until Phase 3 |
 | [`docs/README.md`](docs/README.md) | Full categorized documentation, audit, and research index |
+| [`apps/`](apps/daybreak-coffee/README.md) | Phase 3 dogfood web app (`apps/daybreak-coffee/`) and A/B evaluation harness (`apps/daybreak-coffee-eval/`) |
 | [`crates/`](crates/) | Zero-dependency 6-crate Rust workspace (`mirage-core`, `mirage-ir`, `mirage-lang`, `mirage-z3`, `mirage-world`, `mirage-cli`) |
 | [`specs/`](specs/) | Lean 4 `MirageCore` proofs + differential oracle and TLA+ `OrganismLifecycle` model |
 | [`spikes/`](spikes/) | Empirical harnesses, verbatim JSONL telemetry, grades, and experiment reports |

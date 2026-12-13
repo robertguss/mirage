@@ -195,11 +195,16 @@ These primitives promote the Day-3 findings (`spikes/reservation-promises/`, `sp
 - **Technical Mechanics:** Implemented in `crates/mirage-world/src/impact.rs`, executing local Z3 proofs, Scoped Obligations, watched-file SHA-256 staleness verification (`--record-hashes`), and zero-dep stdlib HTTP + bounded local command consumer probes from `.mirage/impact.json` (or `--manifest`).
 - **Status:** Implemented (`0.1.0`, Phase 2).
 
+### Candidate Schema Evolution (`mirage schema`)
+- **Plain English:** Staging an updated enum/record schema alongside candidate Pure Fns so a running application can evolve types without wiping its existing obligations, scars, or WAL history.
+- **Technical Mechanics:** Stages `candidate_schema_hash` in `WorldStore` (`crates/mirage-world/src/cas.rs`), letting `mirage swap`, `mirage diff-histories`, `mirage fuzz`, and `mirage impact` verify candidate rules against the candidate schema while `commit` promotes it atomically and `rollback`/`rewind` restores the prior schema.
+- **Status:** Implemented (`0.1.0`, Phase 3).
+
 ---
 
 ## 7. Frozen Horizon Concepts (`docs/archive/horizon.md`)
 
-All concepts below are **parked until Phase 3 ships** (see [`docs/archive/horizon.md`](archive/horizon.md)). They remain documented here solely so readers of older design notes (`docs/goat-architecture.md`, `docs/nucleus.md`, `docs/hypotheses.md`, `docs/archive/sacred-cows.md`) know what they mean:
+All concepts below **remain frozen after the Phase 3 re-evaluation gate** (see [`docs/archive/horizon.md`](archive/horizon.md) and [`docs/research/phase3-daybreak-report.md`](research/phase3-daybreak-report.md)). They remain documented here solely so readers of older design notes (`docs/goat-architecture.md`, `docs/nucleus.md`, `docs/hypotheses.md`, `docs/archive/sacred-cows.md`) know what they mean:
 
 ### Liquid Hole / Liquid Cell *(Frozen Horizon)*
 - **Plain English:** An intentional probabilistic AI node (live LLM call) placed inside an Organism to handle novel, messy, or not-yet-automated tasks while strictly caged by CaMeL `Untrusted<T>` and linear `Budget` membranes.

@@ -20,7 +20,7 @@ Mirage fuses the two halves uncovered across its first three days of experiments
 4. **Code and CI are truth:** Every formal claim (`Lean 4`, `TLA+`, `Kani`, `Z3`) and CLI/daemon guarantee must match live code and pass automated CI gates. No unverified checkmarks.
 
 ### Explicit Non-Goals (Frozen in [`docs/archive/horizon.md`](archive/horizon.md))
-To eliminate scope sprawl, the following are **parked until Phase 3 ships**:
+To eliminate scope sprawl, the following remain **frozen after the Phase 3 re-evaluation gate** ([`docs/research/phase3-daybreak-report.md`](research/phase3-daybreak-report.md)):
 - Waves 3–6 physics/compiler expansion (`Noether` conserved types, `Perceus` native/Wasm compilation, `DDEC`, `CompCRC` Liquid Holes, `E-Class` auctions, full `k = 5` red-team campaign).
 - `Path C` absorption of sibling languages (`Mo`, `Dana`, `Rain`, `trusted-ts`).
 - Colab GRPO local model training (`H45`–`H46`) and multi-syntax wire shootouts (`H35`).
@@ -62,15 +62,10 @@ Each phase below is locked at the macro level and will be broken into a dedicate
 
 ### Phase 3 — Single Real Dogfood Application (End-to-End Proof)
 *Replace toy grids and scripted reading pilots with one real evolving polyglot application.*
-- [ ] **Build & evolve one real app through 5 requirement/policy changes:** Take Daybreak Coffee (extended with order recall, queue ordering policy, item modifiers, and staff + customer views) — or a real booking service backed by SQLite + HTTP + Mirage — and evolve it across 5 real changes using fresh, memoryless agents.
-- [ ] **Zero hidden Python harness magic:** Every check, obligation, distinguishing history, and consumer impact verdict must come from `mirage` itself (CLI / daemon / MCP), not a bespoke study driver.
-- [ ] **Falsifiable evaluation bar:** Compare fresh agents using Mirage against a clean plain-repo baseline on:
-  1. Unspecified owner decisions surfaced *before* shipping.
-  2. Pre-change customer obligations preserved across policy revisions and rewrites.
-  3. Cross-view/consumer breakages caught despite passing local checks.
-  4. False rejections of legitimate policy updates (autoimmunity rate).
-  5. Total agent turnaround and maintenance overhead of everything Mirage stores.
-- [ ] **Re-evaluation gate:** Only after Phase 3 passes do we review [`docs/archive/horizon.md`](archive/horizon.md) to decide whether any parked capability (e.g., native compilation, symbolic lifting, or specialized storage) has earned its complexity.
+- [x] **Build & evolve one real app through 5 requirement/policy changes:** Added crash-safe `mirage schema` evolution (`crates/mirage-world`, `mirage-cli`, 22nd MCP tool), built [`apps/daybreak-coffee/`](../apps/daybreak-coffee/) (SQLite + Python stdlib HTTP + HTML/JS views + `mirage serve` + obligations + live DOM consumer probes) alongside a clean plain twin and black-box oracle in [`apps/daybreak-coffee-eval/`](../apps/daybreak-coffee-eval/), and evolved both through 5 real changes (`C1`–`C5`: recall, pause, modifiers + staff-only allergy PII, max-1 recall revision, cold decision/board rewrite) across 10 isolated fresh-agent sessions.
+- [x] **Zero hidden Python harness magic:** Every Z3 check (`65` obligations across `10` refactored bricks), schema evolution, obligation replay (`20` authorized + `16` superseded), distinguishing history (`140`-transition exhaustive BFS equivalence in `C5`), and cross-stack consumer impact verdict came directly from the compiled `mirage` binary.
+- [x] **Falsifiable evaluation bar:** Scored both arms identically with [`apps/daybreak-coffee-eval/oracle.py`](../apps/daybreak-coffee-eval/oracle.py) and published candid results in [`docs/research/phase3-daybreak-report.md`](research/phase3-daybreak-report.md) & [`phase3_ab_summary.json`](../apps/daybreak-coffee-eval/results/phase3_ab_summary.json) (5/5 oracle parity & 2/2 pre-ship escalations on a frontier model; Mirage delivered exhaustive equivalence proofs and explicit obligation supersession audits at `+51%` active time, `+73%` steps, and `2.77×` governance footprint—exposing record-evolution obligation migration and polyglot `Pii<T>` boundaries as the top real bottlenecks).
+- [x] **Re-evaluation gate:** Reviewed [`docs/archive/horizon.md`](archive/horizon.md) against Phase 3 data and ruled **KEEP FROZEN** — none of Waves 3–6, native/Wasm compilation, Colab RL, or `Path C` absorption earned their complexity ahead of obligation schema-migration ergonomics, CLI DX, and harder/smaller-model evaluations.
 
 ---
 
