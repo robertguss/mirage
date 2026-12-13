@@ -182,13 +182,13 @@ These primitives promote the Day-3 findings (`spikes/reservation-promises/`, `sp
 
 ### Scoped Obligation (`mirage obligate`)
 - **Plain English:** A durable, executable promise attached to a capability—combining a replayable causal event history with who authorized it, why it exists, which slots or tags it covers, and paired positive capability or equivalence checks.
-- **Technical Mechanics:** Stored in `.mirage/obligations.json` (`crates/mirage-world/src/obligation.rs`) and executed via stateful trajectory replay (`trajectory.rs`). Carries lifecycle state (`Observed` / `Provisional` / `Authorized` / `Superseded`), required rationale, scope filters, and three executable kinds (`Forbidden`, `Capability`, `PairedEquivalence`). Only `Authorized` obligations block `mirage fuzz` / `mirage commit`, while `Observed`/`Provisional` obligations surface advisory warnings without autoimmunity.
-- **Status:** Implemented (`0.1.0`, Phase 2).
+- **Technical Mechanics:** Stored in `.mirage/obligations.json` (`crates/mirage-world/src/obligation.rs`) and executed via stateful trajectory replay (`trajectory.rs`). Carries lifecycle state (`Observed` / `Provisional` / `Authorized` / `Superseded`), required rationale, scope filters, and three executable kinds (`Forbidden`, `Capability`, `PairedEquivalence`). Only `Authorized` obligations block `mirage fuzz` / `mirage commit`, while `Observed`/`Provisional` obligations surface advisory warnings without autoimmunity. Supports schema-typed additive default backfill via `mirage obligate migrate --fill Record.field=json` (`obligation_migrate.rs`).
+- **Status:** Implemented (`0.1.0`, Phases 2 & 4).
 
 ### Distinguishing History (`mirage diff-histories`)
-- **Plain English:** The shortest concrete sequence of user-visible events where the currently active rule and a proposed candidate rule disagree—surfaced to the human owner whenever intent is underspecified.
-- **Technical Mechanics:** Implemented in `crates/mirage-world/src/history_diff.rs` supporting both bounded BFS (`--spec`) over `(active_state, candidate_state)` pairs and stateful WAL replay (default, optional `--visible` paths), projecting declared customer-visible fields and emitting ready-to-admit `Provisional` obligation drafts.
-- **Status:** Implemented (`0.1.0`, Phase 2).
+- **Plain English:** The shortest concrete sequence of user-visible events where the currently active rule and a proposed candidate rule (or two alternative candidate proposals) disagree—surfaced to the human owner whenever intent is underspecified.
+- **Technical Mechanics:** Implemented in `crates/mirage-world/src/history_diff.rs` supporting bounded BFS (`--spec`) over `(active_state, candidate_state)` pairs, in-memory two-candidate comparison (`--alt-a` / `--alt-b` for `--slot`), and stateful WAL replay (default, optional `--visible` paths), projecting declared customer-visible fields and emitting ready-to-admit `Provisional` obligation drafts.
+- **Status:** Implemented (`0.1.0`, Phases 2 & 4).
 
 ### Cross-Stack Consumer Impact (`mirage impact`)
 - **Plain English:** Running declarative probes against external views, databases, or services that depend on a Mirage decision rule alongside local Z3 and obligation checks—catching cases where a rule passes every local proof while breaking downstream user experience.
