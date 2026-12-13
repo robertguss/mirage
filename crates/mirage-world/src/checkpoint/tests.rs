@@ -60,6 +60,7 @@ fn fixture(name: &str, first: bool) -> PathBuf {
         prev_active_hashes: None,
         fuzz_passed_hashes: None,
         fuzz_passed_scars: None,
+        fuzz_passed_obligations: None,
     };
     store.init(&m, &snapshot(10)).unwrap();
     store

@@ -10,7 +10,11 @@ use mirage_world::eval::{
     Value, eval_brick, eval_brick_ensures, eval_brick_requires, eval_brick_with_checked_calls,
 };
 use mirage_world::fuzz::{
-    SplitMix64, TraceRunOutcome, TraceStep, gen_random_value_for_ty, run_vopr_fuzz_with_state,
+    FuzzReport, SplitMix64, TraceRunOutcome, TraceStep, gen_random_value_for_ty,
+    run_vopr_fuzz_with_state,
+};
+use mirage_world::obligation::{
+    ObligationReport, ObligationStatus, authorized_obligations_digest, evaluate_obligations,
 };
 use mirage_world::reality::{clone_world, diff_reality_wal, trace_brick_branches};
 use mirage_world::trajectory::{Trajectory, replay_trajectory, scar_needs_stateful_replay};
@@ -181,6 +185,7 @@ pub fn cmd_world_init(
         candidate_hashes: active_hashes.clone(),
         fuzz_passed_hashes: Some(active_hashes.clone()),
         fuzz_passed_scars: Some(Vec::new()),
+        fuzz_passed_obligations: None,
         prev_active_hashes: None,
     };
     store.init(&manifest, &JsonVal::obj(vec![]))?;
@@ -197,6 +202,11 @@ pub fn cmd_world_status(dir: &Path) -> Result<JsonVal, MirageError> {
     let m = store.load_manifest()?;
     let scars = store.load_scars()?;
     let ids = sorted_scar_ids(&scars);
+    let obligations = store.load_obligations()?;
+    let auth_count = obligations
+        .iter()
+        .filter(|o| o.status == ObligationStatus::Authorized)
+        .count();
     Ok(JsonVal::obj(vec![
         ("ok", JsonVal::Bool(true)),
         ("version", JsonVal::Int(m.version)),
@@ -204,6 +214,11 @@ pub fn cmd_world_status(dir: &Path) -> Result<JsonVal, MirageError> {
         (
             "scar_ids",
             JsonVal::Arr(ids.into_iter().map(JsonVal::Str).collect()),
+        ),
+        ("obligations_count", JsonVal::Int(obligations.len() as i64)),
+        (
+            "authorized_obligations_count",
+            JsonVal::Int(auth_count as i64),
         ),
         ("manifest", m.to_json()),
     ]))
@@ -400,6 +415,7 @@ pub fn cmd_world_swap(
     relink_dependents(&store, &mut m, &schema, box_id, &old_brick, &brick, run_z3)?;
     m.fuzz_passed_hashes = None;
     m.fuzz_passed_scars = None;
+    m.fuzz_passed_obligations = None;
     store.save_manifest(&m)?;
     store.record_stage_locked(&m)?;
     Ok(JsonVal::obj(vec![
@@ -550,6 +566,85 @@ fn eval_scar_or_fuzz_trace(
     eval_fuzz_trace(events, check_inv, slot_bricks, all_bricks, schema)
 }
 
+fn attach_obligations_to_fuzz_json(rep: &FuzzReport, ob: &ObligationReport) -> JsonVal {
+    let mut out = rep.to_json();
+    if let JsonVal::Obj(map) = &mut out {
+        map.insert("obligations".to_string(), ob.to_json());
+        if !ob.ok
+            && let Some(first) = ob.blocking_failures.first()
+        {
+            map.insert("ok".to_string(), JsonVal::Bool(false));
+            map.insert(
+                "blocked_by".to_string(),
+                JsonVal::Str(format!("OBLIGATION:{}", first.id)),
+            );
+            map.insert(
+                "invariant".to_string(),
+                first
+                    .reason
+                    .clone()
+                    .map(JsonVal::Str)
+                    .unwrap_or(JsonVal::Null),
+            );
+            if let Some(trace) = first.detail.get("causal_trace") {
+                map.insert("causal_trace".to_string(), trace.clone());
+            }
+        }
+    }
+    out
+}
+
+fn load_slot_bricks(
+    store: &WorldStore,
+    hashes: &BTreeMap<String, String>,
+) -> Result<BTreeMap<String, CanonicalBrick>, MirageError> {
+    let mut slot_bricks = BTreeMap::new();
+    for (slot_id, hash) in hashes {
+        slot_bricks.insert(slot_id.clone(), store.load_brick(hash)?);
+    }
+    Ok(slot_bricks)
+}
+
+fn resolve_fuzz_targets(
+    slot_bricks: &BTreeMap<String, CanonicalBrick>,
+    box_filter: Option<&str>,
+) -> Result<Vec<String>, MirageError> {
+    match box_filter {
+        Some(b) => {
+            if !slot_bricks.contains_key(b) {
+                return Err(MirageError::new(
+                    "W007_UNKNOWN_BOX",
+                    format!("Unknown box '{b}'"),
+                ));
+            }
+            Ok(vec![b.to_string()])
+        }
+        None => Ok(slot_bricks.keys().cloned().collect()),
+    }
+}
+
+fn persist_fuzz_outcome(
+    store: &WorldStore,
+    m: &WorldManifest,
+    scar_ids: &[String],
+    ob_digest: Option<&str>,
+    rep: &FuzzReport,
+    ob_ok: bool,
+) -> Result<(), MirageError> {
+    if rep.ok && ob_ok {
+        store.mark_fuzz_passed_with_obligations_locked(&m.candidate_hashes, scar_ids, ob_digest)?;
+    } else if !rep.ok
+        && let Some(scar) = &rep.new_scar
+    {
+        if m.candidate_hashes != m.active_hashes {
+            store.append_draft_scar_locked(scar.clone())?;
+        } else {
+            store.append_scar_locked(scar.clone())?;
+        }
+    }
+    Ok(())
+}
+
 pub fn cmd_world_fuzz(
     dir: &Path,
     seeds: Option<usize>,
@@ -560,35 +655,27 @@ pub fn cmd_world_fuzz(
     let m = store.load_manifest()?;
     let schema = store.load_schema(&m.schema_hash)?;
     let all_bricks = store.load_bricks_map(&m.candidate_hashes)?;
-    let mut slot_bricks = BTreeMap::new();
-    for (slot_id, hash) in &m.candidate_hashes {
-        slot_bricks.insert(slot_id.clone(), store.load_brick(hash)?);
-    }
-    let targets: Vec<String> = match box_filter {
-        Some(b) => {
-            if !slot_bricks.contains_key(b) {
-                return Err(MirageError::new(
-                    "W007_UNKNOWN_BOX",
-                    format!("Unknown box '{b}'"),
-                ));
-            }
-            vec![b.to_string()]
-        }
-        None => slot_bricks.keys().cloned().collect(),
-    };
+    let slot_bricks = load_slot_bricks(&store, &m.candidate_hashes)?;
+    let targets = resolve_fuzz_targets(&slot_bricks, box_filter)?;
     let committed_scars = store.load_scars()?;
-    let draft_scars = store.load_draft_scars()?;
     let scar_ids = sorted_scar_ids(&committed_scars);
     let mut scars = committed_scars;
-    scars.extend(draft_scars);
+    scars.extend(store.load_draft_scars()?);
+    let obligations = store.load_obligations()?;
+    let ob_digest = authorized_obligations_digest(&obligations);
     let gen_events = |seed: u64, max_ev: usize| -> Vec<JsonVal> {
         let mut rng = SplitMix64::new(seed);
         let mut evs = Vec::new();
         let per_slot = (max_ev / targets.len().max(1)).clamp(1, 8);
         for slot_id in &targets {
-            let brick = &slot_bricks[slot_id];
             for _ in 0..per_slot {
-                if let Some(ev) = gen_slot_event(&mut rng, slot_id, brick, &schema, &all_bricks) {
+                if let Some(ev) = gen_slot_event(
+                    &mut rng,
+                    slot_id,
+                    &slot_bricks[slot_id],
+                    &schema,
+                    &all_bricks,
+                ) {
                     evs.push(ev);
                 }
             }
@@ -598,16 +685,23 @@ pub fn cmd_world_fuzz(
     let rep = run_vopr_fuzz_with_state(&scars, seeds, gen_events, |init, evs, check_inv| {
         eval_scar_or_fuzz_trace(init, evs, check_inv, &slot_bricks, &all_bricks, &schema)
     });
-    if rep.ok {
-        store.mark_fuzz_passed_locked(&m.candidate_hashes, &scar_ids)?;
-    } else if let Some(scar) = &rep.new_scar {
-        if m.candidate_hashes != m.active_hashes {
-            store.append_draft_scar_locked(scar.clone())?;
-        } else {
-            store.append_scar_locked(scar.clone())?;
-        }
-    }
-    Ok(rep.to_json())
+    let ob_report = evaluate_obligations(
+        &obligations,
+        box_filter,
+        None,
+        &slot_bricks,
+        &all_bricks,
+        &schema,
+    );
+    persist_fuzz_outcome(
+        &store,
+        &m,
+        &scar_ids,
+        ob_digest.as_deref(),
+        &rep,
+        ob_report.ok,
+    )?;
+    Ok(attach_obligations_to_fuzz_json(&rep, &ob_report))
 }
 
 pub fn cmd_world_commit(dir: &Path) -> Result<JsonVal, MirageError> {

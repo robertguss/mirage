@@ -604,6 +604,8 @@ pub fn clone_world(
         "snapshot_prev.json",
         "runtime_base_snapshot.json",
         "scars.json",
+        "obligations.json",
+        "impact.json",
         "sector2.json",
     ] {
         let sp = src_store.dir().join(fname);

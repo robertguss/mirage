@@ -3,6 +3,10 @@ use crate::commands::{
     cmd_world_diff_reality, cmd_world_fuzz, cmd_world_init, cmd_world_rewind, cmd_world_rollback,
     cmd_world_scope, cmd_world_status, cmd_world_swap, cmd_world_why_not,
 };
+use crate::phase2::{
+    cmd_world_obligate_add, cmd_world_obligate_list, cmd_world_obligate_status,
+    cmd_world_obligate_verify,
+};
 use mirage_core::error::MirageError;
 use mirage_core::json::{JsonVal, parse_json};
 use std::io::{self, BufRead, Write};
@@ -273,10 +277,71 @@ fn reality_tool_defs() -> Vec<JsonVal> {
     ]
 }
 
+fn obligation_tool_defs() -> Vec<JsonVal> {
+    vec![
+        tool_def(
+            "mirage_obligate_add",
+            "Upsert a durable Scoped Obligation (Forbidden, Capability, or PairedEquivalence) in .mirage/obligations.json",
+            schema_obj(
+                vec![
+                    ("world_dir", prop("string", "World directory path")),
+                    (
+                        "obligation_json",
+                        prop("string", "Obligation JSON object string"),
+                    ),
+                ],
+                &["world_dir", "obligation_json"],
+            ),
+        ),
+        tool_def(
+            "mirage_obligate_list",
+            "List stored Scoped Obligations with optional status and slot filters",
+            schema_obj(
+                vec![
+                    ("world_dir", prop("string", "World directory path")),
+                    ("status", prop("string", "Optional status filter")),
+                    ("slot", prop("string", "Optional slot filter")),
+                ],
+                &["world_dir"],
+            ),
+        ),
+        tool_def(
+            "mirage_obligate_status",
+            "Transition an obligation status (observed|provisional|authorized|superseded) with owner rationale",
+            schema_obj(
+                vec![
+                    ("world_dir", prop("string", "World directory path")),
+                    ("id", prop("string", "Obligation identifier")),
+                    ("status", prop("string", "Target lifecycle status")),
+                    ("rationale", prop("string", "Owner decision rationale")),
+                    (
+                        "superseded_by",
+                        prop("string", "Optional replacement obligation id"),
+                    ),
+                ],
+                &["world_dir", "id", "status", "rationale"],
+            ),
+        ),
+        tool_def(
+            "mirage_obligate_verify",
+            "Evaluate Scoped Obligations against candidate slots using stateful causal replay",
+            schema_obj(
+                vec![
+                    ("world_dir", prop("string", "World directory path")),
+                    ("slot", prop("string", "Optional slot filter")),
+                    ("tag", prop("string", "Optional scope tag filter")),
+                ],
+                &["world_dir"],
+            ),
+        ),
+    ]
+}
+
 fn tool_defs() -> JsonVal {
     let mut defs = core_tool_defs();
     defs.extend(world_tool_defs());
     defs.extend(reality_tool_defs());
+    defs.extend(obligation_tool_defs());
     JsonVal::Arr(defs)
 }
 
@@ -345,8 +410,44 @@ fn dispatch_reality_tool(name: &str, args: &JsonVal) -> Option<Result<JsonVal, M
     }
 }
 
+fn dispatch_phase2_tool(name: &str, args: &JsonVal) -> Option<Result<JsonVal, MirageError>> {
+    let dir = || arg_str(args, "world_dir").map(Path::new);
+    match name {
+        "mirage_obligate_add" => Some((|| {
+            cmd_world_obligate_add(dir()?, arg_str(args, "obligation_json")?)
+        })()),
+        "mirage_obligate_list" => Some((|| {
+            cmd_world_obligate_list(
+                dir()?,
+                args.get("status").and_then(JsonVal::as_str),
+                args.get("slot").and_then(JsonVal::as_str),
+            )
+        })()),
+        "mirage_obligate_status" => Some((|| {
+            cmd_world_obligate_status(
+                dir()?,
+                arg_str(args, "id")?,
+                arg_str(args, "status")?,
+                arg_str(args, "rationale")?,
+                args.get("superseded_by").and_then(JsonVal::as_str),
+            )
+        })()),
+        "mirage_obligate_verify" => Some((|| {
+            cmd_world_obligate_verify(
+                dir()?,
+                args.get("slot").and_then(JsonVal::as_str),
+                args.get("tag").and_then(JsonVal::as_str),
+            )
+        })()),
+        _ => None,
+    }
+}
+
 fn dispatch_tool(name: &str, args: &JsonVal) -> Result<JsonVal, MirageError> {
     if let Some(res) = dispatch_reality_tool(name, args) {
+        return res;
+    }
+    if let Some(res) = dispatch_phase2_tool(name, args) {
         return res;
     }
     let dir = || arg_str(args, "world_dir").map(Path::new);

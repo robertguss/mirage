@@ -1,0 +1,84 @@
+use mirage_core::error::MirageError;
+use mirage_core::json::{JsonVal, parse_json};
+use mirage_world::cas::WorldStore;
+use mirage_world::obligation::{ObligationRecord, ObligationStatus, evaluate_obligations};
+use std::collections::BTreeMap;
+use std::path::Path;
+
+pub fn cmd_world_obligate_add(dir: &Path, raw_json: &str) -> Result<JsonVal, MirageError> {
+    let parsed = parse_json(raw_json)?;
+    let record = ObligationRecord::from_json(&parsed)?;
+    let store = WorldStore::open(dir);
+    let (saved, total) = store.upsert_obligation(record)?;
+    Ok(JsonVal::obj(vec![
+        ("ok", JsonVal::Bool(true)),
+        ("obligation", saved.to_json()),
+        ("obligations_count", JsonVal::Int(total as i64)),
+    ]))
+}
+
+pub fn cmd_world_obligate_list(
+    dir: &Path,
+    status_filter: Option<&str>,
+    slot_filter: Option<&str>,
+) -> Result<JsonVal, MirageError> {
+    let want_status = match status_filter {
+        Some(s) => Some(ObligationStatus::parse(s)?),
+        None => None,
+    };
+    let store = WorldStore::open(dir);
+    let records = store.load_obligations()?;
+    let filtered: Vec<JsonVal> = records
+        .iter()
+        .filter(|r| want_status.is_none_or(|st| r.status == st))
+        .filter(|r| r.scope.matches_filter(slot_filter, None))
+        .map(ObligationRecord::to_json)
+        .collect();
+    Ok(JsonVal::obj(vec![
+        ("ok", JsonVal::Bool(true)),
+        ("count", JsonVal::Int(filtered.len() as i64)),
+        ("obligations", JsonVal::Arr(filtered)),
+    ]))
+}
+
+pub fn cmd_world_obligate_status(
+    dir: &Path,
+    id: &str,
+    status_raw: &str,
+    rationale: &str,
+    superseded_by: Option<&str>,
+) -> Result<JsonVal, MirageError> {
+    let status = ObligationStatus::parse(status_raw)?;
+    let store = WorldStore::open(dir);
+    let updated =
+        store.update_obligation_status(id, status, rationale, superseded_by.map(String::from))?;
+    Ok(JsonVal::obj(vec![
+        ("ok", JsonVal::Bool(true)),
+        ("obligation", updated.to_json()),
+    ]))
+}
+
+pub fn cmd_world_obligate_verify(
+    dir: &Path,
+    slot_filter: Option<&str>,
+    tag_filter: Option<&str>,
+) -> Result<JsonVal, MirageError> {
+    let store = WorldStore::open(dir);
+    let m = store.load_manifest()?;
+    let schema = store.load_schema(&m.schema_hash)?;
+    let all_bricks = store.load_bricks_map(&m.candidate_hashes)?;
+    let mut slot_bricks = BTreeMap::new();
+    for (slot_id, hash) in &m.candidate_hashes {
+        slot_bricks.insert(slot_id.clone(), store.load_brick(hash)?);
+    }
+    let records = store.load_obligations()?;
+    let report = evaluate_obligations(
+        &records,
+        slot_filter,
+        tag_filter,
+        &slot_bricks,
+        &all_bricks,
+        &schema,
+    );
+    Ok(report.to_json())
+}

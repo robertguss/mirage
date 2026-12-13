@@ -910,8 +910,10 @@ impl OrganismRuntime {
     pub fn emit_trace(&self, action: &str, details: JsonVal) -> Result<(), MirageError> {
         let m = self.store.load_manifest()?;
         let scar_ids = sorted_scar_ids(&self.store.load_scars()?);
+        let ob_digest = self.store.current_obligations_digest()?;
         let fuzz_ok = m.fuzz_passed_hashes.as_ref() == Some(&m.candidate_hashes)
-            && m.fuzz_passed_scars.as_ref() == Some(&scar_ids);
+            && m.fuzz_passed_scars.as_ref() == Some(&scar_ids)
+            && m.fuzz_passed_obligations == ob_digest;
         let wal_seqs = self
             .wal
             .iter()

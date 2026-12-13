@@ -5,6 +5,10 @@ use mirage_cli::commands::{
     read_text_file,
 };
 use mirage_cli::mcp::run_mcp_stdio;
+use mirage_cli::phase2::{
+    cmd_world_obligate_add, cmd_world_obligate_list, cmd_world_obligate_status,
+    cmd_world_obligate_verify,
+};
 use mirage_cli::serve::run_serve_with_auth;
 use mirage_core::error::MirageError;
 use mirage_core::json::JsonVal;
@@ -160,11 +164,51 @@ fn dispatch_serve(args: &[String]) -> Result<(), MirageError> {
     )
 }
 
+fn dispatch_obligate(args: &[String]) -> Result<JsonVal, MirageError> {
+    let sub = args.get(1).map(String::as_str).ok_or_else(|| {
+        MirageError::new(
+            "CLI001_USAGE",
+            "Usage: mirage obligate <add|list|status|verify> <dir> ...",
+        )
+    })?;
+    let dir = args.get(2).ok_or_else(|| {
+        MirageError::new("CLI001_USAGE", format!("mirage obligate {sub} <dir> ..."))
+    })?;
+    match sub {
+        "add" => cmd_world_obligate_add(Path::new(dir), &read_source_arg(args)?),
+        "list" => cmd_world_obligate_list(
+            Path::new(dir),
+            flag_val(args, "--status"),
+            flag_val(args, "--slot"),
+        ),
+        "status" => {
+            let id = args
+                .get(3)
+                .ok_or_else(|| MirageError::new("CLI001_USAGE", "Missing obligation id"))?;
+            let st = args
+                .get(4)
+                .ok_or_else(|| MirageError::new("CLI001_USAGE", "Missing target status"))?;
+            let rationale = flag_val(args, "--rationale").unwrap_or("");
+            let sup = flag_val(args, "--superseded-by");
+            cmd_world_obligate_status(Path::new(dir), id, st, rationale, sup)
+        }
+        "verify" => cmd_world_obligate_verify(
+            Path::new(dir),
+            flag_val(args, "--slot"),
+            flag_val(args, "--tag"),
+        ),
+        _ => Err(MirageError::new(
+            "CLI001_USAGE",
+            format!("Unknown obligate subcommand '{sub}'"),
+        )),
+    }
+}
+
 fn dispatch(args: &[String]) -> Result<JsonVal, MirageError> {
     let Some(cmd) = args.first().map(String::as_str) else {
         return Err(MirageError::new(
             "CLI001_USAGE",
-            "Usage: mirage <check|eval|spec-probe|init|status|scope|swap|fuzz|commit|rollback|rewind|admit-scar|why-not|diff-reality|clone|serve|mcp>",
+            "Usage: mirage <check|eval|spec-probe|init|status|scope|swap|fuzz|commit|rollback|rewind|admit-scar|obligate|why-not|diff-reality|clone|serve|mcp>",
         ));
     };
     match cmd {
@@ -207,6 +251,7 @@ fn dispatch(args: &[String]) -> Result<JsonVal, MirageError> {
             cmd_spec_probe(&read_text_file(fa)?, sb.as_deref())
         }
         "diff-oracle" => cmd_diff_oracle(&read_stdin()?),
+        "obligate" => dispatch_obligate(args),
         "init" | "status" | "scope" | "swap" | "fuzz" | "commit" | "rollback" | "rewind"
         | "admit-scar" | "why-not" | "diff-reality" | "clone" => dispatch_world(cmd, args),
         _ => Err(MirageError::new(

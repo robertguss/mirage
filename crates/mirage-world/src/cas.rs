@@ -1,4 +1,5 @@
 use crate::checkpoint::{self, boundary};
+use crate::obligation::{ObligationRecord, ObligationStatus, authorized_obligations_digest};
 use mirage_core::error::MirageError;
 use mirage_core::fs_lock::{
     FileLock, append_jsonl, atomic_write_bytes, atomic_write_json, now_unix_ms, sync_parent,
@@ -23,6 +24,7 @@ pub struct WorldManifest {
     pub candidate_hashes: BTreeMap<String, String>,
     pub fuzz_passed_hashes: Option<BTreeMap<String, String>>,
     pub fuzz_passed_scars: Option<Vec<String>>,
+    pub fuzz_passed_obligations: Option<String>,
     pub prev_active_hashes: Option<BTreeMap<String, String>>,
 }
 
@@ -69,6 +71,13 @@ impl WorldManifest {
                 },
             ),
             (
+                "fuzz_passed_obligations",
+                match &self.fuzz_passed_obligations {
+                    Some(d) => JsonVal::Str(d.clone()),
+                    None => JsonVal::Null,
+                },
+            ),
+            (
                 "prev_active_hashes",
                 match &self.prev_active_hashes {
                     Some(m) => map_to_json(m),
@@ -106,6 +115,14 @@ impl WorldManifest {
             fuzz_passed_scars: match jv.get("fuzz_passed_scars") {
                 Some(JsonVal::Null) | None => None,
                 Some(v) => Some(json_to_str_vec(v)?),
+            },
+            fuzz_passed_obligations: match jv.get("fuzz_passed_obligations") {
+                Some(JsonVal::Null) | None => None,
+                Some(v) => Some(
+                    v.as_str()
+                        .ok_or_else(|| err("fuzz_passed_obligations"))?
+                        .to_string(),
+                ),
             },
             prev_active_hashes: match jv.get("prev_active_hashes") {
                 Some(JsonVal::Null) | None => None,
@@ -425,8 +442,117 @@ impl WorldStore {
         let mut m = self.load_manifest()?;
         m.fuzz_passed_hashes = None;
         m.fuzz_passed_scars = None;
+        m.fuzz_passed_obligations = None;
         self.save_manifest(&m)?;
         Ok((count, true))
+    }
+
+    pub fn load_obligations(&self) -> Result<Vec<ObligationRecord>, MirageError> {
+        self.read_checkpoint(|| {
+            let path = self.root.join("obligations.json");
+            if !path.exists() {
+                return Ok(Vec::new());
+            }
+            let raw = fs::read_to_string(&path).map_err(|e| {
+                MirageError::new(
+                    "W016_OBLIGATION",
+                    format!("Read obligations.json failed: {e}"),
+                )
+            })?;
+            let arr = parse_json(&raw)?
+                .as_arr()
+                .ok_or_else(|| MirageError::new("W016_OBLIGATION", "Expected obligations array"))?
+                .to_vec();
+            let mut out = Vec::with_capacity(arr.len());
+            for item in &arr {
+                out.push(ObligationRecord::from_json(item)?);
+            }
+            Ok(out)
+        })
+    }
+
+    pub fn current_obligations_digest(&self) -> Result<Option<String>, MirageError> {
+        Ok(authorized_obligations_digest(&self.load_obligations()?))
+    }
+
+    fn persist_obligations_locked(
+        &self,
+        records: &[ObligationRecord],
+        op: &str,
+        prev_digest: Option<String>,
+    ) -> Result<(), MirageError> {
+        let next_digest = authorized_obligations_digest(records);
+        let payload = JsonVal::Arr(records.iter().map(ObligationRecord::to_json).collect());
+        atomic_write_json(&self.root.join("obligations.json"), &payload)?;
+        if prev_digest != next_digest {
+            let mut m = self.load_manifest()?;
+            m.fuzz_passed_hashes = None;
+            m.fuzz_passed_scars = None;
+            m.fuzz_passed_obligations = None;
+            self.save_manifest(&m)?;
+            let scars = self.current_scar_ids()?;
+            self.append_wal(op, &m, &scars)?;
+        }
+        Ok(())
+    }
+
+    pub fn upsert_obligation(
+        &self,
+        mut record: ObligationRecord,
+    ) -> Result<(ObligationRecord, usize), MirageError> {
+        let _guard = self.lock()?;
+        let mut records = self.load_obligations()?;
+        let prev_digest = authorized_obligations_digest(&records);
+        let now = now_unix_ms();
+        if let Some(pos) = records.iter().position(|r| r.id == record.id) {
+            record.created_ms = records[pos].created_ms;
+            record.updated_ms = now;
+            records[pos] = record.clone();
+        } else {
+            if record.created_ms == 0 {
+                record.created_ms = now;
+            }
+            record.updated_ms = now;
+            records.push(record.clone());
+        }
+        self.persist_obligations_locked(&records, "UPSERT_OBLIGATION", prev_digest)?;
+        Ok((record, records.len()))
+    }
+
+    pub fn update_obligation_status(
+        &self,
+        id: &str,
+        status: ObligationStatus,
+        rationale: &str,
+        superseded_by: Option<String>,
+    ) -> Result<ObligationRecord, MirageError> {
+        if matches!(
+            status,
+            ObligationStatus::Authorized | ObligationStatus::Superseded
+        ) && rationale.trim().is_empty()
+        {
+            return Err(MirageError::new(
+                "W016_OBLIGATION",
+                "Transitioning to authorized or superseded requires non-empty rationale",
+            ));
+        }
+        let _guard = self.lock()?;
+        let mut records = self.load_obligations()?;
+        let prev_digest = authorized_obligations_digest(&records);
+        let pos = records.iter().position(|r| r.id == id).ok_or_else(|| {
+            MirageError::new("W016_OBLIGATION", format!("Unknown obligation '{id}'"))
+        })?;
+        records[pos].status = status;
+        if !rationale.trim().is_empty() {
+            records[pos].rationale = rationale.to_string();
+        }
+        if status == ObligationStatus::Superseded || superseded_by.is_some() {
+            records[pos].superseded_by = superseded_by;
+        }
+        records[pos].updated_ms = now_unix_ms();
+        let updated = records[pos].clone();
+        self.persist_obligations_locked(&records, "OBLIGATION_STATUS", prev_digest)?;
+        Ok(updated)
     }
 
     pub fn current_scar_ids(&self) -> Result<Vec<String>, MirageError> {
@@ -465,6 +591,7 @@ impl WorldStore {
         let mut m = self.load_manifest()?;
         m.fuzz_passed_hashes = None;
         m.fuzz_passed_scars = None;
+        m.fuzz_passed_obligations = None;
         let op = if excision.is_some() {
             "EXCISE"
         } else {
@@ -496,16 +623,35 @@ impl WorldStore {
         expected_hashes: &BTreeMap<String, String>,
         expected_scars: &[String],
     ) -> Result<WorldManifest, MirageError> {
+        let cur_ob = self.current_obligations_digest()?;
+        self.mark_fuzz_passed_with_obligations_locked(
+            expected_hashes,
+            expected_scars,
+            cur_ob.as_deref(),
+        )
+    }
+
+    pub fn mark_fuzz_passed_with_obligations_locked(
+        &self,
+        expected_hashes: &BTreeMap<String, String>,
+        expected_scars: &[String],
+        expected_obligations: Option<&str>,
+    ) -> Result<WorldManifest, MirageError> {
         let mut m = self.load_manifest()?;
         let cur_scars = self.current_scar_ids()?;
-        if &m.candidate_hashes != expected_hashes || cur_scars != expected_scars {
+        let cur_ob = self.current_obligations_digest()?;
+        if &m.candidate_hashes != expected_hashes
+            || cur_scars != expected_scars
+            || cur_ob.as_deref() != expected_obligations
+        {
             return Err(MirageError::new(
                 "W004_UNVERIFIED_COMMIT",
-                "Candidate hashes or Scars changed during fuzz run; rerun mirage fuzz",
+                "Candidate hashes, Scars, or Authorized obligations changed during fuzz run; rerun mirage fuzz",
             ));
         }
         m.fuzz_passed_hashes = Some(m.candidate_hashes.clone());
         m.fuzz_passed_scars = Some(cur_scars.clone());
+        m.fuzz_passed_obligations = cur_ob;
         self.save_manifest(&m)?;
         self.append_wal("FUZZ_PASS", &m, &cur_scars)?;
         Ok(m)
@@ -550,12 +696,14 @@ impl WorldStore {
         let _guard = self.lock()?;
         let mut m = self.load_manifest()?;
         let cur_scars = self.current_scar_ids()?;
+        let cur_ob = self.current_obligations_digest()?;
         if m.fuzz_passed_hashes.as_ref() != Some(&m.candidate_hashes)
             || m.fuzz_passed_scars.as_ref() != Some(&cur_scars)
+            || m.fuzz_passed_obligations != cur_ob
         {
             return Err(MirageError::new(
                 "W004_UNVERIFIED_COMMIT",
-                "Candidate hashes have not passed `mirage fuzz` against current Scars; commit blocked",
+                "Candidate hashes have not passed `mirage fuzz` against current Scars and Authorized obligations; commit blocked",
             ));
         }
         let promoted = self.merge_promoted_scars()?;
@@ -608,6 +756,7 @@ impl WorldStore {
         m.candidate_hashes = m.active_hashes.clone();
         m.fuzz_passed_hashes = None;
         m.fuzz_passed_scars = None;
+        m.fuzz_passed_obligations = None;
         self.clear_draft_scars()?;
         self.save_manifest(&m)?;
         self.append_wal("ROLLBACK_DRAFT", &m, &cur_scars)?;
@@ -634,6 +783,7 @@ impl WorldStore {
             &mut m.fuzz_passed_scars,
         )
         .map_err(|msg| MirageError::new("W005_NO_REWIND", msg))?;
+        m.fuzz_passed_obligations = None;
         let prev_raw = fs::read_to_string(self.root.join("snapshot_prev.json")).map_err(|e| {
             MirageError::new("W005_NO_REWIND", format!("Read snapshot_prev failed: {e}"))
         })?;
@@ -672,15 +822,26 @@ impl WorldStore {
         m: &WorldManifest,
         scar_ids: &[String],
     ) -> Result<(), MirageError> {
+        let cur_ob = self.current_obligations_digest()?;
         append_jsonl(
             &self.root.join("wal.jsonl"),
-            &Self::wal_entry(op, m, scar_ids),
+            &Self::wal_entry_with_ob(op, m, scar_ids, cur_ob.as_deref()),
         )
     }
 
     fn wal_entry(op: &str, m: &WorldManifest, scar_ids: &[String]) -> JsonVal {
+        Self::wal_entry_with_ob(op, m, scar_ids, None)
+    }
+
+    fn wal_entry_with_ob(
+        op: &str,
+        m: &WorldManifest,
+        scar_ids: &[String],
+        cur_ob: Option<&str>,
+    ) -> JsonVal {
         let fuzz_ok = m.fuzz_passed_hashes.as_ref() == Some(&m.candidate_hashes)
-            && m.fuzz_passed_scars.as_ref() == Some(&scar_ids.to_vec());
+            && m.fuzz_passed_scars.as_ref() == Some(&scar_ids.to_vec())
+            && m.fuzz_passed_obligations.as_deref() == cur_ob;
         JsonVal::obj(vec![
             ("op", JsonVal::Str(op.to_string())),
             ("version", JsonVal::Int(m.version)),
