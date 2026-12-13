@@ -129,7 +129,7 @@ def build_tla_trace_module(entries: list[dict[str, Any]]) -> tuple[str, str]:
         fields = ev["state_fields"]
         field_map = hash_fingerprint(fields)
         deps = '"NONE"'
-        if act in {"INIT", "RESTART", "RESET_STATE", "COMMIT", "REWIND"}:
+        if act in {"INIT", "RESET_STATE", "COMMIT", "REWIND"}:
             history.clear()
             base = fields
             complete = True
@@ -204,8 +204,12 @@ LifecycleStep(a,b) ==
     /\\ a.scars \\subseteq b.scars /\\ a.revoked \\subseteq b.revoked
     /\\ a.spent <= b.spent /\\ b.max_b = a.max_b
     /\\ b.seq = (IF b.action = "RESTART" THEN 1 ELSE a.seq + 1)
-    /\\ (b.action \\in {{"RESTART", "REWIND", "COMMIT"}} =>
-          /\\ b.wal = <<>> /\\ b.scars = a.scars
+    /\\ (b.action \\in {{"REWIND", "COMMIT"}} =>
+          /\\ b.wal = <<>>
+          /\\ b.revoked = a.revoked /\\ b.spent = a.spent)
+    /\\ (b.action = "REWIND" => b.scars = a.scars)
+    /\\ (b.action = "RESTART" =>
+          /\\ b.wal = a.wal /\\ b.scars = a.scars
           /\\ b.revoked = a.revoked /\\ b.spent = a.spent)
     /\\ CASE b.action = "STAGE" -> ~b.fuzz_ok
          [] b.action = "FUZZ_PASS" -> b.fuzz_ok

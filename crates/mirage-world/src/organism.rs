@@ -5,7 +5,7 @@ use crate::cas::{WorldStore, sorted_scar_ids};
 use crate::eval::{Value, eval_slot_metered};
 use crate::fuzz::{TraceStep, find_violated_step};
 use mirage_core::error::MirageError;
-use mirage_core::fs_lock::{append_jsonl, atomic_write_json, now_unix_ms};
+use mirage_core::fs_lock::{append_jsonl, atomic_write_bytes, atomic_write_json, now_unix_ms};
 use mirage_core::json::{JsonVal, parse_json};
 use mirage_core::sha256::domain_hash_hex;
 use mirage_ir::ir::CanonicalBrick;
@@ -178,6 +178,80 @@ impl OrgWalEntry {
             ("ts_ms", JsonVal::Int(self.ts_ms)),
         ])
     }
+
+    pub fn from_json(jv: &JsonVal) -> Result<Self, MirageError> {
+        let err = |msg| MirageError::new("W009_WAL", msg);
+        let seq = jv
+            .get("seq")
+            .and_then(JsonVal::as_i64)
+            .and_then(|n| u64::try_from(n).ok())
+            .ok_or_else(|| err("Invalid WAL entry seq"))?;
+        let action = jv
+            .get("action")
+            .and_then(JsonVal::as_str)
+            .ok_or_else(|| err("Invalid WAL entry action"))?
+            .to_string();
+        let args = jv
+            .get("args")
+            .and_then(JsonVal::as_arr)
+            .map(<[JsonVal]>::to_vec)
+            .unwrap_or_default();
+        let str_vec = |k| -> Vec<String> {
+            jv.get(k)
+                .and_then(JsonVal::as_arr)
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|x| x.as_str().map(String::from))
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        let state_inputs = parse_state_inputs(jv.get("dependencies"))?;
+        Ok(Self {
+            seq,
+            action,
+            cred_id: jv
+                .get("cred_id")
+                .and_then(JsonVal::as_str)
+                .map(String::from),
+            args,
+            state_inputs,
+            read_keys: str_vec("read_keys"),
+            write_keys: str_vec("write_keys"),
+            state_key: jv
+                .get("state_key")
+                .and_then(JsonVal::as_str)
+                .map(String::from),
+            budget_cost: jv.get("budget_cost").and_then(JsonVal::as_i64).unwrap_or(0),
+            ok: jv.get("ok").and_then(JsonVal::as_bool).unwrap_or(false),
+            output: jv.get("output").cloned().unwrap_or(JsonVal::Null),
+            ts_ms: jv.get("ts_ms").and_then(JsonVal::as_i64).unwrap_or(0),
+        })
+    }
+}
+
+fn parse_state_inputs(deps: Option<&JsonVal>) -> Result<Vec<StateInput>, MirageError> {
+    let Some(arr) = deps
+        .and_then(|d| d.get("state_inputs"))
+        .and_then(JsonVal::as_arr)
+    else {
+        return Ok(Vec::new());
+    };
+    let mut out = Vec::with_capacity(arr.len());
+    for item in arr {
+        let key = item
+            .get("key")
+            .and_then(JsonVal::as_str)
+            .ok_or_else(|| MirageError::new("W009_WAL", "Invalid WAL state_input key"))?
+            .to_string();
+        let index = item
+            .get("index")
+            .and_then(JsonVal::as_i64)
+            .and_then(|n| usize::try_from(n).ok())
+            .ok_or_else(|| MirageError::new("W009_WAL", "Invalid WAL state_input index"))?;
+        out.push(StateInput { index, key });
+    }
+    Ok(out)
 }
 
 #[derive(Debug, Clone)]
@@ -247,6 +321,70 @@ pub struct OrganismRuntime {
     trace_seq: std::cell::Cell<i64>,
 }
 
+fn replay_entries(
+    base: &BTreeMap<String, JsonVal>,
+    entries: &[OrgWalEntry],
+) -> Result<BTreeMap<String, JsonVal>, MirageError> {
+    let mut state = base.clone();
+    for entry in entries {
+        for input in &entry.state_inputs {
+            let Some(value) = state.get(&input.key) else {
+                return Err(MirageError::new(
+                    "W013_EXCISE_STATE",
+                    "Missing replay input",
+                ));
+            };
+            if entry.args.get(input.index) != Some(value) {
+                return Err(MirageError::new(
+                    "W013_EXCISE_STATE",
+                    "Replay input differs from recorded call",
+                ));
+            }
+        }
+        if let Some((key, value)) = entry.effect() {
+            state.insert(key.clone(), value.clone());
+        }
+    }
+    Ok(state)
+}
+
+type LoadedHistory = (Vec<OrgWalEntry>, u64, BTreeMap<String, JsonVal>, bool);
+
+fn load_runtime_history(
+    store: &WorldStore,
+    biz: &BTreeMap<String, JsonVal>,
+) -> Result<LoadedHistory, MirageError> {
+    let wal_path = store.dir().join("runtime_wal.jsonl");
+    let mut wal = Vec::new();
+    if wal_path.exists() {
+        let raw = fs::read_to_string(&wal_path)
+            .map_err(|e| MirageError::new("W009_WAL", format!("Read runtime_wal failed: {e}")))?;
+        for line in raw.lines() {
+            let t = line.trim();
+            if !t.is_empty() {
+                wal.push(OrgWalEntry::from_json(&parse_json(t)?)?);
+            }
+        }
+    }
+    let next_seq = wal.iter().map(|e| e.seq).max().unwrap_or(0) + 1;
+    if wal.is_empty() {
+        return Ok((wal, next_seq, biz.clone(), true));
+    }
+    let base_path = store.dir().join("runtime_base_snapshot.json");
+    if !base_path.exists() {
+        return Ok((wal, next_seq, biz.clone(), false));
+    }
+    let base_raw = fs::read_to_string(&base_path).map_err(|e| {
+        MirageError::new(
+            "W009_WAL",
+            format!("Read runtime_base_snapshot failed: {e}"),
+        )
+    })?;
+    let base = business_snapshot(&parse_json(&base_raw)?)?;
+    let complete = replay_entries(&base, &wal).ok().as_ref() == Some(biz);
+    Ok((wal, next_seq, base, complete))
+}
+
 impl OrganismRuntime {
     pub fn open(
         dir: &Path,
@@ -259,6 +397,7 @@ impl OrganismRuntime {
         let schema = store.load_schema(&m.schema_hash)?;
         let (active_bricks, all_active_bricks) = load_active_slot_bricks(&store, &m.active_hashes)?;
         let biz = business_snapshot(&store.load_snapshot()?)?;
+        let (wal, next_seq, base_biz_state, history_complete) = load_runtime_history(&store, &biz)?;
         let s2_path = store.dir().join("sector2.json");
         let sector2 = if s2_path.exists() {
             let raw = fs::read_to_string(&s2_path).map_err(|e| {
@@ -276,16 +415,16 @@ impl OrganismRuntime {
             schema,
             active_bricks,
             all_active_bricks,
-            base_biz_state: biz.clone(),
+            base_biz_state,
             biz_state: biz,
-            wal: Vec::new(),
-            next_seq: 1,
+            wal,
+            next_seq,
             sector2,
             rewind_count: 0,
             last_rewind_us: 0,
             excise_count: 0,
             trace_path: tp,
-            history_complete: true,
+            history_complete,
             trace_seq: std::cell::Cell::new(0),
         };
         let action = if rt.trace_path.metadata().is_ok_and(|m| m.len() > 0) {
@@ -324,10 +463,27 @@ impl OrganismRuntime {
         )
     }
 
+    fn persist_base_snapshot(&self) -> Result<(), MirageError> {
+        atomic_write_json(
+            &self.store.dir().join("runtime_base_snapshot.json"),
+            &map_to_json_obj(&self.base_biz_state),
+        )
+    }
+
+    fn persist_runtime_wal(&self) -> Result<(), MirageError> {
+        let mut buf = String::new();
+        for entry in &self.wal {
+            buf.push_str(&entry.to_json().to_compact_string());
+            buf.push('\n');
+        }
+        atomic_write_bytes(&self.store.dir().join("runtime_wal.jsonl"), buf.as_bytes())
+    }
+
     pub fn set_state_key(&mut self, key: String, val: JsonVal) -> Result<(), MirageError> {
         self.biz_state.insert(key.clone(), val.clone());
         if self.wal.is_empty() {
             self.base_biz_state.insert(key, val);
+            self.persist_base_snapshot()?;
         } else {
             self.history_complete = false;
         }
@@ -340,6 +496,8 @@ impl OrganismRuntime {
         self.biz_state = next;
         self.wal.clear();
         self.history_complete = true;
+        self.persist_base_snapshot()?;
+        self.persist_runtime_wal()?;
         self.save_snapshot()?;
         self.emit_trace("RESET_STATE", JsonVal::obj(vec![]))
     }
@@ -478,6 +636,9 @@ impl OrganismRuntime {
         ];
         let seq = entry.seq;
         if record {
+            if self.wal.is_empty() {
+                self.persist_base_snapshot()?;
+            }
             self.next_seq += 1;
             let path = self.store.dir().join("runtime_wal.jsonl");
             if let Err(e) = append_jsonl(&path, &entry.log_record(dependencies)) {
@@ -536,6 +697,8 @@ impl OrganismRuntime {
         self.base_biz_state = self.biz_state.clone();
         self.wal.clear();
         self.history_complete = true;
+        self.persist_base_snapshot()?;
+        self.persist_runtime_wal()?;
         self.emit_trace(
             "COMMIT",
             JsonVal::obj(vec![("version", JsonVal::Int(m.version))]),
@@ -563,6 +726,8 @@ impl OrganismRuntime {
         self.biz_state = biz;
         self.wal.clear();
         self.history_complete = true;
+        self.persist_base_snapshot()?;
+        self.persist_runtime_wal()?;
         let mem_us = t_mem.elapsed().as_micros();
         let durable_us = t_total.elapsed().as_micros();
         self.rewind_count += 1;
@@ -590,27 +755,7 @@ impl OrganismRuntime {
         &self,
         entries: &[OrgWalEntry],
     ) -> Result<BTreeMap<String, JsonVal>, MirageError> {
-        let mut state = self.base_biz_state.clone();
-        for entry in entries {
-            for input in &entry.state_inputs {
-                let Some(value) = state.get(&input.key) else {
-                    return Err(MirageError::new(
-                        "W013_EXCISE_STATE",
-                        "Missing replay input",
-                    ));
-                };
-                if entry.args.get(input.index) != Some(value) {
-                    return Err(MirageError::new(
-                        "W013_EXCISE_STATE",
-                        "Replay input differs from recorded call",
-                    ));
-                }
-            }
-            if let Some((key, value)) = entry.effect() {
-                state.insert(key.clone(), value.clone());
-            }
-        }
-        Ok(state)
+        replay_entries(&self.base_biz_state, entries)
     }
 
     pub fn excise_event(&mut self, target_seq: u64) -> Result<JsonVal, MirageError> {
@@ -665,6 +810,7 @@ impl OrganismRuntime {
         self.wal = kept;
         self.biz_state = replayed;
         self.excise_count += 1;
+        self.persist_runtime_wal()?;
         let us = t0.elapsed().as_micros();
         self.emit_trace("EXCISE", details)?;
         Ok(JsonVal::obj(vec![

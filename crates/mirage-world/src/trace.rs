@@ -47,7 +47,7 @@ fn check_commit_step(
             "step {step_idx} (COMMIT): active_hashes did not flip to candidate_hashes"
         ));
     }
-    if &extract_scar_set(p) != cur_scars {
+    if !extract_scar_set(p).is_subset(cur_scars) {
         return Some(format!(
             "step {step_idx} (COMMIT): NoScarViolatingCommit violated (scars drifted)"
         ));

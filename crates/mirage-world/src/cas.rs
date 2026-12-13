@@ -1,7 +1,7 @@
 use crate::checkpoint::{self, boundary};
 use mirage_core::error::MirageError;
 use mirage_core::fs_lock::{
-    FileLock, append_jsonl, atomic_write_bytes, atomic_write_json, now_unix_ms,
+    FileLock, append_jsonl, atomic_write_bytes, atomic_write_json, now_unix_ms, sync_parent,
 };
 use mirage_core::json::{JsonVal, parse_json};
 use mirage_core::sha256::domain_hash_hex;
@@ -197,6 +197,8 @@ pub fn sorted_scar_ids(scars: &[JsonVal]) -> Vec<String> {
     set.into_iter().collect()
 }
 
+type PromotedScars = (Vec<JsonVal>, Vec<String>);
+
 pub struct WorldStore {
     root: PathBuf,
 }
@@ -377,6 +379,59 @@ impl WorldStore {
         })
     }
 
+    pub fn load_draft_scars(&self) -> Result<Vec<JsonVal>, MirageError> {
+        self.read_checkpoint(|| {
+            let path = self.root.join("draft_scars.json");
+            if !path.exists() {
+                return Ok(Vec::new());
+            }
+            let raw = fs::read_to_string(&path).map_err(|e| {
+                MirageError::new("W003_SCARS", format!("Read draft_scars.json failed: {e}"))
+            })?;
+            parse_json(&raw)?
+                .as_arr()
+                .map(|a| a.to_vec())
+                .ok_or_else(|| MirageError::new("W003_SCARS", "Expected a draft Scar array"))
+        })
+    }
+
+    pub fn clear_draft_scars(&self) -> Result<(), MirageError> {
+        let path = self.root.join("draft_scars.json");
+        match fs::remove_file(&path) {
+            Ok(()) => sync_parent(&path),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(MirageError::new(
+                "W003_SCARS",
+                format!("Remove draft_scars.json failed: {e}"),
+            )),
+        }
+    }
+
+    pub fn append_draft_scar_locked(&self, scar: JsonVal) -> Result<(usize, bool), MirageError> {
+        let id = scar
+            .get("scar_id")
+            .and_then(JsonVal::as_str)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| MirageError::new("W003_SCARS", "Missing Scar identity"))?;
+        let committed = self.load_scars()?;
+        let mut draft = self.load_draft_scars()?;
+        let exists = committed
+            .iter()
+            .chain(draft.iter())
+            .any(|s| s.get("scar_id").and_then(JsonVal::as_str) == Some(id));
+        if exists {
+            return Ok((draft.len(), false));
+        }
+        draft.push(scar);
+        let count = draft.len();
+        atomic_write_json(&self.root.join("draft_scars.json"), &JsonVal::Arr(draft))?;
+        let mut m = self.load_manifest()?;
+        m.fuzz_passed_hashes = None;
+        m.fuzz_passed_scars = None;
+        self.save_manifest(&m)?;
+        Ok((count, true))
+    }
+
     pub fn current_scar_ids(&self) -> Result<Vec<String>, MirageError> {
         Ok(sorted_scar_ids(&self.load_scars()?))
     }
@@ -471,6 +526,25 @@ impl WorldStore {
         self.commit_with(next_snapshot, |_| Ok(())).map(|(m, ())| m)
     }
 
+    fn merge_promoted_scars(&self) -> Result<Option<PromotedScars>, MirageError> {
+        let draft = self.load_draft_scars()?;
+        if draft.is_empty() {
+            return Ok(None);
+        }
+        let mut merged = self.load_scars()?;
+        let mut ids: BTreeSet<String> = sorted_scar_ids(&merged).into_iter().collect();
+        for scar in draft {
+            if let Some(id) = scar.get("scar_id").and_then(JsonVal::as_str)
+                && !id.is_empty()
+                && ids.insert(id.to_string())
+            {
+                merged.push(scar);
+            }
+        }
+        let sorted = sorted_scar_ids(&merged);
+        Ok(Some((merged, sorted)))
+    }
+
     pub(crate) fn commit_with<T>(
         &self,
         next_snapshot: Option<&JsonVal>,
@@ -487,6 +561,11 @@ impl WorldStore {
                 "Candidate hashes have not passed `mirage fuzz` against current Scars; commit blocked",
             ));
         }
+        let promoted = self.merge_promoted_scars()?;
+        let final_scars = promoted
+            .as_ref()
+            .map(|(_, ids)| ids.as_slice())
+            .unwrap_or(&cur_scars);
         let cur_snap = self.load_snapshot()?;
         m.prev_active_hashes = Some(m.active_hashes.clone());
         m.active_hashes = m.candidate_hashes.clone();
@@ -498,8 +577,12 @@ impl WorldStore {
         checkpoint::publish(&self.root, || {
             atomic_write_json(&self.root.join("snapshot_prev.json"), &cur_snap)?;
             boundary("previous");
-            self.publish_checkpoint("COMMIT", &m, next_snapshot, &cur_scars)
+            if let Some((scars, _)) = &promoted {
+                atomic_write_json(&self.root.join("scars.json"), &JsonVal::Arr(scars.clone()))?;
+            }
+            self.publish_checkpoint("COMMIT", &m, next_snapshot, final_scars)
         })?;
+        self.clear_draft_scars()?;
         Ok((m, prepared))
     }
 
@@ -528,6 +611,7 @@ impl WorldStore {
         m.candidate_hashes = m.active_hashes.clone();
         m.fuzz_passed_hashes = None;
         m.fuzz_passed_scars = None;
+        self.clear_draft_scars()?;
         self.save_manifest(&m)?;
         self.append_wal("ROLLBACK_DRAFT", &m, &cur_scars)?;
         Ok(m)
@@ -562,6 +646,7 @@ impl WorldStore {
         checkpoint::publish(&self.root, || {
             self.publish_checkpoint("REWIND", &m, Some(&prev_snap), &cur_scars)
         })?;
+        self.clear_draft_scars()?;
         Ok((m, prepared))
     }
 

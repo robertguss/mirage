@@ -5,7 +5,7 @@ use mirage_cli::commands::{
     read_text_file,
 };
 use mirage_cli::mcp::run_mcp_stdio;
-use mirage_cli::serve::run_serve;
+use mirage_cli::serve::run_serve_with_auth;
 use mirage_core::error::MirageError;
 use mirage_core::json::JsonVal;
 use std::io::{self, Read};
@@ -146,7 +146,18 @@ fn dispatch_serve(args: &[String]) -> Result<(), MirageError> {
         .and_then(|s| s.parse().ok())
         .unwrap_or(100_000);
     let trace_path = flag_val(args, "--trace").map(PathBuf::from);
-    run_serve(Path::new(dir), host, port, max_budget, trace_path)
+    let admin_token = flag_val(args, "--admin-token")
+        .map(String::from)
+        .or_else(|| std::env::var("MIRAGE_ADMIN_TOKEN").ok())
+        .filter(|t| !t.is_empty());
+    run_serve_with_auth(
+        Path::new(dir),
+        host,
+        port,
+        max_budget,
+        trace_path,
+        admin_token,
+    )
 }
 
 fn dispatch(args: &[String]) -> Result<JsonVal, MirageError> {

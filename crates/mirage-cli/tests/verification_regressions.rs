@@ -1,4 +1,7 @@
-use mirage_cli::commands::{cmd_world_fuzz, cmd_world_init, cmd_world_swap};
+use mirage_cli::commands::{
+    cmd_world_commit, cmd_world_fuzz, cmd_world_init, cmd_world_rollback, cmd_world_swap,
+};
+use mirage_cli::serve::validate_bind_auth;
 use mirage_core::json::JsonVal;
 use mirage_lang::checker::{CheckOptions, check_source};
 use mirage_world::eval::{Value, eval_brick};
@@ -558,5 +561,187 @@ fn invalid_state_inputs_do_not_charge_and_bad_replay_cannot_publish() {
     assert_eq!(rt.excise_event(1).unwrap_err().code, "W013_EXCISE_STATE");
     assert_eq!(rt.store.load_snapshot().unwrap(), before);
     assert!(rt.store.load_scars().unwrap().is_empty());
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn draft_fuzz_scar_does_not_leak_on_rollback_and_promotes_on_commit() {
+    let dir = std::env::temp_dir().join(format!("mirage_draft_scar_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let schema = "record Input { x: Int[0..=20] }";
+    let safe = "brick calc(inp: Input) -> Int { guard (inp.x > 0) else { 0 }; 100 / inp.x }";
+    let buggy = "brick calc(inp: Input) -> Int { 100 / inp.x }";
+    cmd_world_init(&dir, schema, &[("calc".into(), safe.into())]).unwrap();
+
+    cmd_world_swap(&dir, "calc", buggy, false).unwrap();
+    let fail = cmd_world_fuzz(&dir, Some(80), None).unwrap();
+    assert_eq!(fail.get("ok"), Some(&JsonVal::Bool(false)));
+    let store = mirage_world::cas::WorldStore::open(&dir);
+    assert!(store.load_scars().unwrap().is_empty());
+    assert_eq!(store.load_draft_scars().unwrap().len(), 1);
+
+    cmd_world_rollback(&dir).unwrap();
+    assert!(store.load_scars().unwrap().is_empty());
+    assert!(store.load_draft_scars().unwrap().is_empty());
+
+    cmd_world_swap(&dir, "calc", buggy, false).unwrap();
+    let fail2 = cmd_world_fuzz(&dir, Some(80), None).unwrap();
+    assert_eq!(fail2.get("ok"), Some(&JsonVal::Bool(false)));
+    assert_eq!(store.load_draft_scars().unwrap().len(), 1);
+    assert!(store.load_scars().unwrap().is_empty());
+
+    let fixed = "brick calc(inp: Input) -> Int { guard (inp.x > 0) else { 1 }; 100 / inp.x }";
+    cmd_world_swap(&dir, "calc", fixed, true).unwrap();
+    let pass = cmd_world_fuzz(&dir, Some(40), None).unwrap();
+    assert_eq!(pass.get("ok"), Some(&JsonVal::Bool(true)));
+    cmd_world_commit(&dir).unwrap();
+    assert_eq!(store.load_scars().unwrap().len(), 1);
+    assert!(store.load_draft_scars().unwrap().is_empty());
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn post_restart_excision_replays_reloaded_wal_and_persists() {
+    use mirage_world::organism::StateInput;
+    let dir = std::env::temp_dir().join(format!("mirage_wal_restart_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let schema = "enum Color { Red }";
+    let set_b = "brick set_v(v: Int) -> Int { v }";
+    let add_b = "brick add_v(cur: Int, d: Int) -> Int { cur + d }";
+    cmd_world_init(
+        &dir,
+        schema,
+        &[
+            ("set_v".into(), set_b.into()),
+            ("add_v".into(), add_b.into()),
+        ],
+    )
+    .unwrap();
+    let mut rt = OrganismRuntime::open(&dir, 50, None).unwrap();
+    rt.set_state_key("a".into(), JsonVal::Int(1)).unwrap();
+    rt.set_state_key("b".into(), JsonVal::Int(10)).unwrap();
+
+    let mk = |slot: &str, args: Vec<JsonVal>, key: &str| CallRequest {
+        slot_id: slot.into(),
+        args,
+        cred_id: None,
+        budget_cost: 0,
+        state_key: Some(key.into()),
+        read_keys: vec![],
+        write_keys: vec![],
+        state_arg_index: None,
+        record_wal: true,
+    };
+    let s1 = rt
+        .call_slot(&mk("set_v", vec![JsonVal::Int(5)], "a"))
+        .unwrap();
+    let s2 = rt
+        .call_slot_with_inputs(
+            &mk("add_v", vec![JsonVal::Int(2)], "c"),
+            &[StateInput {
+                index: 0,
+                key: "a".into(),
+            }],
+        )
+        .unwrap();
+    let s3 = rt
+        .call_slot(&mk("set_v", vec![JsonVal::Int(99)], "b"))
+        .unwrap();
+    assert_eq!((s1.seq, s2.seq, s3.seq), (Some(1), Some(2), Some(3)));
+
+    rt = reopen(&dir, rt);
+    assert_eq!(rt.wal.len(), 3);
+    assert_eq!(rt.next_seq, 4);
+    rt.excise_event(1).unwrap();
+    assert_eq!(rt.biz_state.get("a"), Some(&JsonVal::Int(1)));
+    assert_eq!(rt.biz_state.get("c"), None);
+    assert_eq!(rt.biz_state.get("b"), Some(&JsonVal::Int(99)));
+    assert_eq!(rt.wal.len(), 1);
+    assert_eq!(rt.wal[0].seq, 3);
+
+    rt = reopen(&dir, rt);
+    assert_eq!(rt.wal.len(), 1);
+    assert_eq!(rt.wal[0].seq, 3);
+    assert_eq!(rt.next_seq, 4);
+    assert_eq!(rt.biz_state.get("b"), Some(&JsonVal::Int(99)));
+    if let Some(validator) = std::env::var_os("MIRAGE_TLC_VALIDATOR") {
+        let status = std::process::Command::new("python3")
+            .arg(validator)
+            .arg(&rt.trace_path)
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn serve_enforces_non_loopback_auth_and_admin_token() {
+    use std::io::{Read, Write};
+    use std::net::TcpStream;
+
+    assert_eq!(
+        validate_bind_auth("0.0.0.0", None).unwrap_err().code,
+        "SRV003_AUTH_REQUIRED"
+    );
+    assert!(validate_bind_auth("0.0.0.0", Some("topsecret")).is_ok());
+    assert!(validate_bind_auth("127.0.0.1", None).is_ok());
+
+    let dir = std::env::temp_dir().join(format!("mirage_serve_auth_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    cmd_world_init(
+        &dir,
+        "enum Color { Red }",
+        &[("f".into(), "brick f(x: Int) -> Int { x }".into())],
+    )
+    .unwrap();
+    let probe = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = probe.local_addr().unwrap().port();
+    drop(probe);
+
+    let srv_dir = dir.clone();
+    let handle = std::thread::spawn(move || {
+        mirage_cli::serve::run_serve_with_auth(
+            &srv_dir,
+            "127.0.0.1",
+            port,
+            100,
+            None,
+            Some("secret-token".into()),
+        )
+    });
+    let mut connected = None;
+    for _ in 0..50 {
+        if let Ok(s) = TcpStream::connect(("127.0.0.1", port)) {
+            connected = Some(s);
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let send = |mut stream: TcpStream, raw: &str| -> String {
+        stream.write_all(raw.as_bytes()).unwrap();
+        let mut resp = String::new();
+        stream.read_to_string(&mut resp).unwrap();
+        resp
+    };
+    let unauth = send(
+        connected.expect("connect"),
+        "GET /api/_mirage/status HTTP/1.1\r\nHost: localhost\r\n\r\n",
+    );
+    assert!(unauth.starts_with("HTTP/1.1 401"));
+    assert!(unauth.contains("SRV401_UNAUTHORIZED"));
+
+    let authed = send(
+        TcpStream::connect(("127.0.0.1", port)).unwrap(),
+        "GET /api/_mirage/status HTTP/1.1\r\nHost: localhost\r\nX-Mirage-Admin-Token: secret-token\r\n\r\n",
+    );
+    assert!(authed.starts_with("HTTP/1.1 200"));
+
+    let stop = send(
+        TcpStream::connect(("127.0.0.1", port)).unwrap(),
+        "POST /api/_mirage/shutdown HTTP/1.1\r\nHost: localhost\r\nX-Mirage-Admin-Token: secret-token\r\nContent-Length: 0\r\n\r\n",
+    );
+    assert!(stop.starts_with("HTTP/1.1 200"));
+    handle.join().unwrap().unwrap();
     fs::remove_dir_all(dir).unwrap();
 }

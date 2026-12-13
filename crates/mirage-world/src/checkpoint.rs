@@ -54,9 +54,11 @@ fn save_undo(root: &Path) -> Result<(), MirageError> {
     let read = |name| fs::read_to_string(root.join(name)).map_err(invalid);
     let world = read("world.json")?;
     let current = read("snapshot.json")?;
+    let scars = read("scars.json")?;
     let previous = optional(&root.join("snapshot_prev.json")).map_err(invalid)?;
     let manifest = WorldManifest::from_json(&parse_json(&world)?)?;
     parse_json(&current)?;
+    parse_json(&scars)?;
     if manifest.prev_active_hashes.is_some() || previous.is_some() {
         parse_json(previous.as_deref().unwrap_or(""))?;
     }
@@ -64,16 +66,17 @@ fn save_undo(root: &Path) -> Result<(), MirageError> {
     let len = wal.metadata().map_err(invalid)?.len();
     check_boundary(&wal, len)?;
     let body = format!(
-        "{len} {} {}\n{world}{current}{}",
+        "{len} {} {} {}\n{world}{current}{scars}{}",
         world.len(),
         current.len(),
+        scars.len(),
         previous.as_deref().unwrap_or("")
     );
     let digest = domain_hash_hex(DOMAIN, body.as_bytes());
     atomic_write_bytes(&root.join(UNDO), format!("{digest}\n{body}").as_bytes())
 }
 
-fn restore(root: &Path, record: &str) -> Result<(), MirageError> {
+fn parse_undo_record(record: &str) -> Result<(u64, &str, &str, &str, &str), MirageError> {
     let (digest, body) = record
         .split_once('\n')
         .ok_or_else(|| invalid("missing checksum"))?;
@@ -84,16 +87,24 @@ fn restore(root: &Path, record: &str) -> Result<(), MirageError> {
         .split_once('\n')
         .ok_or_else(|| invalid("missing undo header"))?;
     let fields: Vec<_> = header.split(' ').collect();
-    let [len, world_len, current_len] = fields.as_slice() else {
+    let [len, world_len, current_len, scars_len] = fields.as_slice() else {
         return Err(invalid("malformed undo header"));
     };
     let len = len.parse::<u64>().map_err(invalid)?;
     let (world, rest) = images
         .split_at_checked(world_len.parse().map_err(invalid)?)
         .ok_or_else(|| invalid("invalid manifest length"))?;
-    let (current, previous) = rest
+    let (current, rest) = rest
         .split_at_checked(current_len.parse().map_err(invalid)?)
         .ok_or_else(|| invalid("invalid snapshot length"))?;
+    let (scars, previous) = rest
+        .split_at_checked(scars_len.parse().map_err(invalid)?)
+        .ok_or_else(|| invalid("invalid scars length"))?;
+    Ok((len, world, current, scars, previous))
+}
+
+fn restore(root: &Path, record: &str) -> Result<(), MirageError> {
+    let (len, world, current, scars, previous) = parse_undo_record(record)?;
     let wal = OpenOptions::new()
         .read(true)
         .write(true)
@@ -111,6 +122,7 @@ fn restore(root: &Path, record: &str) -> Result<(), MirageError> {
         atomic_write_bytes(&prev_path, previous.as_bytes())?;
     }
     boundary("restore_previous");
+    atomic_write_bytes(&root.join("scars.json"), scars.as_bytes())?;
     atomic_write_bytes(&root.join("snapshot.json"), current.as_bytes())?;
     boundary("restore_snapshot");
     atomic_write_bytes(&root.join("world.json"), world.as_bytes())?;

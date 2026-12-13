@@ -329,11 +329,59 @@ fn handle_admin_routes(
     }
 }
 
+pub fn is_loopback_host(host: &str) -> bool {
+    matches!(host, "127.0.0.1" | "localhost" | "::1" | "[::1]")
+}
+
+pub fn validate_bind_auth(host: &str, admin_token: Option<&str>) -> Result<(), MirageError> {
+    if !is_loopback_host(host) && admin_token.is_none_or(str::is_empty) {
+        return Err(MirageError::new(
+            "SRV003_AUTH_REQUIRED",
+            format!("Non-loopback bind '{host}' requires --admin-token or MIRAGE_ADMIN_TOKEN"),
+        ));
+    }
+    Ok(())
+}
+
+fn ct_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+fn authorize_admin(req: &HttpRequest, admin_token: Option<&str>) -> Option<HttpResponse> {
+    if !req.path.starts_with("/api/_mirage/") {
+        return None;
+    }
+    let expected = admin_token.filter(|t| !t.is_empty())?;
+    let provided = req.headers.get("x-mirage-admin-token").map(String::as_str);
+    if provided.is_some_and(|tok| ct_eq(tok.as_bytes(), expected.as_bytes())) {
+        return None;
+    }
+    Some(json_resp(
+        401,
+        MirageError::new(
+            "SRV401_UNAUTHORIZED",
+            "Missing or invalid X-Mirage-Admin-Token header",
+        )
+        .to_json(),
+    ))
+}
+
 fn handle_request(
     rt: &mut OrganismRuntime,
     world_dir: &Path,
     req: &HttpRequest,
+    admin_token: Option<&str>,
 ) -> (HttpResponse, bool) {
+    if let Some(resp) = authorize_admin(req, admin_token) {
+        return (resp, false);
+    }
     if req.method == "POST" && req.path == "/api/_mirage/shutdown" {
         return (
             json_resp(
@@ -378,6 +426,18 @@ pub fn run_serve(
     max_budget: i64,
     trace_path: Option<PathBuf>,
 ) -> Result<(), MirageError> {
+    run_serve_with_auth(world_dir, host, port, max_budget, trace_path, None)
+}
+
+pub fn run_serve_with_auth(
+    world_dir: &Path,
+    host: &str,
+    port: u16,
+    max_budget: i64,
+    trace_path: Option<PathBuf>,
+    admin_token: Option<String>,
+) -> Result<(), MirageError> {
+    validate_bind_auth(host, admin_token.as_deref())?;
     let mut rt = OrganismRuntime::open(world_dir, max_budget, trace_path)?;
     let listener = TcpListener::bind(format!("{host}:{port}"))
         .map_err(|e| MirageError::new("SRV002_BIND", format!("Bind {host}:{port} failed: {e}")))?;
@@ -390,7 +450,7 @@ pub fn run_serve(
         let Some(req) = parse_http_request(&mut s) else {
             continue;
         };
-        let (resp, stop) = handle_request(&mut rt, world_dir, &req);
+        let (resp, stop) = handle_request(&mut rt, world_dir, &req, admin_token.as_deref());
         write_http_response(&mut s, &resp);
         if stop {
             break;

@@ -558,8 +558,11 @@ pub fn cmd_world_fuzz(
         }
         None => slot_bricks.keys().cloned().collect(),
     };
-    let scars = store.load_scars()?;
-    let scar_ids = sorted_scar_ids(&scars);
+    let committed_scars = store.load_scars()?;
+    let draft_scars = store.load_draft_scars()?;
+    let scar_ids = sorted_scar_ids(&committed_scars);
+    let mut scars = committed_scars;
+    scars.extend(draft_scars);
     let gen_events = |seed: u64, max_ev: usize| -> Vec<JsonVal> {
         let mut rng = SplitMix64::new(seed);
         let mut evs = Vec::new();
@@ -580,7 +583,11 @@ pub fn cmd_world_fuzz(
     if rep.ok {
         store.mark_fuzz_passed_locked(&m.candidate_hashes, &scar_ids)?;
     } else if let Some(scar) = &rep.new_scar {
-        store.append_scar_locked(scar.clone())?;
+        if m.candidate_hashes != m.active_hashes {
+            store.append_draft_scar_locked(scar.clone())?;
+        } else {
+            store.append_scar_locked(scar.clone())?;
+        }
     }
     Ok(rep.to_json())
 }
