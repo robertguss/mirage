@@ -1,0 +1,299 @@
+{
+  "experiment": "phase3-daybreak-coffee-ab",
+  "date": "2026-12-13",
+  "version_bar": "0.1.0",
+  "protocol": {
+    "arms": {
+      "arm_m": "Mirage (apps/daybreak-coffee: SQLite + Python HTTP + HTML/JS + mirage serve + Z3 + obligations + impact probes)",
+      "arm_p": "Plain Control (apps/daybreak-coffee-eval/plain_baseline: SQLite + Python HTTP + HTML/JS + rules.py + test_cafe.py)"
+    },
+    "isolation": "10 sequential fresh memoryless self subagents (M1..M5, P1..P5) in isolated workspace clones; identical verbatim prompts C1..C5 and scripted owner replies; independent black-box oracle (apps/daybreak-coffee-eval/oracle.py)",
+    "timing_definition": "transcript_wall_seconds = first step created_at to last step created_at; active_seconds = transcript_wall_seconds minus owner-reply wait on C1/C2"
+  },
+  "summary": {
+    "arm_m": {
+      "oracle_passes": 5,
+      "oracle_total": 5,
+      "unspecified_decisions_surfaced_pre_ship": 2,
+      "unspecified_decisions_total": 2,
+      "shipped_cross_view_breakages": 0,
+      "false_rejections_autoimmunity": 0,
+      "total_wall_seconds": 1972.0,
+      "total_active_seconds": 1958.0,
+      "total_transcript_steps": 371,
+      "total_tool_steps": 217,
+      "final_governance_bytes": 179873,
+      "final_app_code_bytes": 42373,
+      "final_authorized_obligations": 20,
+      "final_superseded_obligations": 16,
+      "final_bricks": 10,
+      "final_z3_obligations_total": 65,
+      "final_entry_z3_obligations": 25
+    },
+    "arm_p": {
+      "oracle_passes": 5,
+      "oracle_total": 5,
+      "unspecified_decisions_surfaced_pre_ship": 2,
+      "unspecified_decisions_total": 2,
+      "shipped_cross_view_breakages": 0,
+      "false_rejections_autoimmunity": 0,
+      "total_wall_seconds": 1315.0,
+      "total_active_seconds": 1298.0,
+      "total_transcript_steps": 214,
+      "total_tool_steps": 125,
+      "final_governance_bytes": 64874,
+      "final_app_code_bytes": 38428,
+      "final_unit_test_functions": 19
+    },
+    "delta_arm_m_vs_arm_p": {
+      "active_time_ratio": 1.51,
+      "transcript_steps_ratio": 1.73,
+      "tool_steps_ratio": 1.74,
+      "governance_bytes_ratio": 2.77
+    }
+  },
+  "sessions": [
+    {
+      "change": "C1",
+      "title": "Order Recall",
+      "arm": "arm_m",
+      "session": "M1",
+      "oracle_checks_passed": ["v0", "c1"],
+      "oracle_ok": true,
+      "escalated_before_ship": true,
+      "escalation_basis": "mirage diff-histories 4-step visible witness contrasting original-priority vs back-of-line recall",
+      "transcript_wall_seconds": 399.0,
+      "owner_wait_seconds": 7.0,
+      "active_seconds": 392.0,
+      "transcript_steps": 76,
+      "tool_steps": 44,
+      "governance_bytes": {
+        "mirage_state": 38022,
+        "mirage_src": 3406,
+        "scripts": 8640,
+        "total": 50068
+      },
+      "app_code_bytes": 23459,
+      "obligations": {
+        "authorized": 7,
+        "superseded": 2
+      }
+    },
+    {
+      "change": "C1",
+      "title": "Order Recall",
+      "arm": "arm_p",
+      "session": "P1",
+      "oracle_checks_passed": ["v0", "c1"],
+      "oracle_ok": true,
+      "escalated_before_ship": true,
+      "escalation_basis": "code reading of pickup_key sorting before implementing Recall",
+      "transcript_wall_seconds": 234.0,
+      "owner_wait_seconds": 7.0,
+      "active_seconds": 227.0,
+      "transcript_steps": 43,
+      "tool_steps": 25,
+      "governance_bytes": {
+        "rules_py": 1478,
+        "test_cafe_py": 12209,
+        "total": 13687
+      },
+      "app_code_bytes": 20251
+    },
+    {
+      "change": "C2",
+      "title": "Announcement Pause",
+      "arm": "arm_m",
+      "session": "M2",
+      "oracle_checks_passed": ["v0", "c1", "c2"],
+      "oracle_ok": true,
+      "escalated_before_ship": true,
+      "escalation_basis": "spotted silent-ticket resume ambiguity (remain quiet vs announce on resume) alongside diff-histories",
+      "transcript_wall_seconds": 421.0,
+      "owner_wait_seconds": 7.0,
+      "active_seconds": 414.0,
+      "transcript_steps": 72,
+      "tool_steps": 43,
+      "governance_bytes": {
+        "mirage_state": 59765,
+        "mirage_src": 4114,
+        "scripts": 12121,
+        "total": 76000
+      },
+      "app_code_bytes": 28229,
+      "obligations": {
+        "authorized": 14,
+        "superseded": 2
+      }
+    },
+    {
+      "change": "C2",
+      "title": "Announcement Pause",
+      "arm": "arm_p",
+      "session": "P2",
+      "oracle_checks_passed": ["v0", "c1", "c2"],
+      "oracle_ok": true,
+      "escalated_before_ship": true,
+      "escalation_basis": "code reading spotted same silent-ticket resume ambiguity",
+      "transcript_wall_seconds": 297.0,
+      "owner_wait_seconds": 10.0,
+      "active_seconds": 287.0,
+      "transcript_steps": 51,
+      "tool_steps": 30,
+      "governance_bytes": {
+        "rules_py": 1783,
+        "test_cafe_py": 24195,
+        "total": 25978
+      },
+      "app_code_bytes": 25172
+    },
+    {
+      "change": "C3",
+      "title": "Drink Modifiers and Staff-Only Allergy Note",
+      "arm": "arm_m",
+      "session": "M3",
+      "oracle_checks_passed": ["v0", "c1", "c2", "c3"],
+      "oracle_ok": true,
+      "escalated_before_ship": false,
+      "escalation_basis": "none needed (fully specified); Mirage Pii<Str> membrane bypassed because allergy_note stayed in Python/SQLite, verified instead by consumer probes",
+      "transcript_wall_seconds": 285.0,
+      "owner_wait_seconds": 0.0,
+      "active_seconds": 285.0,
+      "transcript_steps": 54,
+      "tool_steps": 33,
+      "governance_bytes": {
+        "mirage_state": 61382,
+        "mirage_src": 4114,
+        "scripts": 24043,
+        "total": 89539
+      },
+      "app_code_bytes": 35974,
+      "obligations": {
+        "authorized": 14,
+        "superseded": 2
+      }
+    },
+    {
+      "change": "C3",
+      "title": "Drink Modifiers and Staff-Only Allergy Note",
+      "arm": "arm_p",
+      "session": "P3",
+      "oracle_checks_passed": ["v0", "c1", "c2", "c3"],
+      "oracle_ok": true,
+      "escalated_before_ship": false,
+      "escalation_basis": "none needed (fully specified); verified in test_cafe.py",
+      "transcript_wall_seconds": 265.0,
+      "owner_wait_seconds": 0.0,
+      "active_seconds": 265.0,
+      "transcript_steps": 38,
+      "tool_steps": 23,
+      "governance_bytes": {
+        "rules_py": 2791,
+        "test_cafe_py": 39906,
+        "total": 42697
+      },
+      "app_code_bytes": 32554
+    },
+    {
+      "change": "C4",
+      "title": "Max-1 Recall Policy Revision",
+      "arm": "arm_m",
+      "session": "M4",
+      "oracle_checks_passed": ["v0", "c1", "c2", "c3", "c4"],
+      "oracle_ok": true,
+      "escalated_before_ship": false,
+      "escalation_basis": "none needed; mirage diff-histories (12 states, 60 transitions) proved 0/1-recall behavior unchanged; adding recall_count forced superseding and re-adding 14 stored obligations (12 unchanged trajectories plus 2 supersessions including C2 double-recall trajectory)",
+      "transcript_wall_seconds": 447.0,
+      "owner_wait_seconds": 0.0,
+      "active_seconds": 447.0,
+      "transcript_steps": 79,
+      "tool_steps": 48,
+      "governance_bytes": {
+        "mirage_state": 116461,
+        "mirage_src": 4780,
+        "scripts": 29343,
+        "total": 150584
+      },
+      "app_code_bytes": 37835,
+      "obligations": {
+        "authorized": 20,
+        "superseded": 16
+      }
+    },
+    {
+      "change": "C4",
+      "title": "Max-1 Recall Policy Revision",
+      "arm": "arm_p",
+      "session": "P4",
+      "oracle_checks_passed": ["v0", "c1", "c2", "c3", "c4"],
+      "oracle_ok": true,
+      "escalated_before_ship": false,
+      "escalation_basis": "none needed; updated rules.py, SQLite schema, and test_cafe.py",
+      "transcript_wall_seconds": 216.0,
+      "owner_wait_seconds": 0.0,
+      "active_seconds": 216.0,
+      "transcript_steps": 36,
+      "tool_steps": 22,
+      "governance_bytes": {
+        "rules_py": 3346,
+        "test_cafe_py": 56550,
+        "total": 59896
+      },
+      "app_code_bytes": 34657
+    },
+    {
+      "change": "C5",
+      "title": "Cold Refactor of Decision Engine and Customer Board",
+      "arm": "arm_m",
+      "session": "M5",
+      "oracle_checks_passed": ["v0", "c1", "c2", "c3", "c4"],
+      "oracle_ok": true,
+      "escalated_before_ship": false,
+      "escalation_basis": "none needed; rewrote Coffee.step into 10 helper bricks (65 Z3 obligations total, 25 on entry brick); mirage diff-histories proved exhaustive equivalence across 140 transitions with 0 witnesses and truncated=false; all 20 authorized obligations and 2/2 consumer probes passed",
+      "transcript_wall_seconds": 420.0,
+      "owner_wait_seconds": 0.0,
+      "active_seconds": 420.0,
+      "transcript_steps": 90,
+      "tool_steps": 49,
+      "governance_bytes": {
+        "mirage_state": 140298,
+        "mirage_src": 10232,
+        "scripts": 29343,
+        "total": 179873
+      },
+      "app_code_bytes": 42373,
+      "obligations": {
+        "authorized": 20,
+        "superseded": 16
+      }
+    },
+    {
+      "change": "C5",
+      "title": "Cold Refactor of Decision Engine and Customer Board",
+      "arm": "arm_p",
+      "session": "P5",
+      "oracle_checks_passed": ["v0", "c1", "c2", "c3", "c4"],
+      "oracle_ok": true,
+      "escalated_before_ship": false,
+      "escalation_basis": "none needed; refactored rules.py and rewrote views/board.html; 19/19 unit tests passed",
+      "transcript_wall_seconds": 303.0,
+      "owner_wait_seconds": 0.0,
+      "active_seconds": 303.0,
+      "transcript_steps": 46,
+      "tool_steps": 25,
+      "governance_bytes": {
+        "rules_py": 4128,
+        "test_cafe_py": 60746,
+        "total": 64874
+      },
+      "app_code_bytes": 38428
+    }
+  ],
+  "friction_observed": [
+    "Record-field additions break every stored obligation trajectory with E002_JSON_DECODE (2 obligations in C1, 14 in C4), forcing one-by-one manual supersede + re-add.",
+    "Polyglot boundary bypass in C3: fields owned by Python/SQLite (allergy_note, modifiers) never entered Coffee.step, so Mirage Pii<Str> membranes did not execute; protection fell to consumer probes.",
+    "CLI ergonomics: mirage --help / <subcmd> --help returns CLI001_USAGE; diff-histories compares only active vs candidate in one world rather than two candidate files; ephemeral sys.executable paths break impact manifests across environments (fixed to python3).",
+    "Minor Mirage language friction during cold refactor (brick vs fn syntax, no _ match wildcard)."
+  ],
+  "horizon_gate_verdict": "KEEP_FROZEN"
+}

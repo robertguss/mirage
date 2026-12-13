@@ -2,7 +2,6 @@ import json
 import os
 import shutil
 import subprocess
-import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -141,7 +140,7 @@ def bootstrap(world_dir=HERE, binary=None):
                 "probe": {
                     "kind": "command",
                     "argv": [
-                        sys.executable,
+                        "python3",
                         "scripts/probe_consumers.py",
                         "--consumer",
                         "staff_counter",
@@ -159,7 +158,7 @@ def bootstrap(world_dir=HERE, binary=None):
                 "probe": {
                     "kind": "command",
                     "argv": [
-                        sys.executable,
+                        "python3",
                         "scripts/probe_consumers.py",
                         "--consumer",
                         "customer_board",

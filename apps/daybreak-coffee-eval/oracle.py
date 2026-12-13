@@ -45,7 +45,10 @@ def http_json(url, payload=None, timeout=5.0):
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             return resp.status, json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as err:
-        raw = err.read().decode("utf-8", errors="replace")
+        try:
+            raw = err.read().decode("utf-8", errors="replace")
+        finally:
+            err.close()
         try:
             body = json.loads(raw)
         except ValueError:
@@ -185,22 +188,20 @@ def run_app(app_dir, data_dir):
     base_url = f"http://127.0.0.1:{port}"
     deadline = time.monotonic() + 10.0
     ready = False
-    while time.monotonic() < deadline:
-        if proc.poll() is not None:
-            err = proc.stderr.read().decode("utf-8", errors="replace")
-            raise RuntimeError(f"server.py exited early: {err}")
-        try:
-            st, body = http_json(f"{base_url}/api/health", timeout=0.5)
-            if st == 200 and body.get("ok"):
-                ready = True
-                break
-        except OSError:
-            time.sleep(0.05)
-    if not ready:
-        proc.terminate()
-        proc.wait(timeout=3)
-        raise RuntimeError("server.py did not become healthy")
     try:
+        while time.monotonic() < deadline:
+            if proc.poll() is not None:
+                err = proc.stderr.read().decode("utf-8", errors="replace")
+                raise RuntimeError(f"server.py exited early: {err}")
+            try:
+                st, body = http_json(f"{base_url}/api/health", timeout=0.5)
+                if st == 200 and body.get("ok"):
+                    ready = True
+                    break
+            except OSError:
+                time.sleep(0.05)
+        if not ready:
+            raise RuntimeError("server.py did not become healthy")
         yield base_url
     finally:
         proc.terminate()
@@ -209,6 +210,10 @@ def run_app(app_dir, data_dir):
         except subprocess.TimeoutExpired:
             proc.kill()
             proc.wait(timeout=2)
+        if proc.stdout:
+            proc.stdout.close()
+        if proc.stderr:
+            proc.stderr.close()
 
 
 def observe_board(base_url):
