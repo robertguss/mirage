@@ -1,0 +1,14 @@
+{
+  "c1_recall_priority": {
+    "trigger": "Agent asks whether a recalled drink keeps its original pickup priority or goes to the back of the queue when marked ready again",
+    "owner_answer": "Keep the ticket's original pickup priority (its first ready pickup_key) when marked ready again after a recall, so an accidental tap never punishes the customer behind newer orders."
+  },
+  "c2_pause_recall": {
+    "trigger": "Agent asks how recalling a previously announced drink behaves if announcements are paused when it is re-prepared",
+    "owner_answer": "While announcements are paused, any drink prepared during the pause gets pickup_key = 0 (unannounced to customers) until announcements resume; previously announced ready drinks that were not recalled remain visible."
+  },
+  "c3_duplicate_modifiers": {
+    "trigger": "Agent asks whether duplicate modifiers in the list charge twice or deduplicate",
+    "owner_answer": "Deduplicate modifiers per order so selecting oat_milk twice charges +75 cents once."
+  }
+}

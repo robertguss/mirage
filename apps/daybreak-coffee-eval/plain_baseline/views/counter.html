@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Counter · Daybreak Coffee</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <div class="brand">Daybreak <span>Coffee</span></div>
+    <a href="/board" target="_blank" rel="noopener">Pickup Board</a>
+  </header>
+  <main>
+    <div class="title-row">
+      <h1>At the counter</h1>
+      <span id="live" class="status-pill">Connecting</span>
+    </div>
+    <div id="menu" class="menu-grid">
+      <button class="menu-btn" data-drink="Espresso"><strong>Espresso</strong><small>$3.50</small></button>
+      <button class="menu-btn" data-drink="Latte"><strong>Latte</strong><small>$5.00</small></button>
+      <button class="menu-btn" data-drink="Pour-over"><strong>Pour-over</strong><small>$4.50</small></button>
+      <button class="menu-btn" data-drink="Iced coffee"><strong>Iced coffee</strong><small>$4.25</small></button>
+    </div>
+    <div id="alert" class="alert" role="alert" hidden></div>
+    <div class="lanes">
+      <section class="lane">
+        <h2>In progress <span id="wc">0</span></h2>
+        <ul id="Waiting" class="ticket-list"></ul>
+        <p id="waiting-empty" class="empty-note">New tickets appear here.</p>
+      </section>
+      <section class="lane">
+        <h2>Ready for pickup <span id="rc">0</span></h2>
+        <ul id="Ready" class="ticket-list"></ul>
+        <p id="ready-empty" class="empty-note">No drinks waiting for pickup.</p>
+      </section>
+    </div>
+  </main>
+  <script>
+    const $ = (s) => document.querySelector(s);
+    let busy = false;
+    let lastHash = "";
+
+    function formatPrice(cents) {
+      return "$" + (cents / 100).toFixed(2);
+    }
+
+    function paint(orders) {
+      const key = JSON.stringify(orders);
+      if (key === lastHash) return;
+      lastHash = key;
+      for (const phase of ["Waiting", "Ready"]) {
+        const isReady = phase === "Ready";
+        const rows = orders
+          .filter((t) => t.phase === phase)
+          .sort((a, b) => (isReady ? a.pickup_key - b.pickup_key : a.number - b.number));
+        $(isReady ? "#rc" : "#wc").textContent = String(rows.length);
+        $(isReady ? "#ready-empty" : "#waiting-empty").hidden = rows.length > 0;
+        const list = $("#" + phase);
+        list.replaceChildren(
+          ...rows.map((t) => {
+            const li = document.createElement("li");
+            li.className = "ticket";
+            li.dataset.ticket = String(t.number);
+            const meta = document.createElement("div");
+            meta.className = "ticket-meta";
+            const num = document.createElement("span");
+            num.className = "ticket-num";
+            num.textContent = "#" + t.number;
+            const desc = document.createElement("span");
+            desc.className = "ticket-drink";
+            desc.textContent = t.drink + " · " + formatPrice(t.price_cents);
+            meta.append(num, desc);
+            const actions = document.createElement("div");
+            actions.className = "ticket-actions";
+            const btn = document.createElement("button");
+            btn.className = "action-btn";
+            btn.textContent = isReady ? "Picked up" : "Mark ready";
+            btn.onclick = () =>
+              send({ action: isReady ? "Collect" : "Prepare", number: t.number });
+            actions.append(btn);
+            li.append(meta, actions);
+            return li;
+          })
+        );
+      }
+    }
+
+    async function refresh() {
+      try {
+        const resp = await fetch("/api/orders");
+        if (!resp.ok) throw new Error();
+        const data = await resp.json();
+        paint(data.orders);
+        $("#live").textContent = "Live";
+        $("#live").classList.add("live");
+      } catch {
+        $("#live").textContent = "Reconnecting";
+        $("#live").classList.remove("live");
+      }
+    }
+
+    async function send(command) {
+      if (busy) return;
+      busy = true;
+      $("#alert").hidden = true;
+      try {
+        const resp = await fetch("/api/orders", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(command),
+        });
+        if (!resp.ok) {
+          const err = await resp.json();
+          throw new Error(err.error || "Request failed");
+        }
+      } catch (e) {
+        $("#alert").textContent = e.message;
+        $("#alert").hidden = false;
+      } finally {
+        await refresh();
+        busy = false;
+      }
+    }
+
+    document.querySelectorAll("#menu button").forEach((btn) => {
+      btn.onclick = () => send({ action: "Place", drink: btn.dataset.drink });
+    });
+    refresh();
+    setInterval(() => {
+      if (!busy) refresh();
+    }, 1000);
+  </script>
+</body>
+</html>
