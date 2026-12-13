@@ -1,5 +1,9 @@
 use crate::checkpoint::{self, boundary};
-use crate::obligation::{ObligationRecord, ObligationStatus, authorized_obligations_digest};
+use crate::obligation::{
+    ObligationRecord, ObligationReport, ObligationStatus, authorized_obligations_digest,
+    evaluate_obligations,
+};
+use crate::obligation_migrate::{FieldFill, MigrationSummary, migrate_obligations_in_memory};
 use mirage_core::error::MirageError;
 use mirage_core::fs_lock::{
     FileLock, append_jsonl, atomic_write_bytes, atomic_write_json, now_unix_ms, sync_parent,
@@ -597,6 +601,35 @@ impl WorldStore {
         let updated = records[pos].clone();
         self.persist_obligations_locked(&records, "OBLIGATION_STATUS", prev_digest)?;
         Ok(updated)
+    }
+
+    pub fn migrate_obligations(
+        &self,
+        fills: &[FieldFill],
+        dry_run: bool,
+    ) -> Result<(MigrationSummary, ObligationReport), MirageError> {
+        let _guard = self.lock()?;
+        let m = self.load_manifest()?;
+        let schema = self.load_schema(m.effective_candidate_schema_hash())?;
+        let all_bricks = self.load_bricks_map(&m.candidate_hashes)?;
+        let mut slot_bricks = BTreeMap::new();
+        for (slot_id, hash) in &m.candidate_hashes {
+            slot_bricks.insert(slot_id.clone(), self.load_brick(hash)?);
+        }
+        let mut records = self.read_obligations_raw()?;
+        let prev_digest = authorized_obligations_digest(&records);
+        let summary = migrate_obligations_in_memory(
+            &mut records,
+            fills,
+            &slot_bricks,
+            &schema,
+            now_unix_ms(),
+        )?;
+        if !dry_run && !summary.migrated_ids.is_empty() {
+            self.persist_obligations_locked(&records, "MIGRATE_OBLIGATIONS", prev_digest)?;
+        }
+        let report = evaluate_obligations(&records, None, None, &slot_bricks, &all_bricks, &schema);
+        Ok((summary, report))
     }
 
     pub fn current_scar_ids(&self) -> Result<Vec<String>, MirageError> {

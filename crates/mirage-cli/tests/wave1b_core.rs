@@ -477,7 +477,7 @@ brick Vault.fee(amt: Int) -> Int
         .and_then(|r| r.get("tools"))
         .and_then(|t| t.as_arr())
         .expect("tools list");
-    assert_eq!(tools.len(), 22);
+    assert_eq!(tools.len(), 23);
     for t in tools {
         let schema = t.get("inputSchema").expect("inputSchema");
         assert!(

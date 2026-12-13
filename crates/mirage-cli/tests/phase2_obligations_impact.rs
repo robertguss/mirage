@@ -4,7 +4,8 @@ use mirage_cli::commands::{
 };
 use mirage_cli::mcp::handle_mcp_request;
 use mirage_cli::phase2::{
-    cmd_world_diff_histories, cmd_world_impact, cmd_world_obligate_add, cmd_world_obligate_list,
+    cmd_world_diff_histories, cmd_world_diff_histories_with_alts, cmd_world_impact,
+    cmd_world_obligate_add, cmd_world_obligate_list, cmd_world_obligate_migrate,
     cmd_world_obligate_status, cmd_world_obligate_verify, cmd_world_schema,
 };
 use mirage_core::json::{JsonVal, parse_json};
@@ -1361,6 +1362,449 @@ brick prepare(current: Phase, action: Action, sequence: Int) -> Decision
             .get("authorized_obligations_count")
             .and_then(JsonVal::as_i64),
         Some(1)
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn obligate_migrate_backfills_additive_defaults_preserves_conflicts_and_validates_schema() {
+    let dir = temp_world_dir("ob_migrate");
+    let v0_schema = r#"
+enum Phase { New, Waiting, Ready, Collected }
+enum Action { Place, Prepare, Recall, Collect }
+record OrderState { phase: Phase, pickup_key: Int }
+record Decision { accepted: Bool, state: OrderState }
+"#;
+    let v0_brick = r#"
+brick step(order: OrderState, action: Action, seq: Int) -> Decision
+    requires seq > 0
+{
+    let place = order.phase == Phase::New && action == Action::Place;
+    let prep = order.phase == Phase::Waiting && action == Action::Prepare;
+    let rec = order.phase == Phase::Ready && action == Action::Recall;
+    let col = order.phase == Phase::Ready && action == Action::Collect;
+    let next = if (place) {
+        OrderState { phase: Phase::Waiting, pickup_key: 0 }
+    } else {
+        if (prep) {
+            OrderState { phase: Phase::Ready, pickup_key: seq }
+        } else {
+            if (rec) {
+                OrderState { phase: Phase::Waiting, pickup_key: 0 }
+            } else {
+                if (col) {
+                    OrderState { phase: Phase::Collected, pickup_key: 0 }
+                } else {
+                    order
+                }
+            }
+        }
+    };
+    Decision { accepted: place || prep || rec || col, state: next }
+}
+"#;
+    cmd_world_init(
+        &dir,
+        v0_schema,
+        &[("Coffee.step".to_string(), v0_brick.to_string())],
+    )
+    .unwrap();
+
+    let ob_flow = r#"{
+        "id": "ob_basic_flow",
+        "title": "Place -> Prepare -> Collect succeeds",
+        "status": "authorized",
+        "rationale": "Core order lifecycle",
+        "scope": {"slots": ["Coffee.step"]},
+        "kind": "capability",
+        "trajectory": {
+            "initial_state": {"order": {"phase": "New", "pickup_key": 0}},
+            "steps": [
+                {"box": "Coffee.step", "state_key": "order", "state_arg_index": 0, "args": ["Place", 1]},
+                {"box": "Coffee.step", "state_key": "order", "state_arg_index": 0, "args": ["Prepare", 2]},
+                {"box": "Coffee.step", "state_key": "order", "state_arg_index": 0, "args": ["Collect", 3]}
+            ]
+        },
+        "expected_assertion": {"step": 2, "json_path_eq": {"path": "state.phase", "value": "Collected"}}
+    }"#;
+    let ob_double_recall = r#"{
+        "id": "ob_double_recall",
+        "title": "Two recalls accepted under v0",
+        "status": "authorized",
+        "rationale": "Legacy unbounded recall",
+        "scope": {"slots": ["Coffee.step"]},
+        "kind": "capability",
+        "trajectory": {
+            "initial_state": {"order": {"phase": "New", "pickup_key": 0}},
+            "steps": [
+                {"box": "Coffee.step", "state_key": "order", "state_arg_index": 0, "args": ["Place", 1]},
+                {"box": "Coffee.step", "state_key": "order", "state_arg_index": 0, "args": ["Prepare", 2]},
+                {"box": "Coffee.step", "state_key": "order", "state_arg_index": 0, "args": ["Recall", 3]},
+                {"box": "Coffee.step", "state_key": "order", "state_arg_index": 0, "args": ["Prepare", 4]},
+                {"box": "Coffee.step", "state_key": "order", "state_arg_index": 0, "args": ["Recall", 5]}
+            ]
+        },
+        "expected_assertion": {"step": 4, "json_path_eq": {"path": "accepted", "value": true}}
+    }"#;
+    let ob_superseded = r#"{
+        "id": "ob_legacy_sup",
+        "title": "Old superseded promise",
+        "status": "superseded",
+        "rationale": "Replaced earlier",
+        "scope": {"slots": ["Coffee.step"]},
+        "kind": "capability",
+        "trajectory": {
+            "initial_state": {"order": {"phase": "New", "pickup_key": 0}},
+            "steps": [
+                {"box": "Coffee.step", "state_key": "order", "state_arg_index": 0, "args": ["Place", 1]}
+            ]
+        },
+        "expected_assertion": {"step": 0, "json_path_eq": {"path": "accepted", "value": true}}
+    }"#;
+    for raw in [ob_flow, ob_double_recall, ob_superseded] {
+        cmd_world_obligate_add(&dir, raw).unwrap();
+    }
+
+    let v1_schema = r#"
+enum Phase { New, Waiting, Ready, Collected }
+enum Action { Place, Prepare, Recall, Collect }
+record OrderState { phase: Phase, pickup_key: Int, recall_count: Int[0..=1] }
+record Decision { accepted: Bool, state: OrderState }
+"#;
+    let v1_brick = r#"
+brick step(order: OrderState, action: Action, seq: Int) -> Decision
+    requires seq > 0
+{
+    let place = order.phase == Phase::New && action == Action::Place;
+    let prep = order.phase == Phase::Waiting && action == Action::Prepare;
+    let rec = order.phase == Phase::Ready && action == Action::Recall && order.recall_count == 0;
+    let col = order.phase == Phase::Ready && action == Action::Collect;
+    let next = if (place) {
+        OrderState { phase: Phase::Waiting, pickup_key: 0, recall_count: 0 }
+    } else {
+        if (prep) {
+            OrderState { phase: Phase::Ready, pickup_key: seq, recall_count: order.recall_count }
+        } else {
+            if (rec) {
+                OrderState { phase: Phase::Waiting, pickup_key: 0, recall_count: 1 }
+            } else {
+                if (col) {
+                    OrderState { phase: Phase::Collected, pickup_key: 0, recall_count: order.recall_count }
+                } else {
+                    order
+                }
+            }
+        }
+    };
+    Decision { accepted: place || prep || rec || col, state: next }
+}
+"#;
+    cmd_world_schema(&dir, v1_schema).unwrap();
+    cmd_world_swap(&dir, "Coffee.step", v1_brick, true).unwrap();
+
+    let pre = cmd_world_obligate_verify(&dir, None, None).unwrap();
+    assert_eq!(
+        pre.get("authorized_failed").and_then(JsonVal::as_i64),
+        Some(2)
+    );
+
+    assert!(cmd_world_obligate_migrate(&dir, &["Missing.x=0".to_string()], false).is_err());
+    assert!(cmd_world_obligate_migrate(&dir, &["OrderState.nope=0".to_string()], false).is_err());
+    assert!(
+        cmd_world_obligate_migrate(
+            &dir,
+            &["OrderState.recall_count=\"bad\"".to_string()],
+            false
+        )
+        .is_err()
+    );
+    assert!(
+        cmd_world_obligate_migrate(&dir, &["OrderState.recall_count=2".to_string()], false)
+            .is_err()
+    );
+
+    let before_bytes = fs::read(dir.join(".mirage/obligations.json")).unwrap();
+    let dry =
+        cmd_world_obligate_migrate(&dir, &["OrderState.recall_count=0".to_string()], true).unwrap();
+    assert_eq!(dry.get("dry_run").and_then(JsonVal::as_bool), Some(true));
+    assert_eq!(dry.get("migrated_count").and_then(JsonVal::as_i64), Some(2));
+    assert_eq!(
+        dry.get("skipped_superseded").and_then(JsonVal::as_i64),
+        Some(1)
+    );
+    assert_eq!(dry.get("verify_ok").and_then(JsonVal::as_bool), Some(false));
+    assert_eq!(
+        fs::read(dir.join(".mirage/obligations.json")).unwrap(),
+        before_bytes
+    );
+
+    let mcp_req = JsonVal::obj(vec![
+        ("jsonrpc", JsonVal::Str("2.0".to_string())),
+        ("id", JsonVal::Int(41)),
+        ("method", JsonVal::Str("tools/call".to_string())),
+        (
+            "params",
+            JsonVal::obj(vec![
+                ("name", JsonVal::Str("mirage_obligate_migrate".to_string())),
+                (
+                    "arguments",
+                    JsonVal::obj(vec![
+                        ("world_dir", JsonVal::Str(dir.to_string_lossy().to_string())),
+                        (
+                            "fills",
+                            JsonVal::Arr(vec![JsonVal::Str(
+                                "OrderState.recall_count=0".to_string(),
+                            )]),
+                        ),
+                    ]),
+                ),
+            ]),
+        ),
+    ]);
+    let mcp_resp = handle_mcp_request(&mcp_req.to_compact_string());
+    let text = mcp_resp
+        .get("result")
+        .and_then(|r| r.get("content"))
+        .and_then(JsonVal::as_arr)
+        .and_then(|a| a.first())
+        .and_then(|c| c.get("text"))
+        .and_then(JsonVal::as_str)
+        .unwrap();
+    let applied = parse_json(text).unwrap();
+    assert_eq!(applied.get("ok").and_then(JsonVal::as_bool), Some(true));
+    assert_eq!(
+        applied.get("migrated_count").and_then(JsonVal::as_i64),
+        Some(2)
+    );
+    assert_eq!(
+        applied.get("skipped_superseded").and_then(JsonVal::as_i64),
+        Some(1)
+    );
+    assert_eq!(
+        applied.get("verify_ok").and_then(JsonVal::as_bool),
+        Some(false)
+    );
+    let blocking = applied
+        .get("verify")
+        .and_then(|v| v.get("blocking_failures"))
+        .and_then(JsonVal::as_arr)
+        .unwrap();
+    assert_eq!(blocking.len(), 1);
+    assert_eq!(
+        blocking[0].get("id").and_then(JsonVal::as_str),
+        Some("ob_double_recall")
+    );
+
+    let second =
+        cmd_world_obligate_migrate(&dir, &["OrderState.recall_count=0".to_string()], false)
+            .unwrap();
+    assert_eq!(
+        second.get("migrated_count").and_then(JsonVal::as_i64),
+        Some(0)
+    );
+
+    let listed = cmd_world_obligate_list(&dir, Some("superseded"), None).unwrap();
+    let sup_state = listed.get("obligations").and_then(JsonVal::as_arr).unwrap()[0]
+        .get("trajectory")
+        .and_then(|t| t.get("initial_state"))
+        .and_then(|s| s.get("order"))
+        .unwrap();
+    assert!(sup_state.get("recall_count").is_none());
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn cli_help_and_two_candidate_diff_histories_without_mutating_world() {
+    let bin = env!("CARGO_BIN_EXE_mirage");
+    for args in [
+        vec!["--help"],
+        vec!["-h"],
+        vec!["help"],
+        vec!["obligate", "migrate", "--help"],
+        vec!["diff-histories", "--help"],
+    ] {
+        let out = std::process::Command::new(bin)
+            .args(&args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "help failed for {args:?}");
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            stdout.contains("Usage:"),
+            "missing Usage in {args:?}: {stdout}"
+        );
+    }
+
+    let dir = temp_world_dir("diff_alts");
+    let schema = r#"
+enum Phase { New, Waiting, Ready }
+enum Action { Place, Prepare, Recall }
+record OrderState { phase: Phase, pickup_key: Int, first_ready_key: Int }
+record Decision { accepted: Bool, state: OrderState }
+"#;
+    let base_brick = r#"
+brick step(order: OrderState, action: Action, seq: Int) -> Decision
+    requires seq > 0
+{
+    let place = order.phase == Phase::New && action == Action::Place;
+    let prep = order.phase == Phase::Waiting && action == Action::Prepare;
+    let next = if (place) {
+        OrderState { phase: Phase::Waiting, pickup_key: 0, first_ready_key: 0 }
+    } else {
+        if (prep) {
+            OrderState { phase: Phase::Ready, pickup_key: seq, first_ready_key: seq }
+        } else {
+            order
+        }
+    };
+    Decision { accepted: place || prep, state: next }
+}
+"#;
+    let alt_keep_priority = r#"
+brick step(order: OrderState, action: Action, seq: Int) -> Decision
+    requires seq > 0
+{
+    let place = order.phase == Phase::New && action == Action::Place;
+    let prep = order.phase == Phase::Waiting && action == Action::Prepare;
+    let rec = order.phase == Phase::Ready && action == Action::Recall;
+    let key = if (order.first_ready_key > 0) { order.first_ready_key } else { seq };
+    let next = if (place) {
+        OrderState { phase: Phase::Waiting, pickup_key: 0, first_ready_key: 0 }
+    } else {
+        if (prep) {
+            OrderState { phase: Phase::Ready, pickup_key: key, first_ready_key: key }
+        } else {
+            if (rec) {
+                OrderState { phase: Phase::Waiting, pickup_key: 0, first_ready_key: order.first_ready_key }
+            } else {
+                order
+            }
+        }
+    };
+    Decision { accepted: place || prep || rec, state: next }
+}
+"#;
+    let alt_back_of_line = r#"
+brick step(order: OrderState, action: Action, seq: Int) -> Decision
+    requires seq > 0
+{
+    let place = order.phase == Phase::New && action == Action::Place;
+    let prep = order.phase == Phase::Waiting && action == Action::Prepare;
+    let rec = order.phase == Phase::Ready && action == Action::Recall;
+    let next = if (place) {
+        OrderState { phase: Phase::Waiting, pickup_key: 0, first_ready_key: 0 }
+    } else {
+        if (prep) {
+            OrderState { phase: Phase::Ready, pickup_key: seq, first_ready_key: seq }
+        } else {
+            if (rec) {
+                OrderState { phase: Phase::Waiting, pickup_key: 0, first_ready_key: 0 }
+            } else {
+                order
+            }
+        }
+    };
+    Decision { accepted: place || prep || rec, state: next }
+}
+"#;
+    cmd_world_init(
+        &dir,
+        schema,
+        &[("Coffee.step".to_string(), base_brick.to_string())],
+    )
+    .unwrap();
+
+    let world_before = fs::read(dir.join(".mirage/world.json")).unwrap();
+    let spec = r#"{
+        "initial_state": {"order": {"phase": "New", "pickup_key": 0, "first_ready_key": 0}},
+        "actions": [
+            {"box": "Coffee.step", "state_key": "order", "state_arg_index": 0, "args": ["Place", 1]},
+            {"box": "Coffee.step", "state_key": "order", "state_arg_index": 0, "args": ["Prepare", 2]},
+            {"box": "Coffee.step", "state_key": "order", "state_arg_index": 0, "args": ["Recall", 3]},
+            {"box": "Coffee.step", "state_key": "order", "state_arg_index": 0, "args": ["Prepare", 5]}
+        ],
+        "visible_paths": ["accepted", "state.phase", "state.pickup_key"],
+        "max_depth": 5,
+        "max_witnesses": 2
+    }"#;
+
+    let diff = cmd_world_diff_histories_with_alts(
+        &dir,
+        Some(spec),
+        Some("Coffee.step"),
+        &[],
+        Some(alt_keep_priority),
+        Some(alt_back_of_line),
+    )
+    .unwrap();
+    assert_eq!(
+        diff.get("mode").and_then(JsonVal::as_str),
+        Some("compare_candidates_bfs")
+    );
+    assert_eq!(
+        diff.get("equivalent").and_then(JsonVal::as_bool),
+        Some(false)
+    );
+    let witnesses = diff.get("witnesses").and_then(JsonVal::as_arr).unwrap();
+    assert!(!witnesses.is_empty());
+    assert_eq!(
+        witnesses[0]
+            .get("steps")
+            .and_then(JsonVal::as_arr)
+            .map(<[JsonVal]>::len),
+        Some(4)
+    );
+    assert_eq!(
+        witnesses[0]
+            .get("active_visible")
+            .and_then(|v| v.get("state.pickup_key"))
+            .and_then(JsonVal::as_i64),
+        Some(2)
+    );
+    assert_eq!(
+        witnesses[0]
+            .get("candidate_visible")
+            .and_then(|v| v.get("state.pickup_key"))
+            .and_then(JsonVal::as_i64),
+        Some(5)
+    );
+    assert_eq!(
+        fs::read(dir.join(".mirage/world.json")).unwrap(),
+        world_before
+    );
+
+    let spec_path = dir.join("spec.json");
+    let a_path = dir.join("alt_a.mir");
+    let b_path = dir.join("alt_b.mir");
+    fs::write(&spec_path, spec).unwrap();
+    fs::write(&a_path, alt_keep_priority).unwrap();
+    fs::write(&b_path, alt_back_of_line).unwrap();
+    let cli_out = std::process::Command::new(bin)
+        .args([
+            "diff-histories",
+            dir.to_str().unwrap(),
+            "--spec",
+            spec_path.to_str().unwrap(),
+            "--slot",
+            "Coffee.step",
+            "--alt-a",
+            a_path.to_str().unwrap(),
+            "--alt-b",
+            b_path.to_str().unwrap(),
+        ])
+        .output()
+        .unwrap();
+    assert!(cli_out.status.success());
+    let cli_json = parse_json(&String::from_utf8_lossy(&cli_out.stdout)).unwrap();
+    assert_eq!(
+        cli_json.get("equivalent").and_then(JsonVal::as_bool),
+        Some(false)
+    );
+    assert_eq!(
+        fs::read(dir.join(".mirage/world.json")).unwrap(),
+        world_before
     );
 
     let _ = fs::remove_dir_all(&dir);

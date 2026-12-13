@@ -226,7 +226,7 @@ pub fn cmd_world_status(dir: &Path) -> Result<JsonVal, MirageError> {
     ]))
 }
 
-fn select_entry_brick<'a>(
+pub(crate) fn select_entry_brick<'a>(
     checked: &'a CheckedModule,
     box_id: &str,
 ) -> Result<&'a CanonicalBrick, MirageError> {

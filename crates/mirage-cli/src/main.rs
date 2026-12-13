@@ -4,10 +4,12 @@ use mirage_cli::commands::{
     cmd_world_rollback, cmd_world_scope, cmd_world_status, cmd_world_swap, cmd_world_why_not,
     read_text_file,
 };
+use mirage_cli::help::try_handle_help;
 use mirage_cli::mcp::run_mcp_stdio;
 use mirage_cli::phase2::{
-    cmd_world_diff_histories, cmd_world_impact, cmd_world_obligate_add, cmd_world_obligate_list,
-    cmd_world_obligate_status, cmd_world_obligate_verify, cmd_world_schema,
+    cmd_world_diff_histories_with_alts, cmd_world_impact, cmd_world_obligate_add,
+    cmd_world_obligate_list, cmd_world_obligate_migrate, cmd_world_obligate_status,
+    cmd_world_obligate_verify, cmd_world_schema,
 };
 use mirage_cli::serve::run_serve_with_auth;
 use mirage_core::error::MirageError;
@@ -132,6 +134,14 @@ fn dispatch_world_analysis(cmd: &str, dir: &Path, args: &[String]) -> Result<Jso
                 Some(path) => Some(read_text_file(path)?),
                 None => None,
             };
+            let alt_a = match flag_val(args, "--alt-a") {
+                Some(path) => Some(read_text_file(path)?),
+                None => None,
+            };
+            let alt_b = match flag_val(args, "--alt-b") {
+                Some(path) => Some(read_text_file(path)?),
+                None => None,
+            };
             let sf = flag_val(args, "--slot").or_else(|| flag_val(args, "--box"));
             let visible: Vec<String> = flag_val(args, "--visible")
                 .map(|raw| {
@@ -142,7 +152,14 @@ fn dispatch_world_analysis(cmd: &str, dir: &Path, args: &[String]) -> Result<Jso
                         .collect()
                 })
                 .unwrap_or_default();
-            cmd_world_diff_histories(dir, spec.as_deref(), sf, &visible)
+            cmd_world_diff_histories_with_alts(
+                dir,
+                spec.as_deref(),
+                sf,
+                &visible,
+                alt_a.as_deref(),
+                alt_b.as_deref(),
+            )
         }
         "impact" => {
             let mp = flag_val(args, "--manifest").map(Path::new);
@@ -166,6 +183,23 @@ fn flag_val<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
         .position(|a| a == flag)
         .and_then(|i| args.get(i + 1))
         .map(String::as_str)
+}
+
+fn flag_vals(args: &[String], flag: &str) -> Result<Vec<String>, MirageError> {
+    let mut out = Vec::new();
+    let mut i = 0usize;
+    while i < args.len() {
+        if args[i] == flag {
+            let val = args.get(i + 1).ok_or_else(|| {
+                MirageError::new("CLI001_USAGE", format!("Missing value after {flag}"))
+            })?;
+            out.push(val.clone());
+            i += 2;
+        } else {
+            i += 1;
+        }
+    }
+    Ok(out)
 }
 
 fn dispatch_serve(args: &[String]) -> Result<(), MirageError> {
@@ -198,7 +232,7 @@ fn dispatch_obligate(args: &[String]) -> Result<JsonVal, MirageError> {
     let sub = args.get(1).map(String::as_str).ok_or_else(|| {
         MirageError::new(
             "CLI001_USAGE",
-            "Usage: mirage obligate <add|list|status|verify> <dir> ...",
+            "Usage: mirage obligate <add|list|status|verify|migrate> <dir> ...",
         )
     })?;
     let dir = args.get(2).ok_or_else(|| {
@@ -227,6 +261,11 @@ fn dispatch_obligate(args: &[String]) -> Result<JsonVal, MirageError> {
             flag_val(args, "--slot"),
             flag_val(args, "--tag"),
         ),
+        "migrate" => {
+            let fills = flag_vals(args, "--fill")?;
+            let dry_run = args.iter().any(|a| a == "--dry-run");
+            cmd_world_obligate_migrate(Path::new(dir), &fills, dry_run)
+        }
         _ => Err(MirageError::new(
             "CLI001_USAGE",
             format!("Unknown obligate subcommand '{sub}'"),
@@ -294,6 +333,10 @@ fn dispatch(args: &[String]) -> Result<JsonVal, MirageError> {
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(help_text) = try_handle_help(&args) {
+        print!("{help_text}");
+        return ExitCode::SUCCESS;
+    }
     if args.first().map(String::as_str) == Some("mcp") {
         return ExitCode::from(run_mcp_stdio() as u8);
     }

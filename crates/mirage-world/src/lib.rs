@@ -5,6 +5,7 @@ pub mod fuzz;
 pub mod history_diff;
 pub mod impact;
 pub mod obligation;
+pub mod obligation_migrate;
 pub mod organism;
 pub mod reality;
 pub mod trace;

@@ -176,6 +176,13 @@ impl HistoryDiffReport {
     }
 }
 
+#[derive(Debug, Clone)]
+pub struct SlotOverride {
+    pub slot_id: String,
+    pub entry: CanonicalBrick,
+    pub helpers: BTreeMap<String, CanonicalBrick>,
+}
+
 struct WorldEvalPair {
     active_schema: Schema,
     cand_schema: Schema,
@@ -183,6 +190,21 @@ struct WorldEvalPair {
     active_all: BTreeMap<String, CanonicalBrick>,
     cand_slots: BTreeMap<String, CanonicalBrick>,
     cand_all: BTreeMap<String, CanonicalBrick>,
+}
+
+fn apply_override(
+    schema: &mut Schema,
+    cand_schema: &Schema,
+    slots: &mut BTreeMap<String, CanonicalBrick>,
+    all: &mut BTreeMap<String, CanonicalBrick>,
+    ov: SlotOverride,
+) {
+    *schema = cand_schema.clone();
+    for (name, brick) in ov.helpers {
+        all.insert(name, brick);
+    }
+    all.insert(ov.entry.name.clone(), ov.entry.clone());
+    slots.insert(ov.slot_id, ov.entry);
 }
 
 fn load_eval_pair(store: &WorldStore) -> Result<WorldEvalPair, MirageError> {
@@ -457,8 +479,47 @@ pub fn diff_histories_explore(
     spec: &ExploreSpec,
     slot_filter: Option<&str>,
 ) -> Result<HistoryDiffReport, MirageError> {
+    diff_histories_explore_with_overrides(dir, spec, slot_filter, None, None)
+}
+
+pub fn diff_histories_explore_with_overrides(
+    dir: &Path,
+    spec: &ExploreSpec,
+    slot_filter: Option<&str>,
+    alt_a: Option<SlotOverride>,
+    alt_b: Option<SlotOverride>,
+) -> Result<HistoryDiffReport, MirageError> {
     let store = WorldStore::open(dir);
-    let pair = load_eval_pair(&store)?;
+    let mut pair = load_eval_pair(&store)?;
+    let has_override = alt_a.is_some() || alt_b.is_some();
+    let cand_schema_copy = pair.cand_schema.clone();
+    if let Some(ov_a) = alt_a {
+        apply_override(
+            &mut pair.active_schema,
+            &cand_schema_copy,
+            &mut pair.active_slots,
+            &mut pair.active_all,
+            ov_a,
+        );
+    }
+    if let Some(ov_b) = alt_b {
+        apply_override(
+            &mut pair.cand_schema,
+            &cand_schema_copy,
+            &mut pair.cand_slots,
+            &mut pair.cand_all,
+            ov_b,
+        );
+    }
+    run_explore_bfs(&pair, spec, slot_filter, has_override)
+}
+
+fn run_explore_bfs(
+    pair: &WorldEvalPair,
+    spec: &ExploreSpec,
+    slot_filter: Option<&str>,
+    has_override: bool,
+) -> Result<HistoryDiffReport, MirageError> {
     let mut bfs = BfsState {
         queue: VecDeque::new(),
         seen: BTreeSet::new(),
@@ -490,7 +551,7 @@ pub fn diff_histories_explore(
             {
                 continue;
             }
-            expand_bfs_action(&pair, spec, &node, action, &mut bfs);
+            expand_bfs_action(pair, spec, &node, action, &mut bfs);
             if bfs.witnesses.len() >= spec.max_witnesses {
                 if !bfs.queue.is_empty() {
                     bfs.truncated = true;
@@ -499,8 +560,13 @@ pub fn diff_histories_explore(
             }
         }
     }
+    let mode = if has_override {
+        "compare_candidates_bfs"
+    } else {
+        "explore_bfs"
+    };
     Ok(HistoryDiffReport {
-        mode: "explore_bfs".to_string(),
+        mode: mode.to_string(),
         equivalent: bfs.witnesses.is_empty() && !bfs.truncated,
         states_explored: bfs.states_explored,
         transitions_checked: bfs.transitions_checked,

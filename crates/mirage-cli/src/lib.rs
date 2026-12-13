@@ -1,4 +1,5 @@
 pub mod commands;
+pub mod help;
 pub mod http;
 pub mod mcp;
 pub mod phase2;

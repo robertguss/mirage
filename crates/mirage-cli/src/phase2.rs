@@ -1,11 +1,15 @@
+use crate::commands::select_entry_brick;
 use mirage_core::error::MirageError;
 use mirage_core::json::{JsonVal, parse_json};
 use mirage_ir::project::project_brick_r4;
 use mirage_lang::checker::{CheckOptions, check_source};
 use mirage_world::cas::WorldStore;
-use mirage_world::history_diff::{ExploreSpec, diff_histories_explore, diff_histories_wal};
+use mirage_world::history_diff::{
+    ExploreSpec, SlotOverride, diff_histories_explore_with_overrides, diff_histories_wal,
+};
 use mirage_world::impact::{ImpactManifest, Z3CheckOutcome, evaluate_impact_manifest};
 use mirage_world::obligation::{ObligationRecord, ObligationStatus, evaluate_obligations};
+use mirage_world::obligation_migrate::FieldFill;
 use mirage_z3::verify::verify_brick_z3;
 use std::collections::BTreeMap;
 use std::fs;
@@ -89,16 +93,121 @@ pub fn cmd_world_obligate_verify(
     Ok(report.to_json())
 }
 
+pub fn cmd_world_obligate_migrate(
+    dir: &Path,
+    raw_fills: &[String],
+    dry_run: bool,
+) -> Result<JsonVal, MirageError> {
+    let mut fills = Vec::with_capacity(raw_fills.len());
+    for raw in raw_fills {
+        fills.push(FieldFill::parse(raw)?);
+    }
+    let store = WorldStore::open(dir);
+    let (summary, verify) = store.migrate_obligations(&fills, dry_run)?;
+    Ok(JsonVal::obj(vec![
+        ("ok", JsonVal::Bool(true)),
+        ("dry_run", JsonVal::Bool(dry_run)),
+        (
+            "migrated_count",
+            JsonVal::Int(summary.migrated_ids.len() as i64),
+        ),
+        (
+            "migrated_ids",
+            JsonVal::Arr(summary.migrated_ids.into_iter().map(JsonVal::Str).collect()),
+        ),
+        (
+            "unchanged_ids",
+            JsonVal::Arr(
+                summary
+                    .unchanged_ids
+                    .into_iter()
+                    .map(JsonVal::Str)
+                    .collect(),
+            ),
+        ),
+        (
+            "skipped_superseded",
+            JsonVal::Int(summary.skipped_superseded as i64),
+        ),
+        ("verify_ok", JsonVal::Bool(verify.ok)),
+        ("verify", verify.to_json()),
+    ]))
+}
+
+fn compile_slot_override(
+    store: &WorldStore,
+    slot_id: &str,
+    src: &str,
+) -> Result<SlotOverride, MirageError> {
+    let m = store.load_manifest()?;
+    let old_hash = m
+        .candidate_hashes
+        .get(slot_id)
+        .ok_or_else(|| MirageError::new("W007_UNKNOWN_BOX", format!("Unknown box '{slot_id}'")))?;
+    let schema = store.load_schema(m.effective_candidate_schema_hash())?;
+    let old_entry = store.load_brick(old_hash)?;
+    let mut peers = store.load_bricks_map(&m.candidate_hashes)?;
+    peers.remove(&old_entry.name);
+    let checked = check_source(
+        src,
+        Some(&schema),
+        Some(&peers),
+        &CheckOptions { allow_holes: false },
+    )?;
+    let entry = select_entry_brick(&checked, slot_id)?.clone();
+    Ok(SlotOverride {
+        slot_id: slot_id.to_string(),
+        entry,
+        helpers: checked.bricks,
+    })
+}
+
 pub fn cmd_world_diff_histories(
     dir: &Path,
     spec_json: Option<&str>,
     slot_filter: Option<&str>,
     visible_paths: &[String],
 ) -> Result<JsonVal, MirageError> {
+    cmd_world_diff_histories_with_alts(dir, spec_json, slot_filter, visible_paths, None, None)
+}
+
+pub fn cmd_world_diff_histories_with_alts(
+    dir: &Path,
+    spec_json: Option<&str>,
+    slot_filter: Option<&str>,
+    visible_paths: &[String],
+    alt_a_src: Option<&str>,
+    alt_b_src: Option<&str>,
+) -> Result<JsonVal, MirageError> {
+    let has_alts = alt_a_src.is_some() || alt_b_src.is_some();
+    if has_alts && spec_json.is_none() {
+        return Err(MirageError::new(
+            "W017_HISTORY_DIFF",
+            "--alt-a / --alt-b require --spec <explore.json>",
+        ));
+    }
     let report = match spec_json {
         Some(raw) => {
             let spec = ExploreSpec::from_json(&parse_json(raw)?)?;
-            diff_histories_explore(dir, &spec, slot_filter)?
+            let (ov_a, ov_b) = if has_alts {
+                let slot = slot_filter.ok_or_else(|| {
+                    MirageError::new(
+                        "W017_HISTORY_DIFF",
+                        "--alt-a / --alt-b require --slot <box>",
+                    )
+                })?;
+                let store = WorldStore::open(dir);
+                let a = alt_a_src
+                    .map(|s| compile_slot_override(&store, slot, s))
+                    .transpose()?;
+                let b = alt_b_src
+                    .map(|s| compile_slot_override(&store, slot, s))
+                    .transpose()?;
+                (a, b)
+            } else {
+                (None, None)
+            };
+            diff_histories_explore_with_overrides(dir, &spec, slot_filter, ov_a, ov_b)?
         }
         None => diff_histories_wal(dir, slot_filter, visible_paths)?,
     };

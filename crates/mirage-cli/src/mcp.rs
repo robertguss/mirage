@@ -4,8 +4,9 @@ use crate::commands::{
     cmd_world_scope, cmd_world_status, cmd_world_swap, cmd_world_why_not,
 };
 use crate::phase2::{
-    cmd_world_diff_histories, cmd_world_impact, cmd_world_obligate_add, cmd_world_obligate_list,
-    cmd_world_obligate_status, cmd_world_obligate_verify, cmd_world_schema,
+    cmd_world_diff_histories_with_alts, cmd_world_impact, cmd_world_obligate_add,
+    cmd_world_obligate_list, cmd_world_obligate_migrate, cmd_world_obligate_status,
+    cmd_world_obligate_verify, cmd_world_schema,
 };
 use mirage_core::error::MirageError;
 use mirage_core::json::{JsonVal, parse_json};
@@ -334,36 +335,98 @@ fn obligation_tool_defs() -> Vec<JsonVal> {
                 &["world_dir"],
             ),
         ),
+        obligate_migrate_tool_def(),
     ]
+}
+
+fn obligate_migrate_tool_def() -> JsonVal {
+    tool_def(
+        "mirage_obligate_migrate",
+        "Backfill schema-typed additive record defaults across non-superseded obligations without overwriting existing values or weakening assertions",
+        schema_obj(
+            vec![
+                ("world_dir", prop("string", "World directory path")),
+                (
+                    "fills",
+                    JsonVal::obj(vec![
+                        ("type", JsonVal::Str("array".to_string())),
+                        (
+                            "description",
+                            JsonVal::Str(
+                                "Array of 'Record.field=json' additive default specifications"
+                                    .to_string(),
+                            ),
+                        ),
+                        (
+                            "items",
+                            JsonVal::obj(vec![("type", JsonVal::Str("string".to_string()))]),
+                        ),
+                    ]),
+                ),
+                (
+                    "dry_run",
+                    prop(
+                        "boolean",
+                        "Preview migration and verification without writing .mirage/obligations.json (default false)",
+                    ),
+                ),
+            ],
+            &["world_dir", "fills"],
+        ),
+    )
+}
+
+fn diff_histories_tool_def() -> JsonVal {
+    tool_def(
+        "mirage_diff_histories",
+        "Compare active vs candidate rules (or two in-memory proposals via alt_a_source / alt_b_source) across bounded stateful BFS histories or stateful WAL replay",
+        schema_obj(
+            vec![
+                ("world_dir", prop("string", "World directory path")),
+                (
+                    "spec_json",
+                    prop(
+                        "string",
+                        "Optional ExploreSpec JSON string (omit for stateful WAL replay)",
+                    ),
+                ),
+                (
+                    "slot",
+                    prop(
+                        "string",
+                        "Optional slot filter (required with alt_a_source or alt_b_source)",
+                    ),
+                ),
+                (
+                    "visible_paths",
+                    prop(
+                        "string",
+                        "Optional comma-separated visible output paths for stateful WAL replay",
+                    ),
+                ),
+                (
+                    "alt_a_source",
+                    prop(
+                        "string",
+                        "Optional Mirage source overriding side A for slot without mutating .mirage/",
+                    ),
+                ),
+                (
+                    "alt_b_source",
+                    prop(
+                        "string",
+                        "Optional Mirage source overriding side B for slot without mutating .mirage/",
+                    ),
+                ),
+            ],
+            &["world_dir"],
+        ),
+    )
 }
 
 fn phase2_analysis_tool_defs() -> Vec<JsonVal> {
     vec![
-        tool_def(
-            "mirage_diff_histories",
-            "Compare active vs candidate rules across bounded stateful BFS histories or stateful WAL replay to find the smallest visible disagreement",
-            schema_obj(
-                vec![
-                    ("world_dir", prop("string", "World directory path")),
-                    (
-                        "spec_json",
-                        prop(
-                            "string",
-                            "Optional ExploreSpec JSON string (omit for stateful WAL replay)",
-                        ),
-                    ),
-                    ("slot", prop("string", "Optional slot filter")),
-                    (
-                        "visible_paths",
-                        prop(
-                            "string",
-                            "Optional comma-separated visible output paths for stateful WAL replay",
-                        ),
-                    ),
-                ],
-                &["world_dir"],
-            ),
-        ),
+        diff_histories_tool_def(),
         tool_def(
             "mirage_impact",
             "Run local Z3, Scoped Obligations, watched-file SHA-256 staleness checks, and declared downstream HTTP/command consumer probes",
@@ -519,6 +582,7 @@ fn dispatch_phase2_tool(name: &str, args: &JsonVal) -> Option<Result<JsonVal, Mi
                 args.get("tag").and_then(JsonVal::as_str),
             )
         })()),
+        "mirage_obligate_migrate" => Some(dispatch_obligate_migrate(args)),
         "mirage_diff_histories" => Some((|| {
             let visible: Vec<String> = args
                 .get("visible_paths")
@@ -531,11 +595,13 @@ fn dispatch_phase2_tool(name: &str, args: &JsonVal) -> Option<Result<JsonVal, Mi
                         .collect()
                 })
                 .unwrap_or_default();
-            cmd_world_diff_histories(
+            cmd_world_diff_histories_with_alts(
                 dir()?,
                 args.get("spec_json").and_then(JsonVal::as_str),
                 args.get("slot").and_then(JsonVal::as_str),
                 &visible,
+                args.get("alt_a_source").and_then(JsonVal::as_str),
+                args.get("alt_b_source").and_then(JsonVal::as_str),
             )
         })()),
         "mirage_impact" => Some((|| {
@@ -553,6 +619,27 @@ fn dispatch_phase2_tool(name: &str, args: &JsonVal) -> Option<Result<JsonVal, Mi
         }
         _ => None,
     }
+}
+
+fn dispatch_obligate_migrate(args: &JsonVal) -> Result<JsonVal, MirageError> {
+    let dir = Path::new(arg_str(args, "world_dir")?);
+    let raw_fills = args
+        .get("fills")
+        .and_then(JsonVal::as_arr)
+        .ok_or_else(|| {
+            MirageError::new(
+                "MCP001_ARGS",
+                "Missing 'fills' array of 'Record.field=json' strings",
+            )
+        })?
+        .iter()
+        .map(|v| {
+            v.as_str()
+                .map(String::from)
+                .ok_or_else(|| MirageError::new("MCP001_ARGS", "'fills' elements must be strings"))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    cmd_world_obligate_migrate(dir, &raw_fills, arg_bool(args, "dry_run", false))
 }
 
 fn dispatch_tool(name: &str, args: &JsonVal) -> Result<JsonVal, MirageError> {
