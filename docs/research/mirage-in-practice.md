@@ -58,3 +58,15 @@ Run two copies of the board. One café is quiet. The other has a lunchtime burst
 ## Recommendation
 
 Start with the board. Keep the handoff deliberately small. If the agent can replace the view entirely from the running API and a short README, give those ordinary tools credit. Then ask where Mirage changed the outcome. The strongest evidence would be an agent handling a change correctly because the running application could show it something that would otherwise have been scattered or lost.
+
+## D1 follow-up
+
+[Daybreak Coffee](../../spikes/cafe-handoff/README.md) now runs both ways. Both fresh agents replaced the board while the barista kept working. Both sorted drinks in preparation order. The Mirage agent could read exactly how the application assigned a key even though its sample contained only one ready ticket. The plain agent saw two ready tickets and inferred the key from the event history. Neither could establish which direction the owner wanted the board to use.
+
+This gives us a useful boundary for the image. A rule about an operation's result can leave an important consumer decision invisible. If a ready drink goes back to the barista for correction, the next agent will need to know what the board does with its place in line. The follow-up worth testing is whether Mirage can expose that connection when someone changes the rule.
+
+## D1.1 · Following a capability across technologies
+
+[The impact experiment](../../spikes/cafe-handoff/impact.md) named the capability `pickup.ready` and recorded its connections across the operation, SQLite, HTTP and four views. We supplied the locations by hand. Changing one output at a time in disposable copies showed that staff and both replacement boards use phase to decide visibility. The original customer board uses the pickup key. All four use the key for ordering.
+
+Changing the operation to issue key zero for newly prepared drinks made the original board hide those drinks. Both replacement boards displayed them first. A change can satisfy its revised local contract and still miss the intended outcome for a customer. The next agent could usefully be told which views disagree, the example that exposes it and which parts of that conclusion are observations or owner decisions. Whether this information makes the agent more effective remains open for D2.

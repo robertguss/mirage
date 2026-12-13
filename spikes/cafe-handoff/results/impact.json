@@ -1,0 +1,188 @@
+{
+  "operation_hash": "71f46970e12a84351caf12bb85226448bbe357854964af77a14759f5cc9470b0",
+  "predictions": {
+    "barista": {
+      "expected_visible": true,
+      "needs_review": false,
+      "order_changed": true,
+      "ordinary_candidates": [
+        "phase",
+        "pickup_key"
+      ],
+      "requested_visible": true,
+      "visibility_candidates": [
+        "phase"
+      ]
+    },
+    "mirage": {
+      "expected_visible": true,
+      "needs_review": true,
+      "order_changed": true,
+      "ordinary_candidates": [
+        "phase",
+        "pickup_key"
+      ],
+      "requested_visible": false,
+      "visibility_candidates": [
+        "phase"
+      ]
+    },
+    "original": {
+      "expected_visible": false,
+      "needs_review": false,
+      "order_changed": true,
+      "ordinary_candidates": [
+        "phase",
+        "pickup_key"
+      ],
+      "requested_visible": false,
+      "visibility_candidates": [
+        "pickup_key"
+      ]
+    },
+    "plain": {
+      "expected_visible": true,
+      "needs_review": true,
+      "order_changed": true,
+      "ordinary_candidates": [
+        "phase",
+        "pickup_key"
+      ],
+      "requested_visible": false,
+      "visibility_candidates": [
+        "phase"
+      ]
+    }
+  },
+  "samples": {
+    "key_only": {
+      "decision": {
+        "phase": "Ready",
+        "pickup_key": 0
+      },
+      "number": 101,
+      "views": {
+        "barista": [
+          101
+        ],
+        "mirage": [
+          101
+        ],
+        "original": [],
+        "plain": [
+          101
+        ]
+      }
+    },
+    "phase_only": {
+      "decision": {
+        "phase": "Waiting",
+        "pickup_key": 2
+      },
+      "number": 101,
+      "views": {
+        "barista": [],
+        "mirage": [],
+        "original": [
+          101
+        ],
+        "plain": []
+      }
+    },
+    "ready": {
+      "decision": {
+        "phase": "Ready",
+        "pickup_key": 2
+      },
+      "number": 101,
+      "views": {
+        "barista": [
+          101
+        ],
+        "mirage": [
+          101
+        ],
+        "original": [
+          101
+        ],
+        "plain": [
+          101
+        ]
+      }
+    },
+    "reversed_keys": {
+      "decision": {
+        "phase": "Ready",
+        "pickup_key": 3
+      },
+      "number": 102,
+      "views": {
+        "barista": [
+          102,
+          101
+        ],
+        "mirage": [
+          102,
+          101
+        ],
+        "original": [
+          102,
+          101
+        ],
+        "plain": [
+          102,
+          101
+        ]
+      }
+    },
+    "two_ready": {
+      "decision": {
+        "phase": "Ready",
+        "pickup_key": 4
+      },
+      "number": 102,
+      "views": {
+        "barista": [
+          101,
+          102
+        ],
+        "mirage": [
+          101,
+          102
+        ],
+        "original": [
+          101,
+          102
+        ],
+        "plain": [
+          101,
+          102
+        ]
+      }
+    },
+    "waiting": {
+      "decision": {
+        "phase": "Waiting",
+        "pickup_key": 0
+      },
+      "number": 101,
+      "views": {
+        "barista": [],
+        "mirage": [],
+        "original": [],
+        "plain": []
+      }
+    }
+  },
+  "sources": {
+    "barista.html": "234024689d15cf55225e21a43d5198645a43579607baeb8fa55530e0c9ec9179",
+    "boards/mirage.html": "1f498f637206bc0e93fafb3a01f909ed6e2ade6bd3e8a92a2f56b008f306da19",
+    "boards/plain.html": "6aeed1c3429d9ebed00e358820e465a93873745c74d2654188c6a9bd885b93cc",
+    "cafe.mir": "dbbcdc974ead5741f7b9b5f406beb7af5ec187b5ef24b29b01c1d3fe966eb5f0",
+    "cafe.py": "2402ea9f1d1e936c843546171c292df6281490e4ed3679e04f54eec24705220f",
+    "original.html": "9dec98df03a03d2ae0fe8b06fe7ff741a755239ba5d8b4669ae594540f34d3a4",
+    "pickup.ready.json": "7a5fe8e06993675a4ff7c73bcaeb9ecd8dd3b35aec0c7000ac1ee3165c327c79",
+    "schema.mir": "c86b74cc126a28a889d4fcfb0d637609c0120482550236d83a484048f3354353",
+    "style.css": "5dcb32eb3f8a539bfc4d071062952745f4626d02e644aff79ca90c86d82aca60"
+  }
+}

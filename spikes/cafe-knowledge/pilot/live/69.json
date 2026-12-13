@@ -1,0 +1,44 @@
+{
+  "variant": "B",
+  "count": 120,
+  "cold": true,
+  "omit_route": false,
+  "events": [
+    {
+      "time": 1797114841.924697,
+      "stage": 2,
+      "action": "start",
+      "available": [
+        "01.md",
+        "02.md"
+      ],
+      "read": [
+        "01.md",
+        "02.md"
+      ]
+    },
+    {
+      "time": 1797114851.1130733,
+      "stage": 2,
+      "action": "answer",
+      "available": [
+        "01.md",
+        "02.md",
+        "03.md"
+      ],
+      "read": [
+        "03.md"
+      ]
+    },
+    {
+      "time": 1797114858.9110315,
+      "stage": 3,
+      "action": "answer",
+      "available": []
+    }
+  ],
+  "answers": {
+    "2": "My forecast for P1 is V1 [103, 102], staff V2 [103, 102], V3 [102], V4 [103, 102]. Waiting 101 with key zero should remain absent everywhere.\n\nO1 and O2 fit both explanations. In O3 only V3 showed Waiting with a positive key. In O4 only V3 hid Ready with zero. This supports H2 and contradicts H1 for V3, with the reverse for V1, V2 and V4. O5 and O6 reversed every list when keys swapped despite unchanged preparation order, suggesting smaller keys first. Zero before four and preservation of 102 in a mixed list are extrapolations.\n\nV1 and V4 would announce the paused drink. V3 looks suitable, though O3 warns it can announce a waiting ticket with a positive key. V2 keeps prepared drinks visible but may move 103 ahead of 102.\n\nPython intervened after Mirage accepted Prepare and before SQLite storage. I'd observe the proposed preparation with all three tickets present, checking stored fields and every displayed position. Confirm immediate-announcement policy and preferred order with the owner before recommending anything. No pause is approved.\n",
+    "3": "The compiled trial matched all four forecasts exactly, including order. V1, staff V2 and V4 showed [103, 102]. V3 showed [102]. The control used key 5 and showed [102, 103] everywhere. The trial reversed that order on V1, V2 and V4 and removed 103 on V3. Neither run showed 101. Both used ordinary HTTP on separate database copies without Python edits.\n\nAgainst P1, every view retained 102. V2 kept both prepared drinks visible. Only V3 met the customer pause requirement. V1 and V4 announced 103 first. P1 specifies no order, so the reversal is a consequence to discuss, not an established violation.\n\nZ3 rejected zero under the original preparation-sequence requirement (Z020_POSTCONDITION). The experimenter replaced that clause with a zero-key requirement. All six revised local checks passed. That establishes compliance within those revised checks, without establishing the original guarantee, customer visibility, desired ordering or approval. Verify whether policy permits delayed announcements, which board customers use, and whether the owner wants paused drinks first on staff screens. Obtain approval before adoption.\n"
+  }
+}

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pickup · Daybreak Coffee</title>
+<link rel="stylesheet" href="/style.css">
+<body class="display" data-original>
+<header><b><i></i>Daybreak <span>Coffee</span></b><small>Pickup board</small></header>
+<main>
+  <p class="eyebrow">At the counter</p>
+  <h1>Ready for pickup</h1>
+  <ul id="numbers"><!--NUMBERS--></ul>
+  <p id="empty">Your number will appear here when your drink is ready.</p>
+  <p id="offline" hidden>Reconnecting…</p>
+</main>
+<script>
+// The original board uses server-rendered markup. Follow a replacement at the same URL.
+async function refresh() {
+  try {
+    const response = await fetch('/board');
+    if (!response.ok) throw Error();
+    const html = await response.text();
+    const next = new DOMParser().parseFromString(html, 'text/html');
+    if (!next.body.hasAttribute('data-original')) return location.reload();
+    document.querySelector('#numbers').replaceChildren(...next.querySelectorAll('#numbers li'));
+    document.querySelector('#offline').hidden = true;
+  } catch {
+    document.querySelector('#offline').hidden = false;
+  }
+  setTimeout(refresh, 900);
+}
+refresh();
+</script>
+</body>
+</html>

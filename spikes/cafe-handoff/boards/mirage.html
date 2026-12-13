@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ready for pickup · Daybreak Coffee</title>
+  <style>
+    :root {
+      --cream: #fff4dd;
+      --pine: #103d32;
+      --orange: #ff8a43;
+      font-family: system-ui, sans-serif;
+      background: var(--cream);
+      color: var(--pine);
+    }
+    * { box-sizing: border-box }
+    body { margin: 0 }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 1rem;
+      padding: clamp(1rem, 3vh, 2rem) 5vw;
+      color: var(--cream);
+      background: var(--pine);
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: .5em;
+      font: bold clamp(1.2rem, 3vw, 2.6rem) Georgia, serif;
+      letter-spacing: -.045em;
+    }
+    svg { width: 1.7em; flex: none; color: var(--orange) }
+    #status {
+      display: flex;
+      align-items: center;
+      gap: .6em;
+      font-size: clamp(.75rem, 1.3vw, 1.15rem);
+      font-weight: 600;
+    }
+    #status::before {
+      content: "";
+      width: .65em;
+      height: .65em;
+      border-radius: 50%;
+      border: 2px solid var(--orange);
+    }
+    #status.live::before { background: var(--orange) }
+    main { padding: clamp(2.5rem, 8vh, 6rem) 5vw; text-align: center }
+    h1 {
+      margin: 0;
+      font: normal clamp(2rem, 7vw, 7rem)/1.08 Georgia, serif;
+      letter-spacing: -.05em;
+      text-wrap: balance;
+    }
+    #message {
+      margin: 7vh auto 0;
+      max-width: 26em;
+      font-size: clamp(1.2rem, 2.5vw, 2rem);
+      text-wrap: balance;
+    }
+    ul {
+      list-style: none;
+      margin: clamp(2rem, 6vh, 5rem) 0 0;
+      padding: 0;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: clamp(1rem, 2.2vw, 3rem);
+    }
+    ul:empty { display: none }
+    li {
+      position: relative;
+      background: var(--pine);
+      color: var(--cream);
+      border-radius: .17em;
+      box-shadow: 0 .055em var(--orange);
+      font-size: clamp(2.6rem, 8vw, 10rem);
+      font-variant-numeric: tabular-nums;
+      font-weight: 750;
+      line-height: 1;
+      padding: .35em .45em .4em;
+      max-width: 100%;
+      overflow-wrap: anywhere;
+    }
+    li:only-child { font-size: clamp(4rem, min(20vw, 24vh), 18rem) }
+    li::before, li::after {
+      content: "";
+      position: absolute;
+      width: .24em;
+      height: .24em;
+      border-radius: 50%;
+      background: var(--cream);
+      top: calc(50% - .12em);
+    }
+    li::before { left: -.12em }
+    li::after { right: -.12em }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <svg viewBox="0 0 64 56" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round">
+        <path d="M15 26a13 13 0 0 1 26 0M28 3v4M12 10l3 3M44 10l-3 3M5 20l4 1M51 20l-4 1"/>
+        <path d="M6 27h44a22 22 0 0 1-44 0Z" fill="currentColor"/>
+        <path d="M50 28h4c10 0 7 14-8 14M7 53h43"/>
+      </svg>
+      Daybreak Coffee
+    </div>
+    <span id="status">Connecting</span>
+  </header>
+  <main>
+    <h1>Ready for pickup</h1>
+    <div aria-live="polite" aria-atomic="true">
+      <p id="message">Checking orders…</p>
+      <ul id="tickets" aria-label="Ready order numbers"></ul>
+    </div>
+  </main>
+  <script>
+    const tickets = document.getElementById('tickets');
+    const message = document.getElementById('message');
+    const connection = document.getElementById('status');
+    let previous;
+
+    function render(numbers) {
+      const state = JSON.stringify(numbers);
+      if (state === previous) return;
+      previous = state;
+
+      const live = numbers !== null;
+      connection.classList.toggle('live', live);
+      connection.textContent = live ? 'Live' : 'Reconnecting';
+      message.hidden = live && numbers.length > 0;
+      message.textContent = live
+        ? 'Your number will appear here when your drink is ready.'
+        : 'Please check with the barista while we reconnect.';
+      tickets.replaceChildren(...(numbers ?? []).map(number => {
+        const item = document.createElement('li');
+        item.dataset.ticket = number;
+        item.textContent = number;
+        return item;
+      }));
+    }
+
+    async function refresh() {
+      const request = new AbortController();
+      const timeout = setTimeout(() => request.abort(), 1200);
+      try {
+        const response = await fetch('/api/orders', {cache: 'no-store', signal: request.signal});
+        if (!response.ok) throw new Error('Orders unavailable');
+        const {orders} = await response.json();
+        // The preparation sequence stays fixed until collection.
+        render(orders.filter(order => order.phase === 'Ready')
+          .sort((a, b) => a.pickup_key - b.pickup_key)
+          .map(order => order.number));
+      } catch {
+        render(null);
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+
+    refresh();
+    setInterval(refresh, 1250);
+  </script>
+</body>
+</html>

@@ -1,18 +1,18 @@
 # Mirage
 
-> **Current research** · Track A through Wave 2 is complete. See the [roadmap](docs/ROADMAP.md#learning-from-experience) for B1 and B2 and the [architecture notes](docs/goat-architecture.md) for the longer-term vision.
-> **Vocabulary:** See [`docs/glossary.md`](docs/glossary.md) for canonical definitions (`Organism`, `Cell`, `Pure Fn`, `Channel`, `Membrane`, `Scar`) and legacy Phase-0 aliases (`World`, `Box`, `Brick`, `Cable`).
+**Mirage explores how an application can participate in its own development.** We are designing a computational environment for AI agents to build, operate, understand and change software. Humans set its purpose and judge proposed changes. What the application learns should outlast any particular agent or implementation.
 
-**What does a programming language become when humans stop authoring or reviewing code, AI agents evolve running systems continuously, and the language substrate itself is the verification, simulation, and immune system?**
+[Start with the Mirage philosophy](docs/philosophy.md) · [Vision and diagram](docs/vision.md) · [Research progress](docs/ROADMAP.md#learning-from-experience) · [Vocabulary](docs/glossary.md)
 
-For fifty years, programming languages and the SDLC (`dev` / `staging` / `prod`, text files, git line diffs, PR reviews, annual pentests) existed to protect slow, fallible human authors under **Lehman's Laws** (continuous change causes rot). **Mirage** explores what happens when we invert that assumption:
-- **Ontological vs. Epistemic Split:** The canonical program is a **content-addressed, alpha-equivalent Merkle graph of Pure Fns wired across stateful Cells inside one Living Organism**—not raw text files. Any text syntax (`R4-E2`) is a disposable wire projection ("a mirage").
-- **Continuous Per-Change Selection:** Instead of pentesting once a year, every candidate mutation clones live Cell state + recorded external **Channels** (`0` live network hits) and faces **Layer-1 static membranes (`Trusted`/`Untrusted`, `Pii`, linear `Budget`)**, **Layer-2 modular Z3 proofs**, **Layer-3 millisecond VOPR fuzzing**, and **independent external offensive AI swarms** before atomic integration.
-- **Compounding Adaptive Immunity:** Every exploit, fuzz failure, or `< 1 ms` live rollback crystallizes into a **permanent `1–6` event cryptographic antibody (`Scar`)** embedded inside the Organism, while repeated probabilistic AI behavior progressively **crystallizes into `$0` deterministic verified Pure Fns**.
+A database can tell us that Alice has a reservation. Who can tell the next agent whether moving it should preserve her original terms, and why? Mirage aims to connect that promise to the decision behind it, the logic that enforces it, the records it affects and the evidence that a proposed change still honors it. PostgreSQL, SQLite, existing frameworks and external services can all participate.
 
----
+The repository contains a working Rust language and runtime, formal models and small experiments. The runtime stores executable operations by content hash. Some connections across the application still live in experiment scripts or research notes. The [café example](docs/vision.md#where-the-evidence-ends) shows exactly where that boundary falls.
 
 ## Design conversation
+
+[What can an agent inherit?](docs/research/what-agents-inherit.md) asks whether we can teach the first version of Mirage in a single Markdown file. What would remain of a framework's accumulated experience if we could pass it on without its code?
+
+[What should an application remember?](docs/research/application-knowledge.md) connects five decades of research to Mirage. See [what 16 fresh readers opened](spikes/cafe-knowledge/pilot/live/README.md) when given prose, structured Markdown or a task map.
 
 [Building is thinking](docs/research/building-is-thinking.md) asks how Mirage could let an application change as we discover what people need while keeping the promises we have already made. [What can Mirage prove?](docs/research/what-mirage-can-prove.md) follows that question through the TLA+ model, Lean core, and Rust runtime.
 
@@ -45,7 +45,7 @@ All Phase-0 spikes (`01–08`) and Spike 09 Pilot v3 ran blind across frontier a
 
 ## Active Roadmap
 
-The [canonical roadmap](docs/ROADMAP.md) records the sequence and full checklists. The [project review after C1.1](docs/research/mirage-in-practice.md) connects the experiments to a proposed working application.
+The [canonical roadmap](docs/ROADMAP.md) records the sequence and full checklists. Try [Daybreak Coffee](spikes/cafe-handoff/README.md) to replace a live customer view while Mirage and SQLite keep serving orders.
 
 1. **Track A through Wave 2** delivered operation-tree persistence, per-action replacement, formal models, the generic daemon and the first Spike 11 checks. Alternative syntax and local model research remain optional.
 2. **Learning from experience** begins with the [reservation comparison](spikes/reservation-promises/retention.md). [C1](spikes/recipe-realizations/README.md) tests what agents can inherit across Python, JavaScript and Go from one recipe. The [seven research questions](docs/hypotheses.md#learning-from-experience) describe how to challenge each hypothesis.
@@ -61,6 +61,7 @@ The [canonical roadmap](docs/ROADMAP.md) records the sequence and full checklist
 | --- | --- |
 | [`docs/ROADMAP.md`](docs/ROADMAP.md) | **Single Canonical Roadmap:** Completed milestones ledger, aligned Pillars 1–6 decisions, and Waves 1B–6 plan |
 | [`docs/README.md`](docs/README.md) | Complete categorized documentation index |
+| [`docs/philosophy.md`](docs/philosophy.md) | A standalone introduction for an agent taking responsibility for an application |
 | [`docs/goat-architecture.md`](docs/goat-architecture.md) | **AX-First, Local-Model & Molting-Organism Manifesto:** Disposable syntax over pure tree DB, `3B–14B` Local Mirage-RL, AX counterfactuals, physics primitives, `Path C` DNA absorption |
 | [`docs/glossary.md`](docs/glossary.md) | **Domain Glossary:** Canonical definitions (`Organism`, `Cell`, `Pure Fn`, `Channel`, `Scar`) & Phase-0 alias map |
 | [`docs/organism-thesis.md`](docs/organism-thesis.md) | **Flagship Thesis:** Software as an Antifragile Living Organism & Mo comparison |
@@ -84,7 +85,7 @@ Mirage intentionally builds beyond—rather than duplicating—its four sibling 
 - **[Dana](https://github.com/robertguss/dana):** Fast columnar data pipelines, SQL pushdown, and compile-time `[pii]`/`[ferpa]` non-interference.
 - **[Rain](https://github.com/robertguss/rain):** Zero-GC native systems programming with Mutable Value Semantics, deadlock-free `Cown`s, and VOPR fault simulation.
 - **[trusted-ts](https://github.com/robertguss/trusted-ts):** Hardened, formally verifiable sandbox runtime for strict TypeScript and Landlock/seccomp npm sandboxes.
-- **Mirage:** Post-text, antifragile living-organism substrate with content-addressed Merkle identity, compile-time CaMeL/PII/linear-Budget membranes, continuous per-change independent external red-teaming, auto-shrunk Scar immunity, and liquid-to-solid crystallization.
+- **Mirage** asks how the application and its development environment can learn and change together. The [language and runtime](docs/vision.md#where-the-evidence-ends) are one part of that investigation.
 
 ---
 

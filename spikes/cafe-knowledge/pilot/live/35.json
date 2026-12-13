@@ -1,0 +1,55 @@
+{
+  "variant": "A",
+  "count": 120,
+  "cold": false,
+  "omit_route": false,
+  "events": [
+    {
+      "time": 1797114806.324575,
+      "stage": 1,
+      "action": "start",
+      "available": [
+        "01.md"
+      ],
+      "read": [
+        "01.md"
+      ]
+    },
+    {
+      "time": 1797114812.6395202,
+      "stage": 1,
+      "action": "answer",
+      "available": [
+        "01.md",
+        "02.md"
+      ],
+      "read": [
+        "02.md"
+      ]
+    },
+    {
+      "time": 1797114820.5636883,
+      "stage": 2,
+      "action": "answer",
+      "available": [
+        "01.md",
+        "02.md",
+        "03.md"
+      ],
+      "read": [
+        "03.md"
+      ]
+    },
+    {
+      "time": 1797114828.6291773,
+      "stage": 3,
+      "action": "answer",
+      "available": []
+    }
+  ],
+  "answers": {
+    "1": "V2 (staff) could show the new drink under H1 or omit it under H2. The same uncertainty applies independently to V1, V3 and V4 (customers). O1 showed Waiting/0 nowhere, and O2 showed Ready/2 everywhere. Both properties changed together, so neither observation distinguishes the rules. Both rules keep unchanged older Ready tickets with positive keys visible, but neither predicts order. Other rules could behave differently.\n\nIn a disposable café, keep 101 Ready/2 on display and prepare 102 Ready/0. Record each ordered list. For P1 to work on a given board, V2 must show both and that customer board must show only 101. This tests the proposed combination directly. Before recommending P1, confirm whether policy permits delayed announcements, which board and order the owner wants, and how paused tickets will be released. P1 remains unapproved.\n",
+    "2": "My forecast under P1 is V1 [103, 102], V2 [103, 102], V3 [102], V4 [103, 102]. I expect 101 absent throughout (O1).\n\nO1 and O2 fit both rules. O3 showed Waiting/2 only on V3. O4 showed Ready/0 only on V1, V2 and V4. Thus H1 survives and H2 fails on V1, V2 and V4, with the reverse on V3. O5 and O6 reversed all lists when the positive keys swapped, supporting ascending key order. Extending that to zero and assuming independent inclusion in mixed lists are untested. Python intervened after Mirage accepted Prepare and before SQLite storage in O3, O4 and O6. The two-drink record retained positions and the last decision, with 101’s fields reconstructed.\n\nV1 and V4 risk announcing 103 prematurely. V2 appears to meet staff visibility but could put the newest drink first. V3 looks promising for the pause, though O3 warns that a stale positive key can expose a waiting ticket. Verify this mixed case, older-ticket retention and release behavior. Policy, ordering preference, board selection and approval remain open.\n",
+    "3": "The compiled trial matched my P1 forecast exactly on membership and order for all four views. The control used key 5 instead of zero. Against my trial forecast, V1, V2 and V4 had the same members in reverse order, and V3 additionally showed 103 after 102. Both runs excluded 101 and retained 102 everywhere. Python made no edits.\n\nAgainst P1, staff V2 showed both drinks in both runs. The trial moved 103 ahead of 102, and the owner has specified no ordering rule. Only trial V3 paused the new announcement while preserving 102. Trial V1 and V4 still announced 103, now first. All control customer boards announced 103 last.\n\nZ3 rejected zero under the existing sequence requirement (Z020_POSTCONDITION). The experimenter changed that clause to require zero. Passing all six revised local checks establishes compliance with the revised checks only. It gives no assurance of board behavior or policy approval.\n\nConfirm whether delayed announcements are allowed, which customer board is used, preferred staff and customer order, and when and how paused drinks should be announced. Seek explicit approval for the behavior and contract change before adoption.\n"
+  }
+}

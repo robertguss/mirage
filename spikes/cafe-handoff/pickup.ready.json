@@ -1,0 +1,67 @@
+{
+  "id": "pickup.ready",
+  "title": "A drink becomes ready",
+  "operation": {
+    "box": "Coffee",
+    "action": "Prepare",
+    "files": [
+      "schema.mir",
+      "cafe.mir"
+    ]
+  },
+  "host": "cafe.py",
+  "route": "/api/orders",
+  "bindings": {
+    "decision": [
+      "phase",
+      "pickup_key"
+    ],
+    "stored": [
+      "orders",
+      "events"
+    ],
+    "feed": "orders"
+  },
+  "views": {
+    "barista": {
+      "audience": "staff",
+      "path": "/",
+      "via": "feed",
+      "file": "barista.html",
+      "tickets": "#Ready strong",
+      "loaded": "#live.on"
+    },
+    "original": {
+      "audience": "customer",
+      "path": "/board",
+      "via": "server",
+      "file": "original.html",
+      "tickets": "#numbers li",
+      "loaded": "body[data-original]"
+    },
+    "mirage": {
+      "audience": "customer",
+      "path": "/board",
+      "via": "feed",
+      "file": "boards/mirage.html",
+      "tickets": "[data-ticket]",
+      "loaded": "#status.live"
+    },
+    "plain": {
+      "audience": "customer",
+      "path": "/board",
+      "via": "feed",
+      "file": "boards/plain.html",
+      "tickets": "[data-ticket]",
+      "loaded": "#message:empty, #message:text-is(\"No orders are ready yet.\")"
+    }
+  },
+  "proposal": {
+    "meaning": "Pause public announcements for newly prepared drinks. Existing ready tickets stay visible. Staff still need the new tickets.",
+    "phase": "Ready",
+    "pickup_key": 0,
+    "show_to": [
+      "staff"
+    ]
+  }
+}

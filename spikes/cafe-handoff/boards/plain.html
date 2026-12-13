@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pickup board · Daybreak Coffee</title>
+  <style>
+    :root {
+      --cream: #fff5df;
+      --pine: #103f34;
+      --orange: #ee6a28;
+      color: var(--pine);
+      background: var(--cream);
+      font-family: Arial, Helvetica, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: clamp(1rem, 4vw, 4rem); }
+    header {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      gap: .55em;
+      padding-bottom: 1em;
+      border-bottom: 2px solid var(--pine);
+      font: bold clamp(1.25rem, 3vw, 2.75rem) Georgia, serif;
+      letter-spacing: -.04em;
+    }
+    svg { width: 1.8em; color: var(--orange); }
+    h1 {
+      margin: clamp(1.5rem, 7vh, 6rem) 0 .7em;
+      font: normal clamp(2rem, 8vw, 8rem)/1 Georgia, serif;
+      letter-spacing: -.055em;
+      text-align: center;
+    }
+    ul {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: clamp(.75rem, 2vw, 2rem);
+      list-style: none;
+      padding: 0;
+      margin: 0;
+    }
+    li {
+      container-type: inline-size;
+      flex: 1 1 min(100%, clamp(10rem, 22vw, 24rem));
+      max-width: 38rem;
+      background: radial-gradient(circle at left center, var(--cream) 3%, transparent 3.2%),
+                  radial-gradient(circle at right center, var(--cream) 3%, transparent 3.2%),
+                  var(--pine);
+      border-radius: 1rem;
+      color: var(--cream);
+      text-align: center;
+    }
+    li span {
+      display: block;
+      font-size: min(39cqw, var(--fit));
+      font-weight: bold;
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -.04em;
+      line-height: 1;
+      padding: 10% 0;
+    }
+    #message {
+      text-align: center;
+      font-size: clamp(1.25rem, 2.6vw, 2.5rem);
+      margin-top: 10vh;
+    }
+    #message:empty { display: none; }
+    @media (max-height: 540px) {
+      body { padding-block: .75rem; }
+      header { padding-bottom: .5em; font-size: 1.25rem; }
+      h1 { margin: .5em 0; font-size: 2rem; }
+      li { max-width: 48vh; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <svg viewBox="0 0 80 56" fill="none" aria-hidden="true">
+      <path d="M19 39a21 21 0 0 1 42 0Z" fill="currentColor"/>
+      <path d="M40 3v7M15 13l5 5M65 13l-5 5M4 37h7M69 37h7M7 45h66M20 53h40"
+            stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
+    </svg>
+    Daybreak Coffee
+  </header>
+  <main>
+    <h1 id="heading">Ready for pickup</h1>
+    <section aria-live="polite" aria-atomic="true" aria-labelledby="heading">
+      <ul id="tickets"></ul>
+      <p id="message">Checking orders…</p>
+    </section>
+  </main>
+  <script>
+    const tickets = document.getElementById('tickets');
+    const message = document.getElementById('message');
+    let previous;
+    let requested = 0;
+    let applied = 0;
+
+    function display(numbers, status) {
+      const signature = JSON.stringify([numbers, status]);
+      if (signature === previous) return;
+      const items = numbers.map(number => {
+        const item = document.createElement('li');
+        const label = document.createElement('span');
+        label.textContent = String(number);
+        label.dataset.ticket = label.textContent;
+        label.style.setProperty('--fit', (136 / label.textContent.length) + 'cqw');
+        item.append(label);
+        return item;
+      });
+      tickets.replaceChildren(...items);
+      message.textContent = status;
+      previous = signature;
+    }
+
+    async function refresh() {
+      const request = ++requested;
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 5000);
+      try {
+        const response = await fetch('/api/orders', {cache: 'no-store', signal: controller.signal});
+        if (!response.ok) throw new Error('Orders unavailable');
+        const { orders } = await response.json();
+        if (request < applied) return;
+        const numbers = orders
+          .filter(order => order.phase === 'Ready')
+          .sort((a, b) => a.pickup_key - b.pickup_key || a.number - b.number)
+          .map(order => order.number);
+        display(numbers, numbers.length ? '' : 'No orders are ready yet.');
+      } catch {
+        if (request < applied) return;
+        display([], 'Unable to check orders. Trying again…');
+      } finally {
+        clearTimeout(timeout);
+      }
+      applied = request;
+    }
+
+    refresh();
+    setInterval(refresh, 1000);
+  </script>
+</body>
+</html>

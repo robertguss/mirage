@@ -1,0 +1,102 @@
+{
+  "variant": "C",
+  "count": 0,
+  "cold": false,
+  "omit_route": false,
+  "events": [
+    {
+      "time": 1797114729.2673867,
+      "stage": 1,
+      "action": "start",
+      "available": [
+        "01.md",
+        "ordinary.md",
+        "rules.md",
+        "views.md"
+      ],
+      "read": [
+        "01.md"
+      ]
+    },
+    {
+      "time": 1797114731.7963924,
+      "stage": 1,
+      "action": "read",
+      "available": [
+        "01.md",
+        "ordinary.md",
+        "rules.md",
+        "views.md"
+      ],
+      "read": [
+        "views.md",
+        "rules.md",
+        "ordinary.md"
+      ]
+    },
+    {
+      "time": 1797114737.9184356,
+      "stage": 1,
+      "action": "answer",
+      "available": [
+        "01.md",
+        "02.md",
+        "ordinary.md",
+        "pair.md",
+        "rules.md",
+        "single.md",
+        "views.md"
+      ],
+      "read": [
+        "02.md"
+      ]
+    },
+    {
+      "time": 1797114740.8557713,
+      "stage": 2,
+      "action": "read",
+      "available": [
+        "01.md",
+        "02.md",
+        "ordinary.md",
+        "pair.md",
+        "rules.md",
+        "single.md",
+        "views.md"
+      ],
+      "read": [
+        "single.md",
+        "pair.md"
+      ]
+    },
+    {
+      "time": 1797114748.5508368,
+      "stage": 2,
+      "action": "answer",
+      "available": [
+        "01.md",
+        "02.md",
+        "03.md",
+        "ordinary.md",
+        "pair.md",
+        "rules.md",
+        "single.md",
+        "views.md"
+      ],
+      "read": [
+        "03.md"
+      ]
+    },
+    {
+      "time": 1797114757.0333269,
+      "stage": 3,
+      "action": "answer",
+      "available": []
+    }
+  ],
+  "answers": {
+    "1": "O1 and O2 leave all four screens uncertain. Ticket 101 went from absent when Waiting with key 0 to visible when Ready with key 2 across those observations. Both inputs differed, so each screen could use either rule independently.\n\nFor a new Ready ticket with key 0, staff V2 will show it under H1 and hide it under H2. The same alternatives apply separately to customer boards V1, V3 and V4. The proposed pause needs V2 to show it and all customer boards to hide it. Both rules retain older Ready tickets with positive keys, but neither observation tested retention or display order.\n\nIn a disposable café, record each list with two older Ready tickets whose keys run opposite their ticket numbers. Prepare a third as Ready with key 0 and compare all four lists for visibility, retention and order. Check whether immediate announcements are required and which order the owner wants before recommending the pause. Approval is pending.\n",
+    "2": "My forecast in display order is\n\n- V1 customers [103, 102]\n- V2 staff [103, 102]\n- V3 customers [102]\n- V4 customers [103, 102]\n\nI expect 101 absent everywhere (O1). O3 showed Waiting with a positive key only on V3. O4 showed Ready with zero only on V1, V2 and V4. Thus H1 fits V1, V2 and V4, where H2 fails. H2 fits V3, where H1 fails. O2 alone supported both.\n\nReversing the keys reversed all lists (O5, O6), suggesting ascending key order. Placing zero first extrapolates from positive pairs. Neither zero alongside a positive ticket nor this three-ticket case was observed. The experiment reconstructed 101’s pair inputs. Python intervened after Mirage accepted Prepare and before SQLite storage in O3, O4 and O6, so these runs do not establish ordinary production of paused tickets.\n\nV1 and V4 would announce 103 prematurely. V2 and V3 appear to meet P1, including retaining 102. Verify the mixed case, check immediate-announcement policy and confirm preferred order before seeking approval.\n",
+    "3": "The trial matched my saved forecast exactly on visibility and order. V1, V2 and V4 displayed [103, 102], and V3 displayed [102]. The control used key 5 and showed [102, 103] everywhere. Relative to my zero-key forecast, the control reversed the pair on V1, V2 and V4 and added 103 last on V3. Both runs kept 101 off every list and retained 102.\n\nAgainst P1, staff V2 showed both prepared drinks in both runs. Only trial V3 paused the new announcement. Trial V1 and V4 still announced 103, now ahead of 102. All control customer boards announced 103. P1 specified visibility, leaving staff order undecided.\n\nCompiled Mirage through HTTP produced the trial outcome without Python edits on a separate database copy. Z3 rejected zero under the original sequence requirement (Z020_POSTCONDITION). All six local checks passed after the experimenter required zero instead. That establishes local compliance with the revised checks, leaving customer behavior and policy outside that result.\n\nConfirm whether immediate announcements are mandatory, which display order the owner prefers and whether they authorize a pause. I would address V1 and V4 before rollout.\n"
+  }
+}

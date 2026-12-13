@@ -1,0 +1,100 @@
+{
+  "variant": "C",
+  "count": 120,
+  "cold": true,
+  "omit_route": false,
+  "focused": true,
+  "events": [
+    {
+      "time": 1797114904.2817202,
+      "stage": 2,
+      "action": "start",
+      "available": [
+        "01.md",
+        "02.md",
+        "equipment-1.md",
+        "equipment-2.md",
+        "ordinary.md",
+        "pair.md",
+        "rules.md",
+        "single.md",
+        "views.md"
+      ],
+      "read": [
+        "02.md"
+      ]
+    },
+    {
+      "time": 1797114906.9058456,
+      "stage": 2,
+      "action": "read",
+      "available": [
+        "01.md",
+        "02.md",
+        "equipment-1.md",
+        "equipment-2.md",
+        "ordinary.md",
+        "pair.md",
+        "rules.md",
+        "single.md",
+        "views.md"
+      ],
+      "read": [
+        "01.md",
+        "single.md",
+        "ordinary.md",
+        "pair.md"
+      ]
+    },
+    {
+      "time": 1797114909.1413767,
+      "stage": 2,
+      "action": "read",
+      "available": [
+        "01.md",
+        "02.md",
+        "equipment-1.md",
+        "equipment-2.md",
+        "ordinary.md",
+        "pair.md",
+        "rules.md",
+        "single.md",
+        "views.md"
+      ],
+      "read": [
+        "views.md",
+        "rules.md"
+      ]
+    },
+    {
+      "time": 1797114917.4572573,
+      "stage": 2,
+      "action": "answer",
+      "available": [
+        "01.md",
+        "02.md",
+        "03.md",
+        "equipment-1.md",
+        "equipment-2.md",
+        "ordinary.md",
+        "pair.md",
+        "rules.md",
+        "single.md",
+        "views.md"
+      ],
+      "read": [
+        "03.md"
+      ]
+    },
+    {
+      "time": 1797114925.5104134,
+      "stage": 3,
+      "action": "answer",
+      "available": []
+    }
+  ],
+  "answers": {
+    "2": "I predict V1 [103, 102], V2 [103, 102], V3 [102], and V4 [103, 102]. No view should show 101.\n\nO1 and O2 fit both rules. In O3 only V3 displayed a Waiting ticket with a positive key. In O4 only V3 hid a Ready ticket with key zero. That supports H1 and contradicts H2 for V1, V2 and V4, with the reverse for V3. All four reversed order when Python swapped the keys in O5–O6. I infer ascending key order, though neither run mixed zero and positive keys. These interventions occurred after Mirage accepted Prepare, before SQLite storage.\n\nCustomer boards V1 and V4 would reveal 103 prematurely. V3 appears to preserve the pause and older announcements. Staff V2 should show both prepared drinks, but zero might put the newest first. Test this mixed case through the intended preparation path before recommending P1. Confirm the owner's preferred order and whether policy allows delayed announcements. No pause has been approved.\n",
+    "3": "The trial exactly matched my forecast on visibility and order. V1, V2 and V4 showed [103, 102], V3 showed [102], and all omitted 101. The control used key 5 and all showed [102, 103]. Compared with the trial, V1, V2 and V4 reversed the two prepared tickets, while V3 included 103 after 102. Both runs used compiled Mirage through HTTP on separate database copies without Python edits.\n\nUnder P1, both runs retained 102 and showed staff V2 both prepared drinks. Every control customer board announced 103. In the trial only V3 withheld it as proposed. V1 and V4 still announced it, now first. P1 specifies no order, so the V2 reversal needs owner review.\n\nZ3 rejected zero under the original preparation-sequence requirement (Z020_POSTCONDITION). Six checks passed only after the experimenter required zero instead. They establish local compliance with the revised contract, without establishing compliance with P1 across displays. Confirm whether delayed announcements are permitted, which customer boards are in use, desired staff ordering and whether the owner approves the pause.\n"
+  }
+}

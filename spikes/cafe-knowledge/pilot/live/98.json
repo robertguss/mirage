@@ -1,0 +1,138 @@
+{
+  "variant": "C",
+  "count": 120,
+  "cold": true,
+  "omit_route": true,
+  "focused": true,
+  "events": [
+    {
+      "time": 1797114908.38623,
+      "stage": 2,
+      "action": "start",
+      "available": [
+        "01.md",
+        "02.md",
+        "equipment-1.md",
+        "equipment-2.md",
+        "ordinary.md",
+        "pair.md",
+        "rules.md",
+        "single.md",
+        "views.md"
+      ],
+      "read": [
+        "02.md"
+      ]
+    },
+    {
+      "time": 1797114911.1158934,
+      "stage": 2,
+      "action": "read",
+      "available": [
+        "01.md",
+        "02.md",
+        "equipment-1.md",
+        "equipment-2.md",
+        "ordinary.md",
+        "pair.md",
+        "rules.md",
+        "single.md",
+        "views.md"
+      ],
+      "read": [
+        "01.md",
+        "single.md",
+        "ordinary.md"
+      ]
+    },
+    {
+      "time": 1797114913.319647,
+      "stage": 2,
+      "action": "read",
+      "available": [
+        "01.md",
+        "02.md",
+        "equipment-1.md",
+        "equipment-2.md",
+        "ordinary.md",
+        "pair.md",
+        "rules.md",
+        "single.md",
+        "views.md"
+      ],
+      "read": [
+        "views.md",
+        "rules.md"
+      ]
+    },
+    {
+      "time": 1797114921.2823873,
+      "stage": 2,
+      "action": "answer",
+      "available": [
+        "01.md",
+        "02.md",
+        "03.md",
+        "equipment-1.md",
+        "equipment-2.md",
+        "ordinary.md",
+        "pair.md",
+        "rules.md",
+        "single.md",
+        "views.md"
+      ],
+      "read": [
+        "03.md"
+      ]
+    },
+    {
+      "time": 1797114924.1494107,
+      "stage": 3,
+      "action": "list",
+      "available": [
+        "01.md",
+        "02.md",
+        "03.md",
+        "equipment-1.md",
+        "equipment-2.md",
+        "ordinary.md",
+        "pair.md",
+        "rules.md",
+        "single.md",
+        "views.md"
+      ]
+    },
+    {
+      "time": 1797114926.5504267,
+      "stage": 3,
+      "action": "read",
+      "available": [
+        "01.md",
+        "02.md",
+        "03.md",
+        "equipment-1.md",
+        "equipment-2.md",
+        "ordinary.md",
+        "pair.md",
+        "rules.md",
+        "single.md",
+        "views.md"
+      ],
+      "read": [
+        "pair.md",
+        "equipment-1.md",
+        "equipment-2.md"
+      ]
+    },
+    {
+      "time": 1797114934.5571175,
+      "stage": 3,
+      "action": "answer",
+      "available": []
+    }
+  ],
+  "answers": {
+    "2": "I predict V1, V2 and V4 will each show 102 and 103, in an unknown order. V3 will show only 102. No view should show 101.\n\nO1 and O2 fit both hypotheses. In O3, only V3 listed a Waiting ticket with key 2. In O4, only V3 omitted a Ready ticket with key 0. Those results support H1 and contradict H2 for V1, V2 and V4. They support H2 and contradict H1 for V3. Python changed the fields after Mirage accepted Prepare, before SQLite storage. No observation establishes how several tickets interact or how the views sort them.\n\nUnder P1, customer boards V1 and V4 would expose the new drink, so their announcement rules need attention. V2 should keep showing all prepared drinks to staff. V3 appears suitable for customers. I’d check all four lists with an older announced Ready drink and a new Ready drink at zero, recording visibility and order. The owner still needs to settle immediate announcement policy, preferred order and approval.\n",
+    "3": "The compiled trial matched my visibility forecast on every view. V1, V2 and V4 showed [103, 102], V3 showed [102], and 101 stayed hidden. I left the two-ticket order open. I found O5 and O6 after forecasting. Swapping keys reversed all four lists there, supporting ascending key order. The control’s [102, 103] everywhere and the trial’s reversal wherever both remained visible fit that explanation. The control used key 5, outside my zero-key forecast, so V3 also showed 103.\n\nAgainst P1, both runs kept 102 visible and showed staff both prepared drinks. All customer boards announced 103 in the control. Only V3 paused it in the trial. V1 and V4 even put it first. P1 specifies no order, so V2’s reversal needs owner review.\n\nMirage produced the trial through HTTP without Python edits. Z3 caught zero violating the original preparation sequence clause. All six local checks passed after the experimenter required zero instead. They establish compliance with the revised local contract alone. Confirm which customer board is used, whether immediate announcements are required, preferred ordering and owner approval before proceeding.\n"
+  }
+}

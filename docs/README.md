@@ -1,8 +1,12 @@
 # Mirage Documentation Index
 
-Start here to navigate Mirage's vocabulary, thesis, empirical evidence, formal specifications, audits, and research dossiers.
+**Start with [the Mirage philosophy](philosophy.md).** This first draft stands alone for an agent arriving without the conversation. [The vision and diagram](vision.md) explain the persistent environment and what the experiments actually demonstrated. Use the [roadmap](ROADMAP.md#learning-from-experience) to pick up the research.
 
 ## Roadmap, Vision & Core Vocabulary
+- [What can an agent inherit?](research/what-agents-inherit.md) records the 13 December discussion about programming Mirage itself, the Ship of Theseus, framework knowledge and how a philosophy could precede the tools that support it.
+- [E1 · Two café handoffs](../spikes/cafe-knowledge/README.md) and [E2 · What 16 fresh readers opened](../spikes/cafe-knowledge/pilot/live/README.md) document the café trials. The [E1–E5 plan](research/application-knowledge-experiments.md) separates representation, agent continuity, stale evidence, learning from mistakes and storage choices.
+- [D1 · Daybreak Coffee](../spikes/cafe-handoff/README.md) replaces a live pickup board with an agent-built view and repeats the handoff using plain HTTP and SQLite.
+- [D1.1 · What depends on readiness?](../spikes/cafe-handoff/impact.md) follows a single decision through the application and predicts how a proposed change will affect each view.
 - [Mirage after C1.1](research/mirage-in-practice.md) reviews what works, what the experiment scripts still supply and three small ways to test the broader vision.
 - [One recipe, independent realizations](../spikes/recipe-realizations/README.md) tests what a fresh implementation can inherit from an owner decision and a recorded example.
 - [What an application learns](research/what-an-application-learns.md) continues the design record. See the [active research sequence](ROADMAP.md#learning-from-experience), [H47–H53](hypotheses.md#learning-from-experience), [B1/B2 protocol](../spikes/reservation-promises/retention-protocol.md), [initial results](../spikes/reservation-promises/retention.md), [lost capabilities](../spikes/reservation-promises/capabilities.md) and [changing terms](../spikes/reservation-promises/lifecycle.md).
@@ -31,6 +35,7 @@ Start here to navigate Mirage's vocabulary, thesis, empirical evidence, formal s
 - [`audits/critical-audit.md`](audits/critical-audit.md) — Independent adversarial forensic audit of Phase-0 spikes and initial Phase-1 `crates/mirage-*`.
 
 ## Primary-Source Research
+- [What should an application remember, and when should it reconsider?](research/application-knowledge.md) connects truth maintenance, persistent programming, requirements at runtime, agent memory and databases to the café and reservation cases. Includes a [BibTeX bibliography](research/application-knowledge.bib).
 - [Does an exclusive booking stay exclusive when it moves?](../spikes/reservation-promises/README.md) follows a change in product understanding through three live versions, two possible decisions, and a later regression that passes recorded replay.
 - [Can Mirage carry a living application image?](../spikes/living-image/README.md) — Simulated changes to a warehouse policy and the Mirage rule that selects it, source generation from the image, and a counterexample to fixed replay.
 - [What should survive a rewrite?](research/change-contracts.md) — A review of the agent workflow, a recount of Pilot v3 and a [runnable example](../spikes/change-contracts/README.md) of preserving behavior across event histories.

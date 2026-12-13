@@ -1,0 +1,21 @@
+brick step(current: Phase, action: Action, sequence: Int) -> Decision
+    requires sequence > 0
+    ensures result.accepted == ((current == Phase::New && action == Action::Place) || (current == Phase::Waiting && action == Action::Prepare) || (current == Phase::Ready && action == Action::Collect))
+    ensures result.accepted || result.phase == current
+    ensures !result.accepted || action != Action::Place || result.phase == Phase::Waiting
+    ensures !result.accepted || action != Action::Prepare || result.phase == Phase::Ready
+    ensures !result.accepted || action != Action::Collect || result.phase == Phase::Collected
+    ensures (result.accepted && result.phase == Phase::Ready && result.pickup_key == sequence) || ((!result.accepted || result.phase != Phase::Ready) && result.pickup_key == 0)
+{
+    let place = current == Phase::New && action == Action::Place;
+    let ready = current == Phase::Waiting && action == Action::Prepare;
+    let collect = current == Phase::Ready && action == Action::Collect;
+    let next = if (place) { Phase::Waiting } else {
+        if (ready) { Phase::Ready } else { if (collect) { Phase::Collected } else { current } }
+    };
+    Decision {
+        accepted: place || ready || collect,
+        phase: next,
+        pickup_key: if (ready) { sequence } else { 0 }
+    }
+}
