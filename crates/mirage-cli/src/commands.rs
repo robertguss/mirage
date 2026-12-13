@@ -175,7 +175,6 @@ pub fn cmd_world_init(
     let manifest = WorldManifest {
         version: 1,
         schema_hash: schema_hash.clone(),
-        archetypes: BTreeMap::new(),
         cells,
         active_hashes: active_hashes.clone(),
         candidate_hashes: active_hashes.clone(),

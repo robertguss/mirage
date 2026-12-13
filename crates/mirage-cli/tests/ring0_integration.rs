@@ -6,20 +6,12 @@ use mirage_cli::mcp::handle_mcp_request;
 use mirage_core::json::{JsonVal, parse_json};
 use mirage_core::sha256::sha256_hex;
 use mirage_lang::checker::{CheckOptions, check_source};
-use mirage_world::archetype::{
-    LedgerStateCheck, QueueStateCheck, check_ledger_universal_laws, check_queue_universal_laws,
-};
-use mirage_world::cable::{CableReplayer, live_http_record};
 use mirage_world::cas::WorldStore;
 use mirage_world::eval::{Value, eval_brick};
 use mirage_world::fuzz::{SplitMix64, TraceRunOutcome, TraceStep, run_vopr_fuzz};
 use mirage_z3::verify::verify_brick_z3;
-use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::io::{Read, Write};
-use std::net::TcpListener;
 use std::path::{Path, PathBuf};
-use std::thread;
 use std::time::Instant;
 
 fn tmp_dir(tag: &str) -> PathBuf {
@@ -338,23 +330,6 @@ brick sum_and_map(xs: List<Int>, base: Map<Str, Int>) -> Int {
     };
     let make_runner = |m: mirage_lang::checker::CheckedModule| {
         move |events: &[JsonVal]| -> TraceRunOutcome {
-            let mut ledger = LedgerStateCheck {
-                initial_total_cents: 100_000,
-                balances: BTreeMap::from([
-                    ("alice".to_string(), 100_000),
-                    ("seller".to_string(), 0),
-                ]),
-                platform_fees: 0,
-                reserve_pool: 0,
-                seen_txs: BTreeSet::new(),
-            };
-            let q = QueueStateCheck {
-                total_enqueued: 0,
-                pending: vec![],
-                delivered: vec![],
-                dead_letter: vec![],
-                max_queue: 4,
-            };
             let mut trace = Vec::new();
             for (step, ev) in events.iter().enumerate() {
                 let usd = ev.get("usd").and_then(|v| v.as_i64()).unwrap_or(0);
@@ -363,11 +338,6 @@ brick sum_and_map(xs: List<Int>, base: Map<Str, Int>) -> Int {
                     .as_i64()
                     .expect("int");
                 let payout = usd - fee;
-                *ledger.balances.get_mut("alice").unwrap() -= usd;
-                *ledger.balances.get_mut("seller").unwrap() += payout;
-                ledger.platform_fees += fee;
-                let tx_id = format!("tx_{step}");
-                ledger.seen_txs.insert(tx_id.clone());
                 trace.push(TraceStep {
                     step,
                     box_id: "pricing".to_string(),
@@ -377,13 +347,10 @@ brick sum_and_map(xs: List<Int>, base: Map<Str, Int>) -> Int {
                         ("payout", JsonVal::Int(payout)),
                     ]),
                 });
-                if let Some(inv) =
-                    check_ledger_universal_laws(&ledger, &tx_id, false, "Settled", payout)
-                        .or_else(|| check_queue_universal_laws(&q))
-                {
+                if payout < 0 {
                     return TraceRunOutcome {
                         ok: false,
-                        invariant: Some(inv.to_string()),
+                        invariant: Some("INV_NO_NEGATIVE_PAYOUT".to_string()),
                         causal_trace: trace,
                     };
                 }
@@ -418,52 +385,8 @@ brick sum_and_map(xs: List<Int>, base: Map<Str, Int>) -> Int {
 }
 
 #[test]
-fn test_durable_world_real_http_cable_replay_rewind_and_mcp() {
+fn test_durable_world_scope_swap_rewind_and_mcp() {
     let dir = tmp_dir("world_http");
-    let listener = TcpListener::bind("127.0.0.1:0").expect("bind http");
-    let addr = listener.local_addr().expect("addr").to_string();
-    let srv = thread::spawn(move || {
-        for _ in 0..2 {
-            let (mut stream, _) = listener.accept().expect("accept");
-            let mut buf = [0u8; 512];
-            let _ = stream.read(&mut buf);
-            let resp = "HTTP/1.1 200 OK\r\nContent-Length: 14\r\nConnection: close\r\n\r\n{\"rate\":10850}";
-            stream.write_all(resp.as_bytes()).expect("write http");
-        }
-    });
-    let journal = dir.join(".mirage/cables.jsonl");
-    let r1 = live_http_record("fx_api", &addr, "GET", "/fx/EUR", "", &journal).expect("live fx");
-    let r2 = live_http_record(
-        "wire_api",
-        &addr,
-        "POST",
-        "/wire",
-        "{\"cents\":500}",
-        &journal,
-    )
-    .expect("live wire");
-    srv.join().expect("server join");
-    assert_eq!(r1.status, 200);
-    assert_eq!(r2.status, 200);
-
-    let mut replayer = CableReplayer::from_jsonl(&journal).expect("load cables");
-    assert_eq!(
-        replayer
-            .replay_call("fx_api", "GET", "/fx/EUR", "")
-            .expect("replay 1")
-            .resp_body,
-        "{\"rate\":10850}"
-    );
-    assert_eq!(
-        replayer
-            .replay_call("wire_api", "POST", "/wire", "{\"cents\":500}")
-            .expect("replay 2")
-            .status,
-        200
-    );
-    assert_eq!(replayer.replay_hits, 2);
-    assert_eq!(replayer.live_network_calls, 0);
-
     let schema = r#"
 enum Tier { Std, Vip }
 record FeeReq { gross: Int, tier: Tier }

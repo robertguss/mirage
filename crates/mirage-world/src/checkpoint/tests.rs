@@ -54,7 +54,6 @@ fn fixture(name: &str, first: bool) -> PathBuf {
     let m = WorldManifest {
         version: 1,
         schema_hash: store.put_schema(&Schema::default()).unwrap(),
-        archetypes: BTreeMap::new(),
         cells: BTreeMap::new(),
         active_hashes: hashes.clone(),
         candidate_hashes: hashes,

@@ -18,7 +18,6 @@ use std::path::{Path, PathBuf};
 pub struct WorldManifest {
     pub version: i64,
     pub schema_hash: String,
-    pub archetypes: BTreeMap<String, String>,
     pub cells: BTreeMap<String, Vec<String>>,
     pub active_hashes: BTreeMap<String, String>,
     pub candidate_hashes: BTreeMap<String, String>,
@@ -52,7 +51,6 @@ impl WorldManifest {
         JsonVal::obj(vec![
             ("version", JsonVal::Int(self.version)),
             ("schema_hash", JsonVal::Str(self.schema_hash.clone())),
-            ("archetypes", map_to_json(&self.archetypes)),
             ("cells", cells_to_json(&self.cells)),
             ("active_hashes", map_to_json(&self.active_hashes)),
             ("candidate_hashes", map_to_json(&self.candidate_hashes)),
@@ -89,7 +87,6 @@ impl WorldManifest {
                 .and_then(|v| v.as_str())
                 .ok_or_else(|| err("schema_hash"))?
                 .to_string(),
-            archetypes: json_to_map(jv.get("archetypes").ok_or_else(|| err("archetypes"))?)?,
             cells: match jv.get("cells") {
                 Some(v) => json_to_cells(v)?,
                 None => BTreeMap::new(),

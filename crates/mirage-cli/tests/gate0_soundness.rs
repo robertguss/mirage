@@ -1,7 +1,6 @@
 use mirage_cli::commands::{cmd_check, cmd_eval, cmd_spec_probe, cmd_world_init, cmd_world_swap};
 use mirage_core::json::JsonVal;
 use mirage_lang::checker::{CheckOptions, check_source};
-use mirage_world::cable::{CableReplayer, live_http_record};
 use mirage_world::eval::{Value, eval_brick, eval_brick_metered};
 use mirage_world::fuzz::{
     TraceRunOutcome, TraceStep, run_vopr_fuzz, shrink_exploit_receipt_to_scar,
@@ -9,10 +8,7 @@ use mirage_world::fuzz::{
 use mirage_z3::solver::parse_z3_model;
 use mirage_z3::verify::verify_brick_z3;
 use std::fs;
-use std::io::{Read, Write};
-use std::net::TcpListener;
 use std::path::PathBuf;
-use std::thread;
 
 fn tmp_dir(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("mirage_gate0_{tag}_{}", std::process::id()));
@@ -399,49 +395,6 @@ brick weak_div(x: Int) -> Result<Int, Int>
             .code,
         "R001_WEAK_SPEC"
     );
-}
-
-#[test]
-fn test_cable_replayer_sequence_distinct_post_bodies() {
-    let dir = tmp_dir("cable_seq");
-    let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
-    let addr = listener.local_addr().unwrap().to_string();
-    let srv = thread::spawn(move || {
-        let replies = [
-            "{\"tx\":\"w1\",\"amt\":500}",
-            "{\"tx\":\"w2\",\"amt\":2000}",
-        ];
-        for body in replies {
-            let (mut stream, _) = listener.accept().expect("accept");
-            let mut buf = [0u8; 512];
-            let _ = stream.read(&mut buf);
-            let resp = format!(
-                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-                body.len()
-            );
-            stream.write_all(resp.as_bytes()).expect("write");
-        }
-    });
-    let journal = dir.join("cables.jsonl");
-    live_http_record("wire", &addr, "POST", "/wire", "{\"cents\":500}", &journal).expect("rec 1");
-    live_http_record("wire", &addr, "POST", "/wire", "{\"cents\":2000}", &journal).expect("rec 2");
-    srv.join().expect("join");
-
-    let mut rep = CableReplayer::from_jsonl(&journal).expect("load");
-    assert_eq!(
-        rep.replay_call("wire", "POST", "/wire", "{\"cents\":500}")
-            .unwrap()
-            .resp_body,
-        "{\"tx\":\"w1\",\"amt\":500}"
-    );
-    assert_eq!(
-        rep.replay_call("wire", "POST", "/wire", "{\"cents\":2000}")
-            .unwrap()
-            .resp_body,
-        "{\"tx\":\"w2\",\"amt\":2000}"
-    );
-    assert_eq!(rep.live_network_calls, 0);
-    let _ = fs::remove_dir_all(&dir);
 }
 
 #[test]
