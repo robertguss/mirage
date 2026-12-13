@@ -1,0 +1,79 @@
+{
+  "capability": "coffee.order_flow",
+  "consumers": [
+    {
+      "audience": "staff",
+      "expect": {
+        "json_path_eq": {
+          "path": "ready_numbers",
+          "value": [
+            102,
+            101
+          ]
+        }
+      },
+      "file": "views/counter.html",
+      "id": "staff_counter",
+      "probe": {
+        "argv": [
+          "/home/exedev/.cache/uv/archive-v0/JWzTrDS97dEI4CdG/bin/python3",
+          "scripts/probe_consumers.py",
+          "--consumer",
+          "staff_counter"
+        ],
+        "cwd": null,
+        "kind": "command",
+        "timeout_ms": 15000
+      }
+    },
+    {
+      "audience": "customer",
+      "expect": {
+        "json_path_eq": {
+          "path": "displayed_numbers",
+          "value": [
+            102,
+            101
+          ]
+        }
+      },
+      "file": "views/board.html",
+      "id": "customer_board",
+      "probe": {
+        "argv": [
+          "/home/exedev/.cache/uv/archive-v0/JWzTrDS97dEI4CdG/bin/python3",
+          "scripts/probe_consumers.py",
+          "--consumer",
+          "customer_board"
+        ],
+        "cwd": null,
+        "kind": "command",
+        "timeout_ms": 15000
+      }
+    }
+  ],
+  "proposal": "Baseline Daybreak Coffee order placement, preparation, pickup board ordering, and collection",
+  "slot": "Coffee.step",
+  "watched_files": [
+    {
+      "path": "server.py",
+      "sha256": "ae88638c316dc0c7abe03cd9e954832ff61f813dfbc4fc601de5994c5ab0ccb4"
+    },
+    {
+      "path": "views/counter.html",
+      "sha256": "7b9bdd395641c03eb0fb89df8efdbac19cf8efe97de0346a7d42236a2972300a"
+    },
+    {
+      "path": "views/board.html",
+      "sha256": "34a389e87114f73c91e2707102251d372586f1ba2bf02f31fb40a7b7ef96443f"
+    },
+    {
+      "path": "mirage/schema.mir",
+      "sha256": "766af0e1a2476dcfbeed4d43effee043ac23c5ae4babde3de5054102bb87b5ce"
+    },
+    {
+      "path": "mirage/coffee.mir",
+      "sha256": "94abb1935cab1e3cce01ebd5f8d87033087bdd5d52318b75dd510875f3be21ee"
+    }
+  ]
+}

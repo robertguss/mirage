@@ -1,0 +1,121 @@
+[
+  {
+    "created_ms": 1797183836553,
+    "expected_assertion": {
+      "json_path_eq": {
+        "path": "state.phase",
+        "value": "Collected"
+      },
+      "step": 2
+    },
+    "id": "ob_place_prepare_collect",
+    "kind": "capability",
+    "rationale": "Core Daybreak Coffee order fulfillment lifecycle",
+    "scope": {
+      "note": "",
+      "slots": [
+        "Coffee.step"
+      ],
+      "tags": [
+        "lifecycle"
+      ]
+    },
+    "status": "authorized",
+    "superseded_by": null,
+    "supersedes": [],
+    "title": "Standard drink lifecycle Place -> Prepare -> Collect succeeds",
+    "trajectory": {
+      "initial_state": {
+        "order": {
+          "phase": "New",
+          "pickup_key": 0
+        }
+      },
+      "steps": [
+        {
+          "args": [
+            "Place",
+            1
+          ],
+          "box": "Coffee.step",
+          "state_arg_index": 0,
+          "state_key": "order"
+        },
+        {
+          "args": [
+            "Prepare",
+            2
+          ],
+          "box": "Coffee.step",
+          "state_arg_index": 0,
+          "state_key": "order"
+        },
+        {
+          "args": [
+            "Collect",
+            3
+          ],
+          "box": "Coffee.step",
+          "state_arg_index": 0,
+          "state_key": "order"
+        }
+      ]
+    },
+    "updated_ms": 1797183836553
+  },
+  {
+    "created_ms": 1797183836558,
+    "forbidden_assertion": {
+      "json_path_eq": {
+        "path": "accepted",
+        "value": true
+      },
+      "step": 1
+    },
+    "id": "ob_no_premature_collect",
+    "kind": "forbidden",
+    "rationale": "Prevent marking an unmade drink as picked up",
+    "scope": {
+      "note": "",
+      "slots": [
+        "Coffee.step"
+      ],
+      "tags": [
+        "lifecycle"
+      ]
+    },
+    "status": "authorized",
+    "superseded_by": null,
+    "supersedes": [],
+    "title": "Waiting drink cannot be collected before being prepared",
+    "trajectory": {
+      "initial_state": {
+        "order": {
+          "phase": "New",
+          "pickup_key": 0
+        }
+      },
+      "steps": [
+        {
+          "args": [
+            "Place",
+            1
+          ],
+          "box": "Coffee.step",
+          "state_arg_index": 0,
+          "state_key": "order"
+        },
+        {
+          "args": [
+            "Collect",
+            2
+          ],
+          "box": "Coffee.step",
+          "state_arg_index": 0,
+          "state_key": "order"
+        }
+      ]
+    },
+    "updated_ms": 1797183836558
+  }
+]

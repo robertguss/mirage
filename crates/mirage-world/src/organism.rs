@@ -299,7 +299,7 @@ pub(crate) fn extract_state_update(out: &JsonVal) -> Option<&JsonVal> {
     }
     match out.get("ok") {
         Some(ok) => Some(ok.get("state").unwrap_or(ok)),
-        None => Some(out),
+        None => Some(out.get("state").unwrap_or(out)),
     }
 }
 

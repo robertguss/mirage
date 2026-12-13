@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pickup Board · Daybreak Coffee</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <div class="brand">Daybreak <span>Coffee</span></div>
+    <span id="live" class="status-pill">Connecting</span>
+  </header>
+  <main class="board-main">
+    <h1>Ready for pickup</h1>
+    <ul id="numbers" class="board-grid"></ul>
+    <p id="empty" class="empty-note">Your number will appear here when your drink is ready.</p>
+  </main>
+  <script>
+    const $ = (s) => document.querySelector(s);
+
+    function visibleTickets(orders) {
+      return orders
+        .filter((t) => t.phase === "Ready")
+        .sort((a, b) => a.pickup_key - b.pickup_key);
+    }
+
+    async function refresh() {
+      try {
+        const resp = await fetch("/api/board");
+        if (!resp.ok) throw new Error();
+        const data = await resp.json();
+        const ready = visibleTickets(data.orders);
+        $("#empty").hidden = ready.length > 0;
+        $("#numbers").replaceChildren(
+          ...ready.map((t) => {
+            const li = document.createElement("li");
+            li.className = "board-ticket";
+            li.dataset.ticket = String(t.number);
+            li.textContent = "#" + t.number;
+            return li;
+          })
+        );
+        $("#live").textContent = "Live";
+        $("#live").classList.add("live");
+      } catch {
+        $("#live").textContent = "Reconnecting";
+        $("#live").classList.remove("live");
+      }
+    }
+
+    refresh();
+    setInterval(refresh, 900);
+  </script>
+</body>
+</html>
