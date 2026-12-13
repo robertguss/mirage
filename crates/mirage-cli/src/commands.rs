@@ -10,9 +10,10 @@ use mirage_world::eval::{
     Value, eval_brick, eval_brick_ensures, eval_brick_requires, eval_brick_with_checked_calls,
 };
 use mirage_world::fuzz::{
-    SplitMix64, TraceRunOutcome, TraceStep, gen_random_value_for_ty, run_vopr_fuzz_opts,
+    SplitMix64, TraceRunOutcome, TraceStep, gen_random_value_for_ty, run_vopr_fuzz_with_state,
 };
 use mirage_world::reality::{clone_world, diff_reality_wal, trace_brick_branches};
+use mirage_world::trajectory::{Trajectory, replay_trajectory, scar_needs_stateful_replay};
 use mirage_z3::frame_proof::{FrameProofReport, prove_frame_equivalence_z3};
 use mirage_z3::loose_spec::{merge_loose_specs, probe_loose_spec};
 use mirage_z3::rule_audit::audit_brick_rules;
@@ -531,6 +532,24 @@ fn eval_fuzz_trace(
     }
 }
 
+fn eval_scar_or_fuzz_trace(
+    initial_state: Option<&JsonVal>,
+    events: &[JsonVal],
+    check_inv: bool,
+    slot_bricks: &BTreeMap<String, CanonicalBrick>,
+    all_bricks: &BTreeMap<String, CanonicalBrick>,
+    schema: &Schema,
+) -> TraceRunOutcome {
+    if scar_needs_stateful_replay(initial_state, events) {
+        return match Trajectory::from_scar_parts(initial_state, events) {
+            Ok(traj) => replay_trajectory(&traj, check_inv, slot_bricks, all_bricks, schema)
+                .into_trace_run(),
+            Err(e) => fail_fuzz_trace(e.code, Vec::new()),
+        };
+    }
+    eval_fuzz_trace(events, check_inv, slot_bricks, all_bricks, schema)
+}
+
 pub fn cmd_world_fuzz(
     dir: &Path,
     seeds: Option<usize>,
@@ -576,8 +595,8 @@ pub fn cmd_world_fuzz(
         }
         evs
     };
-    let rep = run_vopr_fuzz_opts(&scars, seeds, gen_events, |evs, check_inv| {
-        eval_fuzz_trace(evs, check_inv, &slot_bricks, &all_bricks, &schema)
+    let rep = run_vopr_fuzz_with_state(&scars, seeds, gen_events, |init, evs, check_inv| {
+        eval_scar_or_fuzz_trace(init, evs, check_inv, &slot_bricks, &all_bricks, &schema)
     });
     if rep.ok {
         store.mark_fuzz_passed_locked(&m.candidate_hashes, &scar_ids)?;

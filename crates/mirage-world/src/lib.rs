@@ -5,3 +5,4 @@ pub mod fuzz;
 pub mod organism;
 pub mod reality;
 pub mod trace;
+pub mod trajectory;

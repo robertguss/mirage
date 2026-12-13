@@ -293,7 +293,7 @@ fn map_to_json_obj(m: &BTreeMap<String, JsonVal>) -> JsonVal {
     JsonVal::Obj(m.clone())
 }
 
-fn extract_state_update(out: &JsonVal) -> Option<&JsonVal> {
+pub(crate) fn extract_state_update(out: &JsonVal) -> Option<&JsonVal> {
     if out.get("err").is_some() {
         return None;
     }

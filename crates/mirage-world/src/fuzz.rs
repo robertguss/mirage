@@ -252,7 +252,7 @@ where
     (scar, best_trace)
 }
 
-fn resolve_json_path(root: &JsonVal, path: &str) -> Option<JsonVal> {
+pub(crate) fn resolve_json_path(root: &JsonVal, path: &str) -> Option<JsonVal> {
     let mut cur = root.clone();
     for seg in path.split('.') {
         if let Some(next) = cur.get(seg) {
@@ -277,6 +277,14 @@ fn match_json_path_preds(output: &JsonVal, assertion: &JsonVal) -> Option<bool> 
         let p = eq_obj.get("path").and_then(|v| v.as_str())?;
         let want = eq_obj.get("value")?;
         if resolve_json_path(output, p).as_ref() != Some(want) {
+            return Some(false);
+        }
+        matched = true;
+    }
+    if let Some(ne_obj) = assertion.get("json_path_ne") {
+        let p = ne_obj.get("path").and_then(|v| v.as_str())?;
+        let unwanted = ne_obj.get("value")?;
+        if resolve_json_path(output, p).as_ref() == Some(unwanted) {
             return Some(false);
         }
         matched = true;
@@ -318,7 +326,7 @@ fn match_json_path_preds(output: &JsonVal, assertion: &JsonVal) -> Option<bool> 
     Some(matched)
 }
 
-fn step_matches_assertion(target: &TraceStep, assertion: &JsonVal) -> bool {
+pub(crate) fn step_matches_assertion(target: &TraceStep, assertion: &JsonVal) -> bool {
     let mut matched = false;
     if let Some(want_status) = assertion.get("http_status_eq").and_then(|v| v.as_i64()) {
         if target.output.get("http_status").and_then(|v| v.as_i64()) != Some(want_status) {
@@ -332,10 +340,20 @@ fn step_matches_assertion(target: &TraceStep, assertion: &JsonVal) -> bool {
         }
         matched = true;
     }
+    if let Some(needle) = assertion
+        .get("output_not_contains")
+        .and_then(|v| v.as_str())
+    {
+        if needle.is_empty() || target.output.to_compact_string().contains(needle) {
+            return false;
+        }
+        matched = true;
+    }
     match match_json_path_preds(&target.output, assertion) {
         Some(true) => matched = true,
         Some(false) => {
             if assertion.get("json_path_eq").is_some()
+                || assertion.get("json_path_ne").is_some()
                 || assertion.get("json_path_contains").is_some()
                 || assertion.get("json_path_gt").is_some()
                 || assertion.get("json_path_lt").is_some()
@@ -486,7 +504,7 @@ fn replay_scars<R>(
     runner: &mut R,
 ) -> Option<FuzzReport>
 where
-    R: FnMut(&[JsonVal], bool) -> TraceRunOutcome,
+    R: FnMut(Option<&JsonVal>, &[JsonVal], bool) -> TraceRunOutcome,
 {
     for scar in scars {
         let Some(evs) = scar.get("events").and_then(|v| v.as_arr()) else {
@@ -494,7 +512,7 @@ where
         };
         *total_events += evs.len();
         let has_fa = scar.get("forbidden_assertion").is_some();
-        let out = runner(evs, !has_fa);
+        let out = runner(scar.get("initial_state"), evs, !has_fa);
         let scar_detail = scar
             .get("forbidden_assertion")
             .and_then(|fa| find_violated_step(&out.causal_trace, fa));
@@ -529,7 +547,7 @@ where
     None
 }
 
-pub fn run_vopr_fuzz_opts<G, R>(
+pub fn run_vopr_fuzz_with_state<G, R>(
     scars: &[JsonVal],
     seeds: Option<usize>,
     mut gen_seed_events: G,
@@ -537,7 +555,7 @@ pub fn run_vopr_fuzz_opts<G, R>(
 ) -> FuzzReport
 where
     G: FnMut(u64, usize) -> Vec<JsonVal>,
-    R: FnMut(&[JsonVal], bool) -> TraceRunOutcome,
+    R: FnMut(Option<&JsonVal>, &[JsonVal], bool) -> TraceRunOutcome,
 {
     let t0 = Instant::now();
     let seed_count = seeds.unwrap_or(VOPR_SEEDS_DEFAULT);
@@ -549,10 +567,10 @@ where
     for s in 1..=seed_count {
         let evs = gen_seed_events(s as u64, VOPR_EVENTS_PER_SEED_MAX);
         total_events += evs.len();
-        let out = runner(&evs, true);
+        let out = runner(None, &evs, true);
         if !out.ok {
             let inv = out.invariant.unwrap_or_else(|| "INV_UNKNOWN".to_string());
-            let (scar, shrunk_trace) = shrink_to_scar(&evs, &inv, |cand| runner(cand, true));
+            let (scar, shrunk_trace) = shrink_to_scar(&evs, &inv, |cand| runner(None, cand, true));
             return FuzzReport {
                 ok: false,
                 blocked_by: Some(format!("VOPR:seed_{s}")),
@@ -579,6 +597,21 @@ where
         causal_trace: Vec::new(),
         scar_detail: None,
     }
+}
+
+pub fn run_vopr_fuzz_opts<G, R>(
+    scars: &[JsonVal],
+    seeds: Option<usize>,
+    gen_seed_events: G,
+    mut runner: R,
+) -> FuzzReport
+where
+    G: FnMut(u64, usize) -> Vec<JsonVal>,
+    R: FnMut(&[JsonVal], bool) -> TraceRunOutcome,
+{
+    run_vopr_fuzz_with_state(scars, seeds, gen_seed_events, |_init, evs, check_inv| {
+        runner(evs, check_inv)
+    })
 }
 
 pub fn run_vopr_fuzz<G, R>(
