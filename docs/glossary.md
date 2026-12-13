@@ -5,19 +5,21 @@
 
 ---
 
-## 1. Canonical vs. Legacy Phase-0 & Codebase Alias Map
+## 1. Conceptual Vocabulary vs. Live Codebase Surface (`0.1.0`)
 
-During the Phase-0 Empirical Spike Lab (`spikes/01..08`) and the initial `v0.1` Rust prototype (`crates/mirage-*`), Mirage used an early hardware/construction metaphor (`Brick`, `Box`, `Cable`, `World`). Active architecture and Phase-0.5+ work standardize on the unified **Organism** terminology below.
+During the Phase-0 Empirical Spike Lab (`spikes/01..08`) and the initial `0.1.0` Rust kernel (`crates/mirage-*`), the compiler, CLI, and MCP schemas used hardware/construction identifiers (`brick`, `box`, `cable`, `world`). Conceptual architecture docs use the **Organism** terminology (`Pure Fn`, `Cell`, `Channel`, `Organism`).
 
-Use this translation table whenever reading archived Phase-0 reports (`spikes/`), `docs/archive/`, or pre-rename Rust symbols in `crates/`:
+**Phase-0 Decision:** Keep the existing `brick` / `box` / `cable` / `world` identifiers in Rust code, CLI flags, and MCP tools through Phases 0–1 so we fix soundness and runtime debt cleanly without churn. Any code-level surface rename is deferred to Phase 2 when the CLI and MCP schemas evolve for Scoped Obligations and Cross-Stack Impact.
 
-| Canonical Term | Wire / CLI Surface | Legacy Phase-0 / Codebase Alias | Where You Will Still See the Legacy Name |
+Use this translation table whenever moving between conceptual docs and live Rust code:
+
+| Conceptual Term | Live Code / Wire / CLI Surface (`0.1.0`) | Legacy / Codebase Symbols | Where You Will See the Code Name |
 | --- | --- | --- | --- |
-| **Pure Fn** | `fn` | `Pure Brick`, `Brick`, `brick` | `spikes/01..08` (`.brick` files), `crates/mirage-ir` (`CanonicalBrick`), `docs/spec/ring0-spec.md` |
-| **Cell** | `cell` / `<cell_id>` | `Box` | `spikes/03..08` ("10-Box World"), `crates/mirage-cli` (`mirage scope <box>`), `docs/archive/` |
-| **Channel** | `channel` | `Capability Cable`, `Cable` | `spikes/03, 07` (`cables.jsonl`), `crates/mirage-world/src/cable.rs` (`CableRecord`, `CableReplayer`) |
-| **Organism** | `organism` | `World`, `Living World` | `spikes/03..08` (`./world`), `crates/mirage-world` (`WorldStore`, `world.json`) |
-| **Property Fuzzer** | `mirage fuzz` | `mirage attack`, `Red-Team Sim` | Early Spike 08 drafts and `docs/archive/sacred-cows.md` (renamed after frontier API `cyber_policy` blocks) |
+| **Pure Fn** | `brick` | `Pure Brick`, `Brick`, `brick` | `crates/mirage-lang` lexer/parser, `crates/mirage-ir` (`CanonicalBrick`), `docs/spec/ring0-spec.md`, `.brick` / `.mir` fixtures |
+| **Cell** | `box` / `<box_id>` | `Box` | `crates/mirage-cli` (`mirage scope <box>`, `world.json` boxes), `spikes/03..08` |
+| **Channel** | `cable` | `Capability Cable`, `Cable` | `crates/mirage-world/src/cable.rs` (`CableRecord`, `CableReplayer`), `cables.jsonl` |
+| **Organism** | `world` / `organism` | `World`, `Living World` | `crates/mirage-world` (`WorldStore`, `OrganismRuntime`, `world.json`, `mirage world ...`) |
+| **Property Fuzzer** | `mirage fuzz` | `mirage attack`, `Red-Team Sim` | `crates/mirage-world/src/fuzz.rs`, early Spike 08 drafts and `docs/archive/sacred-cows.md` |
 
 ---
 
@@ -33,10 +35,10 @@ Use this translation table whenever reading archived Phase-0 reports (`spikes/`)
 - **Technical Mechanics:** A Cell encapsulates (1) typed durable state, (2) a state-transition **Pure Fn** `(State, Event) -> (State, OutEvents)` (or stateless request handler `Req -> Resp`), (3) cell-level invariants and optional `@archetype` laws, and (4) explicit **Membrane** and **Channel** declarations. Agents edit one Cell at a time using compiler-pushed local scope without reading the rest of the Organism.
 - **Status:** Locked Core (`Ring 0`).
 
-### Pure Fn (`fn`) *(formerly Pure Brick / `brick`)*
+### Pure Fn *(code keyword: `brick`)*
 - **Plain English:** A pure, deterministic, total function stored by cryptographic content hash rather than by filename.
-- **Technical Mechanics:** Authored on the wire using zero-sugar Rust-subset syntax (`fn name(x: Int) -> Int requires ... ensures ... { ... }`), then lowered into canonical **Alpha-Equivalent Merkle IR**. A Pure Fn has **zero ambient authority** (it cannot open sockets, read wall clocks, touch disk, or mutate globals), carries bounded loop fuel (`for ... with`) so termination is guaranteed, and can only call pure builtins or an acyclic DAG of other Pure Fns by their SHA-256 Merkle hash.
-- **Status:** Locked Core (`Ring 0`; `crates/` currently still parses the `brick` keyword pending Gate-0/Phase-1 rename to `fn`).
+- **Technical Mechanics:** Authored on the wire using zero-sugar Rust-subset syntax (`brick name(x: Int) -> Int requires ... ensures ... { ... }`), then lowered into canonical **Alpha-Equivalent Merkle IR**. A Pure Fn has **zero ambient authority** (it cannot open sockets, read wall clocks, touch disk, or mutate globals), carries bounded loop fuel (`for ... with`) so termination is guaranteed, and can only call pure builtins or an acyclic DAG of other Pure Fns by their SHA-256 Merkle hash.
+- **Status:** Locked Core (`Ring 0`; live parser uses `brick`, with any rename to `fn` deferred until Phase 2).
 
 ### Channel *(formerly Capability Cable / Cable)*
 - **Plain English:** An explicit, typed pipe through which a Cell communicates with another Cell or with the outside world (HTTP APIs, LLM providers, clocks, storage).
@@ -162,7 +164,7 @@ Use this translation table whenever reading archived Phase-0 reports (`spikes/`)
   - `@archetype(Ledger)`: Conservation of funds/credits across balances and fee/tax/reserve pools, zero negative balances/payouts, and idempotent duplicate transaction retries (`Spikes 06–08`).
   - `@archetype(Queue)`: Hard pending-queue capacity bounds across all priorities, item conservation (`pending + delivered + dead_letter == enqueued`), zero duplicate dead-lettering, and strict retry backoff enforcement (`Spikes 06–08`).
   - `@archetype(TenantIsolated)` *(Phase 0.5 Spike 11)*: **Differential Two-World Non-Interference Replay** (verifying Principal A's output and Tenant B's state stay bit-identical when ungranted Tenant B state is scrambled) + immediate revocation monotonicity.
-- **Status:** `@archetype(Ledger)` & `@archetype(Queue)` Locked (`Ring 0`); `@archetype(TenantIsolated)` Planned (`Phase 0.5`).
+- **Status:** Implemented in `crates/mirage-world/src/archetype.rs`; wiring vs. pruning tracked in Phase 1 (`docs/ROADMAP.md`). `@archetype(TenantIsolated)` is frozen in `docs/archive/horizon.md`.
 
 ### False Green
 - **Plain English:** The central failure mode of conventional AI coding: all unit tests pass (`100%` green CI), the agent confidently ships, and a real security exploit, data loss bug, or wrong spec assumption hits production.
@@ -174,33 +176,51 @@ Use this translation table whenever reading archived Phase-0 reports (`spikes/`)
 
 ---
 
-## 6. Adaptive Evolution: Crystallization & Superposition (Phase 0.5 / Ring 1)
+## 6. Direction A (Phase 2) Core Concepts
 
-### Liquid Hole / Liquid Cell
-- **Plain English:** An intentional probabilistic AI node (live LLM call) placed inside an Organism to handle novel, messy, or not-yet-automated tasks while strictly caged by CaMeL `Untrusted<T>` and linear `Budget` membranes.
-- **Technical Mechanics:** Records `(input, output, cost, latency)` trajectories on real traffic while static membranes guarantee prompt-injected inputs cannot escalate privileges or exceed spend caps (`Spike 10`, `H32`).
-- **Status:** Active Experimental (`Phase 0.5 Spike 10`).
+These primitives promote the Day-3 findings (`spikes/reservation-promises/`, `spikes/cafe-handoff/`) into first-class `mirage` CLI and MCP capabilities (see [`docs/ROADMAP.md`](ROADMAP.md)):
 
-### Crystallization & Re-Liquefaction (Liquid-to-Solid Phase Transition)
-- **Plain English:** Turning repeated, expensive runtime LLM decisions inside a Liquid Cell into `$0`, microsecond, Z3-verified deterministic Pure Fns ("solid reflexes")—and automatically falling back to the Liquid LLM only when unfamiliar out-of-domain inputs or concept drift appear.
-- **Technical Mechanics:** Crystallized Pure Fns return a guarded envelope (`Solid(T) | Reliquefy`) backed by Z3 disjointness checks and asynchronous shadow-canary sampling against the Liquid oracle (`Spike 10`, `H6`/`H32`).
-- **Status:** Active Experimental (`Phase 0.5 Spike 10`).
+### Scoped Obligation
+- **Plain English:** A durable, executable promise attached to a capability—combining a replayable causal event history with who authorized it, why it exists, which entities or time window it covers, and a paired positive capability witness.
+- **Technical Mechanics:** Extends raw Scars so replay threads candidate-produced intermediate state across multi-step event sequences (avoiding fixed-input blind spots), carries lifecycle state (`Observed` / `Provisional` / `Authorized` / `Superseded`) + effective scope so policy updates do not trigger autoimmunity, and pairs negative regression checks with positive capability witnesses so blanket-refusal fixes cannot pass.
+- **Status:** Planned (`Phase 2`).
 
-### E-Class Superposition & Multi-Model Proof Auctions
-- **Plain English:** Allowing one logical Pure Fn slot in an Organism to hold *multiple* competing implementations written by different AI models—automatically proving they compute the exact same math as a simple reference version, benchmarking them on real recorded traffic, and hot-swapping the fastest winner live.
-- **Technical Mechanics:** Named after equality-saturation equivalence classes (*e-graphs* / Cornell *Cedar*). Candidate Pure Fns submitted by heterogeneous models must pass Z3 equivalence (`o_ref == o_cand`, plus bounded-unroll + exhaustive replay parity for dynamic loops) before competing on deterministic IR fuel and batch replay latency (`Spike 12`, `H5`/`H7`/`H34`).
-- **Status:** Active Experimental (`Phase 0.5 Spike 12`).
+### Distinguishing History
+- **Plain English:** The shortest concrete sequence of user-visible events where the currently active rule and a proposed candidate rule disagree—surfaced to the human owner whenever intent is underspecified.
+- **Technical Mechanics:** Compares active and candidate decision rules over reachable stateful histories rather than single-step static inputs alone, isolating the smallest concrete case that forces an explicit owner decision.
+- **Status:** Planned (`Phase 2`).
+
+### Cross-Stack Consumer Impact (`mirage impact`)
+- **Plain English:** Running declarative probes against external views, databases, or services that depend on a Mirage decision rule alongside local Z3 and obligation checks—catching cases where a rule passes every local proof while breaking downstream user experience.
+- **Technical Mechanics:** Generalizes the manual `pickup.ready.json` + `impact.py` manifest from `spikes/cafe-handoff/impact.md` into a first-class verification step executed on candidate proposals.
+- **Status:** Planned (`Phase 2`).
 
 ---
 
-## 7. Ring 1 & Ring 2 Horizon Concepts
+## 7. Frozen Horizon Concepts (`docs/archive/horizon.md`)
 
-These terms appear in `docs/nucleus.md`, `docs/hypotheses.md`, and `docs/archive/sacred-cows.md` as future extensions preserved by Mirage's Merkle design, with **zero implementation before Phase 0.5 completes**:
+All concepts below are **parked until Phase 3 ships** (see [`docs/archive/horizon.md`](archive/horizon.md)). They remain documented here solely so readers of older design notes (`docs/goat-architecture.md`, `docs/nucleus.md`, `docs/hypotheses.md`, `docs/archive/sacred-cows.md`) know what they mean:
 
-- **Mirage Lens (`H9`, Ring 1):** Compiler-generated, hallucination-free human audit views projected directly from the Merkle graph (e.g., PII dataflow blast-radius maps, plain-English contract diffs, and interactive "what-if" trace explorers) so humans audit *behavior and authority* without reading source code.
-- **Dead-End Graveyard (`Cow 9`, Ring 1):** Immutable sidecar metadata recording *rejected* candidate Pure Fn hashes alongside the counterexample or benchmark failure that killed them, preventing future AI agents from re-exploring known dead ends.
-- **Resumable Merkle Continuation (`H13`, Ring 1):** Freezing a paused multi-day workflow (such as a human CFO approval gate) as a content-addressed continuation hash that safely migrates and resumes across Organism upgrades.
-- **Quarantined Legacy Membrane / Strangler-Fig Cell (`H23`, Ring 1):** Wrapping an untrusted legacy binary or Python/Node service inside OS sandboxing (`Landlock`/`seccomp`) and typed Channels, shadowing it against newly synthesized Mirage Pure Fns on live recorded traffic until parity is proved and the legacy dependency is retired.
-- **Single-Graph Choreography & CALM Auto-Distribution (`H16`, Ring 2):** Authoring distributed `@client` / `@edge` / `@server` Cells in one Organism graph, using Z3 monotonicity proofs (CALM Theorem) to run monotonic Cells coordination-free without locks.
-- **Autophagic Self-Reforging (`H22`, Ring 2):** Periodically regenerating an entire Organism with next-generation models solely from its Contracts + Scars + Channel recordings to shed accumulated complexity over decades.
-- **Verifiable Execution Receipt (`H24`, Ring 2):** Hash-chained (and optional ZK-attested) cryptographic proof linking `(#organism_hash, #fn_hash, #event_hash, #next_state_hash)` to prove regulatory compliance to external auditors without exposing private `[pii]` state.
+### Liquid Hole / Liquid Cell *(Frozen Horizon)*
+- **Plain English:** An intentional probabilistic AI node (live LLM call) placed inside an Organism to handle novel, messy, or not-yet-automated tasks while strictly caged by CaMeL `Untrusted<T>` and linear `Budget` membranes.
+- **Technical Mechanics:** Records `(input, output, cost, latency)` trajectories on real traffic while static membranes guarantee prompt-injected inputs cannot escalate privileges or exceed spend caps (`Spike 10`, `H32`).
+- **Status:** Frozen (`docs/archive/horizon.md`).
+
+### Crystallization & Re-Liquefaction *(Frozen Horizon)*
+- **Plain English:** Turning repeated, expensive runtime LLM decisions inside a Liquid Cell into `$0`, microsecond, Z3-verified deterministic Pure Fns ("solid reflexes")—and automatically falling back to the Liquid LLM only when unfamiliar out-of-domain inputs or concept drift appear.
+- **Technical Mechanics:** Crystallized Pure Fns return a guarded envelope (`Solid(T) | Reliquefy`) backed by Z3 disjointness checks and asynchronous shadow-canary sampling against the Liquid oracle (`Spike 10`, `H6`/`H32`).
+- **Status:** Frozen (`docs/archive/horizon.md`).
+
+### E-Class Superposition & Multi-Model Proof Auctions *(Frozen Horizon)*
+- **Plain English:** Allowing one logical Pure Fn slot in an Organism to hold *multiple* competing implementations written by different AI models—automatically proving they compute the exact same math as a simple reference version, benchmarking them on real recorded traffic, and hot-swapping the fastest winner live.
+- **Technical Mechanics:** Named after equality-saturation equivalence classes (*e-graphs* / Cornell *Cedar*). Candidate Pure Fns submitted by heterogeneous models must pass Z3 equivalence (`o_ref == o_cand`, plus bounded-unroll + exhaustive replay parity for dynamic loops) before competing on deterministic IR fuel and batch replay latency (`Spike 12`, `H5`/`H7`/`H34`).
+- **Status:** Frozen (`docs/archive/horizon.md`).
+
+### Additional Parked Horizon Terms
+- **Mirage Lens (`H9`):** Compiler-generated human audit views projected directly from the Merkle graph.
+- **Dead-End Graveyard (`Cow 9`):** Immutable sidecar metadata recording rejected candidate hashes alongside the counterexample or benchmark failure that killed them.
+- **Resumable Merkle Continuation (`H13`):** Freezing a paused multi-day workflow as a content-addressed continuation hash across upgrades.
+- **Quarantined Legacy Membrane / Strangler-Fig Cell (`H23`):** Wrapping an untrusted legacy service inside OS sandboxing and typed Channels while shadowing it against synthesized Mirage rules.
+- **Single-Graph Choreography & CALM Auto-Distribution (`H16`):** Authoring `@client` / `@edge` / `@server` Cells in one graph using Z3 monotonicity proofs.
+- **Autophagic Self-Reforging (`H22`):** Periodically regenerating an entire Organism solely from Contracts + Scars + Channel recordings.
+- **Verifiable Execution Receipt (`H24`):** Hash-chained (and optional ZK-attested) cryptographic execution proof for external compliance auditing.

@@ -1,6 +1,6 @@
 # Mirage is the environment in which software lives and changes
 
-*Vision agreed with Robert Guss on 12 December 2026, after D1.1. Handoff updated 13 December. Start with [the Mirage philosophy](philosophy.md) for the agent's perspective. The [roadmap](ROADMAP.md#learning-from-experience) tracks research progress.*
+*Vision agreed with Robert Guss on 12 December 2026, after D1.1; aligned to **Direction A** on 13 December 2026. Start with [the roadmap](ROADMAP.md) for active execution (`Phase 0` – `Phase 3`) and [the Mirage philosophy](philosophy.md) for the agent's perspective.*
 
 **An application and the process of developing it belong in the same persistent environment.** An agent should be able to arrive with no memory of earlier sessions, understand what the application does and why, propose a change, and see what that change would mean for the people using it. A human should be able to inspect the evidence and make the decisions that matter without reading the implementation.
 
@@ -77,16 +77,19 @@ In [D1.1](../spikes/cafe-handoff/impact.md), we asked what would happen if staff
 
 ## Resume here
 
-**13 December · Start with the agent.** Robert expects to keep working through conversation. The question is what the environment makes possible for the agent. An agent should also be able to propose and evaluate changes to Mirage itself. The human retains authority over adoption. An application can keep its identity through complete replacement of its implementation. We are still learning which connections and commitments make that possible.
+**13 December · Locked on Direction A (Executable Obligation & Decision Kernel for Polyglot Applications).** Rather than choosing between a pure-language rewrite of the entire web stack and Markdown-only guidance, Mirage fuses both halves:
 
-The [first philosophy draft](philosophy.md) asks how much of Mirage a fresh agent can carry into a project with only a way of working and the tools already available. [What can an agent inherit?](research/what-agents-inherit.md) records why we took this direction, what we mean by extracting knowledge from a framework and why F1 is paused. The next discussion concerns what the philosophy gets right or misses. The primitives and Rails study remain open.
+1. **Keep polyglot reality:** PostgreSQL/SQLite can own rows and existing HTTP servers/views can serve users.
+2. **Keep executable teeth:** Mirage owns the formally checked decision rules (`crates/mirage-*` + Z3 + content-addressed CAS), **scoped stateful obligations**, and **cross-stack consumer impact verification** so promises survive policy revisions and cold rewrites.
+
+Execution proceeds strictly through `Phase 0` – `Phase 3` in [the canonical roadmap](ROADMAP.md) (each phase receiving its own `/plan` before coding): CI & debt cleanup (`Phase 0`–`Phase 1`), promoting stateful causal replay, scoped obligations, distinguishing histories, and generic consumer impact into the `mirage` CLI/MCP (`Phase 2`), and proving the loop end-to-end on one real evolving polyglot application (`Phase 3`). Standalone prose/Rails studies (`F1`, `E3`–`E5`, `D3`) and Waves 3–6 compiler/RL expansion are frozen in [`docs/archive/horizon.md`](archive/horizon.md) until Phase 3 ships.
 
 ### Lessons from the café
 
 After D1.1 and the [research review](research/application-knowledge.md), we wrote [two E1 handoffs](../spikes/cafe-knowledge/README.md) from the same café evidence. Robert prefers explicit relationships (B). We also tested a map (C) and kept the complete narrative (A) as a serious baseline.
 
-**A fresh session needs a place to start.** Robert wants Mirage to answer a task with a small map of what to read and how it connects. The agent chooses where to go deeper. Preserve knowledge once and measure what the agent actually needs to load. The [first map (C)](../spikes/cafe-knowledge/pilot/README.md) reuses B. A scripted walk can reach all six observations, but deleting one reference silently hides the evidence about ordering. In [16 fresh reader sessions](../spikes/cafe-knowledge/pilot/live/README.md), one reader found those observations independently before forecasting. Another discovered them too late. Preserve the ability to search outside a recommendation. The trials left open how to do that efficiently. [D2 and D3](ROADMAP.md#learning-from-experience) remain proposals.
+**A fresh session needs a place to start.** Robert wants Mirage to answer a task with a small map of what to read and how it connects. The agent chooses where to go deeper. Preserve knowledge once and measure what the agent actually needs to load. The [first map (C)](../spikes/cafe-knowledge/pilot/README.md) reuses B. A scripted walk can reach all six observations, but deleting one reference silently hides the evidence about ordering. In [16 fresh reader sessions](../spikes/cafe-knowledge/pilot/live/README.md), one reader found those observations independently before forecasting. Another discovered them too late. Preserve the ability to search outside a recommendation. These lessons directly inform Phase 2's impact/obligation retrieval surface; standalone map-only follow-ups (`E3`–`E5`, `D3`) remain frozen in [`archive/horizon.md`](archive/horizon.md).
 
 For each subsequent result, leave an account a newcomer can use. What did Mirage know beforehand? What did the agent, host, or experiment supply? What changed for the user? What survived a restart or replacement, where is it stored, and how can the next agent retrieve it? If only the researcher learned something, say so.
 
-For the reasoning behind this handoff, see [Building is thinking](research/building-is-thinking.md), [What an application learns](research/what-an-application-learns.md), and [Mirage in practice](research/mirage-in-practice.md).
+For the historical design discussion behind this handoff, see [Building is thinking](research/building-is-thinking.md), [What an application learns](research/what-an-application-learns.md), [Mirage in practice](research/mirage-in-practice.md), and [What can an agent inherit?](research/what-agents-inherit.md).

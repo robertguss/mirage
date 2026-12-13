@@ -1,6 +1,6 @@
 # Mirage Documentation Index
 
-**Start with [the Mirage philosophy](philosophy.md).** This first draft stands alone for an agent arriving without the conversation. [The vision and diagram](vision.md) explain the persistent environment and what the experiments actually demonstrated. Use the [roadmap](ROADMAP.md#learning-from-experience) to pick up the research.
+**Start with [the canonical roadmap](ROADMAP.md) (Direction A locked: `Phase 0` – `Phase 3`).** Read [the Mirage philosophy](philosophy.md) for the agent's perspective, [the vision and handoff](vision.md) for the persistent environment model and evidence boundary, and [the glossary](glossary.md) for the mapping between conceptual terms and live `crates/` identifiers.
 
 ## Roadmap, Vision & Core Vocabulary
 - [What can an agent inherit?](research/what-agents-inherit.md) records the 13 December discussion about programming Mirage itself, the Ship of Theseus, framework knowledge and how a philosophy could precede the tools that support it.
@@ -14,9 +14,9 @@
 - [`ROADMAP.md`](ROADMAP.md) — **Single Source of Truth Roadmap (Direction A Locked):** Phases 0–3 fusing Mirage's Rust/Z3/CAS kernel with scoped stateful obligations and cross-stack impact, plus completed baseline ledger.
 - [`archive/horizon.md`](archive/horizon.md) — **Frozen Horizon & Deferred Research Archive:** Parked Waves 3–6 (`H35`, `H39`–`H46`), Colab Local-RL, `Path C` absorption, Rails archaeology, and paused `F1`/`E3`–`E5`/`D3` proposals (unfrozen only after Phase 3).
 - [`goat-architecture.md`](goat-architecture.md) — *(Horizon reference; Waves 3–6 frozen in [`archive/horizon.md`](archive/horizon.md))* AX-First, Local-Model & Molting-Organism Manifesto (`H35`–`H46`).
-- [`glossary.md`](glossary.md) — **Domain Glossary:** Canonical definitions (`Organism`, `Cell`, `Pure Fn`, `Channel`, `Membrane`, `Scar`) and legacy Phase-0 alias map (`World`, `Box`, `Brick`, `Cable`).
+- [`glossary.md`](glossary.md) — **Domain Glossary:** Conceptual vocabulary (`Organism`, `Cell`, `Pure Fn`, `Channel`, `Scoped Obligation`) mapped truthfully to live `0.1.0` code/CLI names (`world`, `box`, `brick`, `cable`).
 - [`organism-thesis.md`](organism-thesis.md) — **Flagship Thesis:** Software as an Antifragile Living Organism, inverting Lehman's Laws, and Mo comparison.
-- [`phase-0.5-lab-plan.md`](phase-0.5-lab-plan.md) — **Experimental Protocol (Spikes `09–12`):** Independent external red-team protocol (`Strix`, `Shannon`, `Promptfoo`, OpenRouter `deepseek-v4.1-flash-1017`) and `A0`/`A0-RT` `k = 5` controls *(Gate 0 ✅, Gate 1 ✅, Spike 09 Pilot v3 ✅; full `k = 5` scheduled for Wave 5 in [`ROADMAP.md`](ROADMAP.md))*.
+- [`phase-0.5-lab-plan.md`](phase-0.5-lab-plan.md) — **Experimental Protocol (Spikes `09–12`):** Independent external red-team protocol (`Strix`, `Shannon`, `Promptfoo`, OpenRouter `deepseek-v4.1-flash-1017`) and `A0`/`A0-RT` `k = 5` controls *(Gate 0 ✅, Gate 1 ✅, Spike 09 Pilot v3 ✅; full `k = 5` campaign frozen in [`archive/horizon.md`](archive/horizon.md))*.
 - [`nucleus.md`](nucleus.md) — **Ring 0 / 1 / 2 Distillation** and complete Phase-0 Empirical Spike Lab summary (`Spikes 01–08`, `225` blind runs).
 - [`hypotheses.md`](hypotheses.md) — **Falsifiable Hypothesis Register (`H1`–`H53`)** with empirical verdicts and discovery spike designs.
 - [`style.md`](style.md) — **Mirage TigerStyle Engineering Laws** (Safety → Performance → Experience, 70-line function cap, paired assertions, explicit bounds, zero inline comments).
