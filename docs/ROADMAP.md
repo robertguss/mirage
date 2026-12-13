@@ -41,17 +41,17 @@ Each phase below is locked at the macro level and will be broken into a dedicate
 
 ### Phase 1 — Close Verification, Soundness & Runtime Debt (`crates/` & `specs/`)
 *Fix every known mismatch between formal models, docs, and live Rust code before adding new primitives.*
-- [ ] **Lean 4 soundness hygiene (`specs/lean/`):** Either complete [`MirageCore/Soundness.lean`](../specs/lean/MirageCore/Soundness.lean) with zero `sorry` and wire it into `MirageCore.lean` + `check.sh`, or remove the unfinished file cleanly so `specs/lean/` has zero unverified `sorry`s.
-- [ ] **Fix live TLA+ violation (`NoUncommittedScarLeak`):** Separate draft-candidate Scars from committed `scars.json` in [`crates/mirage-cli/src/commands.rs`](../crates/mirage-cli/src/commands.rs) (`cmd_world_fuzz`) so failing draft fuzz runs never contaminate committed immune memory.
-- [ ] **Harden `OrganismRuntime` & `mirage serve` (`crates/mirage-world/src/organism.rs`, `crates/mirage-cli/src/serve.rs`):**
-  - Reload `runtime_wal.jsonl` and `next_seq` cleanly on `OrganismRuntime::open` restart.
-  - Record `state_arg_index` on `OrgWalEntry`, fix `excise_event` replay to use the real state argument index instead of hardcoding arg `0`, surface replay errors, and persist excised WAL state cleanly.
-  - Clarify post-commit WAL retention and add basic localhost/control-plane auth hygiene on `/api/_mirage/*`.
-- [ ] **Close Z3 & privacy-scrubbing defects:**
-  - Fix [`crates/mirage-z3/src/frame_proof.rs`](../crates/mirage-z3/src/frame_proof.rs) (`List`/`Seq` element semantics and mismatched precondition soundness instead of conjoining `old.requires && new.requires`).
-  - Fix [`crates/mirage-z3/src/rule_audit.rs`](../crates/mirage-z3/src/rule_audit.rs) `Z001` integer-overflow false-kill on `M_OFF_BY_ONE`.
-  - Fix [`crates/mirage-world/src/reality.rs`](../crates/mirage-world/src/reality.rs) `clone --scrub-pii` to be genuinely type-directed (preserving `Int` types/ranges rather than replacing `Pii<Int>` with strings).
-- [ ] **YAGNI wiring audit & honest Kani scope:** Either wire `archetype.rs` and `cable.rs` into the real `mirage` CLI/daemon or delete unwired dead code; either expand Kani proofs to cover real `IrExpr`/`Schema` codec round-tripping or document Kani strictly as cursor/tag safety.
+- [x] **Lean 4 soundness hygiene (`specs/lean/`):** Completed [`MirageCore/Soundness.lean`](../specs/lean/MirageCore/Soundness.lean) + 20+ modular proof files with zero `sorry`, dynamic module-coverage & axiom audit ([`Audit.lean`](../specs/lean/Audit.lean), 2,484 theorems verified), Rust↔Lean decoded call verification ([`CheckCalls.lean`](../specs/lean/CheckCalls.lean)), and 1,454-case Z3 differential oracle in [`specs/lean/check.sh`](../specs/lean/check.sh).
+- [x] **Fix live TLA+ violation (`NoUncommittedScarLeak`):** Separated draft-candidate Scars into `.mirage/draft_scars.json` in [`crates/mirage-world/src/cas.rs`](../crates/mirage-world/src/cas.rs) and [`crates/mirage-cli/src/commands.rs`](../crates/mirage-cli/src/commands.rs) (`cmd_world_fuzz`), clearing drafts on rollback/rewind and promoting atomically inside crash-safe `checkpoint.rs` commits.
+- [x] **Harden `OrganismRuntime` & `mirage serve` (`crates/mirage-world/src/organism.rs`, `crates/mirage-cli/src/serve.rs`):**
+  - Added crash-safe commit/rewind recovery ([`checkpoint.rs`](../crates/mirage-world/src/checkpoint.rs), `CrashConsistency.tla`, `Recovery.tla`) and reloaded `runtime_wal.jsonl`, `runtime_base_snapshot.json`, and `next_seq` cleanly on `OrganismRuntime::open` restart.
+  - Replaced hardcoded arg-0 excision with explicit `StateInput` dependency bindings ([`organism/dependencies.rs`](../crates/mirage-world/src/organism/dependencies.rs)), atomic Scar admission (`admit_locked` + `Admission.tla`), post-excise `runtime_wal.jsonl` persistence, and TLC trace validation across restarts.
+  - Cleared/persisted `runtime_wal.jsonl` cleanly across commit/rewind/reset checkpoints and enforced `--admin-token` / `MIRAGE_ADMIN_TOKEN` (`X-Mirage-Admin-Token`) for non-loopback binds on `/api/_mirage/*`.
+- [x] **Close Z3 & privacy-scrubbing defects:**
+  - Fixed [`crates/mirage-z3/src/frame_proof.rs`](../crates/mirage-z3/src/frame_proof.rs) (`SmtVal::Seq` returns `UNSUPPORTED_OPAQUE`; `compare_domains` verifies precondition equivalence via `(xor old new)` and checks both bricks' obligations).
+  - Fixed [`crates/mirage-z3/src/rule_audit.rs`](../crates/mirage-z3/src/rule_audit.rs) with overflow-safe `M_OFF_BY_ONE` mutation and contract-only kill classification (blocking `Z001_INT_OVERFLOW` false-kills on vacuous `ensures true`).
+  - Fixed [`crates/mirage-world/src/reality.rs`](../crates/mirage-world/src/reality.rs) `clone --scrub-pii` to be type-directed across schema `Ty` and `field_bounds` (preserving `Pii<Int>`, bounded ints, `Pii<Bool>`, and replayable WAL args).
+- [x] **YAGNI wiring audit & honest Kani scope:** Deleted unwired `archetype.rs` and `cable.rs` dead modules + unused `WorldManifest.archetypes` field (zero vestigial traces), and expanded Kani proofs to 32 verified harnesses (`12` in `mirage-ir`, `20` in `mirage-world`) covering bounded `IrExpr`/schema roundtrips, decoded brick calls, and excision dependency completeness.
 
 ### Phase 2 — Executable Scoped Obligations & Cross-Stack Impact Loop
 *Promote Day 3's core discoveries out of one-off Python scripts and into first-class `mirage` CLI + MCP primitives.*

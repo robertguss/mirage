@@ -24,10 +24,12 @@
 ## Technical Specifications & Formal Models
 - [`spec/ring0-spec.md`](spec/ring0-spec.md) — Ring-0 grammar (`R4-E2` + Step 2 `guard`, `..base` spread, `Int[LO..=HI]` bounds, math/string builtins), alpha-equivalent de Bruijn Merkle IR, Layer-1 CaMeL/PII/Budget rules, Layer-2 Modular Z3 with spans, Layer-3 runtime + actionable Scar diffs, and JSON CLI + MCP server protocol *(retains pre-rename Phase-0 identifiers matching `crates/`)*.
 - [What can Mirage prove about a changing application?](research/what-mirage-can-prove.md) traces a release decision through the formal work and the runtime, including the limits of the evidence.
-- The [TLA+ lifecycle model](../specs/tla/OrganismLifecycle.tla) and [TLC driver](../specs/tla/check.sh) cover 12 safety invariants in bounded configurations, a separate progress property, and eight negative controls. The [trace validator](../specs/tla/validate_trace.py) checks selected properties on recorded daemon transitions.
-- The [Lean 4 core](../specs/lean/MirageCore.lean) includes an executable checker and evaluator, [theorems](../specs/lean/MirageCore/Theorems.lean), and [differential checks against Rust](../specs/lean/diff_fuzz.py).
+- The [TLA+ models](../specs/tla/OrganismLifecycle.tla) (`OrganismLifecycle`, `Recovery`, `CrashConsistency`, `Admission`) and [TLC driver](../specs/tla/check.sh) verify 6 positive configurations, 17 negative fault controls, and Rust daemon traces via [the trace validator](../specs/tla/validate_trace.py).
+- The [Lean 4 core](../specs/lean/MirageCore.lean) includes an executable checker and evaluator, zero-`sorry` soundness & noninterference proofs ([`Audit.lean`](../specs/lean/Audit.lean)), decoded call checks ([`CheckCalls.lean`](../specs/lean/CheckCalls.lean)), and [differential checks against Rust + Z3](../specs/lean/diff_fuzz.py).
+- [`plans/formal-verification.md`](plans/formal-verification.md) — Formal verification implementation notes covering Lean, TLA+, Z3, and Kani proof coverage.
 
 ## Independent Forensic Audits & Gate Reports
+- [`audits/formal-verification.md`](audits/formal-verification.md) — **Formal Verification Audit:** Audit of Lean 4, TLA+, Kani, Z3, and crash-recovery guarantees (remediated in Phase 1).
 - [`audits/spike-09-pilot-v3-audit.md`](audits/spike-09-pilot-v3-audit.md) — **Latest Forensic Audit:** Independent adversarial audit of Spike 09 Pilot v3 (`90` mutations, `90` Scars, `22` Strix scans, de-confounded Bet #1 & `R4-E2` ergonomics diagnosis).
 - [`audits/spike-09-pilot-v2-audit.md`](audits/spike-09-pilot-v2-audit.md) — Forensic audit of Spike 09 Wave 1 Pilots (`v1` & `v2`: false-positive `E09`, Tier-A budget, Strix scope).
 - [`audits/spike-09-design-audit.md`](audits/spike-09-design-audit.md) — Independent critical audit of Spike 09 (`DESIGN.md`: Toxic-Scar shrinking, `Budget` linearity, positive functional smoke gate, permutation power).

@@ -17,7 +17,7 @@ Use this translation table whenever moving between conceptual docs and live Rust
 | --- | --- | --- | --- |
 | **Pure Fn** | `brick` | `Pure Brick`, `Brick`, `brick` | `crates/mirage-lang` lexer/parser, `crates/mirage-ir` (`CanonicalBrick`), `docs/spec/ring0-spec.md`, `.brick` / `.mir` fixtures |
 | **Cell** | `box` / `<box_id>` | `Box` | `crates/mirage-cli` (`mirage scope <box>`, `world.json` boxes), `spikes/03..08` |
-| **Channel** | `cable` | `Capability Cable`, `Cable` | `crates/mirage-world/src/cable.rs` (`CableRecord`, `CableReplayer`), `cables.jsonl` |
+| **Channel** | *(conceptual; unwired `cable.rs` removed in Phase 1)* | `Capability Cable`, `Cable` | `spikes/03, 07` (`cables.jsonl`), archived Phase-0 design notes |
 | **Organism** | `world` / `organism` | `World`, `Living World` | `crates/mirage-world` (`WorldStore`, `OrganismRuntime`, `world.json`, `mirage world ...`) |
 | **Property Fuzzer** | `mirage fuzz` | `mirage attack`, `Red-Team Sim` | `crates/mirage-world/src/fuzz.rs`, early Spike 08 drafts and `docs/archive/sacred-cows.md` |
 
@@ -164,7 +164,7 @@ Use this translation table whenever moving between conceptual docs and live Rust
   - `@archetype(Ledger)`: Conservation of funds/credits across balances and fee/tax/reserve pools, zero negative balances/payouts, and idempotent duplicate transaction retries (`Spikes 06–08`).
   - `@archetype(Queue)`: Hard pending-queue capacity bounds across all priorities, item conservation (`pending + delivered + dead_letter == enqueued`), zero duplicate dead-lettering, and strict retry backoff enforcement (`Spikes 06–08`).
   - `@archetype(TenantIsolated)` *(Phase 0.5 Spike 11)*: **Differential Two-World Non-Interference Replay** (verifying Principal A's output and Tenant B's state stay bit-identical when ungranted Tenant B state is scrambled) + immediate revocation monotonicity.
-- **Status:** Implemented in `crates/mirage-world/src/archetype.rs`; wiring vs. pruning tracked in Phase 1 (`docs/ROADMAP.md`). `@archetype(TenantIsolated)` is frozen in `docs/archive/horizon.md`.
+- **Status:** Historical Spike 06–08 prototype (unwired `archetype.rs` removed in Phase 1 under YAGNI); `@archetype(TenantIsolated)` is frozen in `docs/archive/horizon.md`.
 
 ### False Green
 - **Plain English:** The central failure mode of conventional AI coding: all unit tests pass (`100%` green CI), the agent confidently ships, and a real security exploit, data loss bug, or wrong spec assumption hits production.

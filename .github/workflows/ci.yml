@@ -84,6 +84,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Install Z3
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y z3
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
@@ -101,4 +105,4 @@ jobs:
             ~/.elan/toolchains
           key: lean-${{ runner.os }}-${{ hashFiles('specs/lean/lean-toolchain', 'specs/lean/lakefile.toml', 'specs/lean/lake-manifest.json') }}
       - name: Run Lean 4 proofs and Rust differential oracle
-        run: bash specs/lean/check.sh
+        run: bash specs/lean/check.sh --z3
