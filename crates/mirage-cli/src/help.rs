@@ -136,9 +136,10 @@ fn subcommand_help(cmd: &str, sub: Option<&str>) -> &'static str {
             "Usage: mirage spec-probe <spec_a.json> [--union <spec_b.json>]\n\n",
             "Runs Z3 o1 != o2 ambiguity probing on a Loose-Spec JSON (or merged dual-translator union).\n",
             "Example JSON:\n",
-            "  {\"inputs\":[{\"name\":\"first_key\",\"ty\":\"Int\"},{\"name\":\"seq\",\"ty\":\"Int\"}],\n",
-            "   \"preconditions\":[{\"op\":\">\",\"args\":[\"first_key\",0]},{\"op\":\">\",\"args\":[\"seq\",\"first_key\"]}],\n",
-            "   \"rules\":[{\"when\":true,\"allowed_outputs\":[\"first_key\",\"seq\"]}]}\n"
+            "  {\"inputs\":[{\"name\":\"base_fee\",\"ty\":\"Int\"},{\"name\":\"is_member\",\"ty\":\"Bool\"}],\n",
+            "   \"preconditions\":[{\"op\":\">\",\"args\":[\"base_fee\",0]}],\n",
+            "   \"rules\":[{\"when\":\"is_member\",\"allowed_outputs\":[0,\"base_fee\"]},\n",
+            "            {\"when\":{\"op\":\"not\",\"args\":[\"is_member\"]},\"allowed_outputs\":[\"base_fee\"]}]}\n"
         ),
         "init" => "Usage: mirage init <dir> <schema.mir> <box=file.mir> [...]\n",
         "status" => "Usage: mirage status <dir>\n",
