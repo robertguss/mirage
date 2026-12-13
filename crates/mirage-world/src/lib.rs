@@ -3,6 +3,7 @@ mod checkpoint;
 pub mod eval;
 pub mod fuzz;
 pub mod history_diff;
+pub mod impact;
 pub mod obligation;
 pub mod organism;
 pub mod reality;

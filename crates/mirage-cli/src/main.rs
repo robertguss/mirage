@@ -6,7 +6,7 @@ use mirage_cli::commands::{
 };
 use mirage_cli::mcp::run_mcp_stdio;
 use mirage_cli::phase2::{
-    cmd_world_diff_histories, cmd_world_obligate_add, cmd_world_obligate_list,
+    cmd_world_diff_histories, cmd_world_impact, cmd_world_obligate_add, cmd_world_obligate_list,
     cmd_world_obligate_status, cmd_world_obligate_verify,
 };
 use mirage_cli::serve::run_serve_with_auth;
@@ -134,6 +134,12 @@ fn dispatch_world_analysis(cmd: &str, dir: &Path, args: &[String]) -> Result<Jso
             let sf = flag_val(args, "--slot").or_else(|| flag_val(args, "--box"));
             cmd_world_diff_histories(dir, spec.as_deref(), sf)
         }
+        "impact" => {
+            let mp = flag_val(args, "--manifest").map(Path::new);
+            let record = args.iter().any(|a| a == "--record-hashes");
+            let run_z3 = !args.iter().any(|a| a == "--no-z3");
+            cmd_world_impact(dir, mp, record, run_z3)
+        }
         "clone" => {
             let dst = args.get(2).ok_or_else(|| {
                 MirageError::new("CLI001_USAGE", "mirage clone <src> <dst> [--scrub-pii]")
@@ -222,7 +228,7 @@ fn dispatch(args: &[String]) -> Result<JsonVal, MirageError> {
     let Some(cmd) = args.first().map(String::as_str) else {
         return Err(MirageError::new(
             "CLI001_USAGE",
-            "Usage: mirage <check|eval|spec-probe|init|status|scope|swap|fuzz|commit|rollback|rewind|admit-scar|obligate|why-not|diff-reality|diff-histories|clone|serve|mcp>",
+            "Usage: mirage <check|eval|spec-probe|init|status|scope|swap|fuzz|commit|rollback|rewind|admit-scar|obligate|why-not|diff-reality|diff-histories|impact|clone|serve|mcp>",
         ));
     };
     match cmd {
@@ -267,7 +273,7 @@ fn dispatch(args: &[String]) -> Result<JsonVal, MirageError> {
         "diff-oracle" => cmd_diff_oracle(&read_stdin()?),
         "obligate" => dispatch_obligate(args),
         "init" | "status" | "scope" | "swap" | "fuzz" | "commit" | "rollback" | "rewind"
-        | "admit-scar" | "why-not" | "diff-reality" | "diff-histories" | "clone" => {
+        | "admit-scar" | "why-not" | "diff-reality" | "diff-histories" | "impact" | "clone" => {
             dispatch_world(cmd, args)
         }
         _ => Err(MirageError::new(

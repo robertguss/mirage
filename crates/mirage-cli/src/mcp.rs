@@ -4,7 +4,7 @@ use crate::commands::{
     cmd_world_scope, cmd_world_status, cmd_world_swap, cmd_world_why_not,
 };
 use crate::phase2::{
-    cmd_world_diff_histories, cmd_world_obligate_add, cmd_world_obligate_list,
+    cmd_world_diff_histories, cmd_world_impact, cmd_world_obligate_add, cmd_world_obligate_list,
     cmd_world_obligate_status, cmd_world_obligate_verify,
 };
 use mirage_core::error::MirageError;
@@ -338,24 +338,57 @@ fn obligation_tool_defs() -> Vec<JsonVal> {
 }
 
 fn phase2_analysis_tool_defs() -> Vec<JsonVal> {
-    vec![tool_def(
-        "mirage_diff_histories",
-        "Compare active vs candidate rules across bounded stateful BFS histories or stateful WAL replay to find the smallest visible disagreement",
-        schema_obj(
-            vec![
-                ("world_dir", prop("string", "World directory path")),
-                (
-                    "spec_json",
-                    prop(
-                        "string",
-                        "Optional ExploreSpec JSON string (omit for stateful WAL replay)",
+    vec![
+        tool_def(
+            "mirage_diff_histories",
+            "Compare active vs candidate rules across bounded stateful BFS histories or stateful WAL replay to find the smallest visible disagreement",
+            schema_obj(
+                vec![
+                    ("world_dir", prop("string", "World directory path")),
+                    (
+                        "spec_json",
+                        prop(
+                            "string",
+                            "Optional ExploreSpec JSON string (omit for stateful WAL replay)",
+                        ),
                     ),
-                ),
-                ("slot", prop("string", "Optional slot filter")),
-            ],
-            &["world_dir"],
+                    ("slot", prop("string", "Optional slot filter")),
+                ],
+                &["world_dir"],
+            ),
         ),
-    )]
+        tool_def(
+            "mirage_impact",
+            "Run local Z3, Scoped Obligations, watched-file SHA-256 staleness checks, and declared downstream HTTP/command consumer probes",
+            schema_obj(
+                vec![
+                    ("world_dir", prop("string", "World directory path")),
+                    (
+                        "manifest_path",
+                        prop(
+                            "string",
+                            "Optional impact manifest path (defaults to .mirage/impact.json)",
+                        ),
+                    ),
+                    (
+                        "record_hashes",
+                        prop(
+                            "boolean",
+                            "Compute and record watched file SHA-256 hashes (default false)",
+                        ),
+                    ),
+                    (
+                        "z3",
+                        prop(
+                            "boolean",
+                            "Run Layer-2 Z3 check on manifest slot (default true)",
+                        ),
+                    ),
+                ],
+                &["world_dir"],
+            ),
+        ),
+    ]
 }
 
 fn tool_defs() -> JsonVal {
@@ -466,6 +499,16 @@ fn dispatch_phase2_tool(name: &str, args: &JsonVal) -> Option<Result<JsonVal, Mi
                 dir()?,
                 args.get("spec_json").and_then(JsonVal::as_str),
                 args.get("slot").and_then(JsonVal::as_str),
+            )
+        })()),
+        "mirage_impact" => Some((|| {
+            cmd_world_impact(
+                dir()?,
+                args.get("manifest_path")
+                    .and_then(JsonVal::as_str)
+                    .map(Path::new),
+                arg_bool(args, "record_hashes", false),
+                arg_bool(args, "z3", true),
             )
         })()),
         _ => None,

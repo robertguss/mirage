@@ -2,9 +2,12 @@ use mirage_core::error::MirageError;
 use mirage_core::json::{JsonVal, parse_json};
 use mirage_world::cas::WorldStore;
 use mirage_world::history_diff::{ExploreSpec, diff_histories_explore, diff_histories_wal};
+use mirage_world::impact::{ImpactManifest, Z3CheckOutcome, evaluate_impact_manifest};
 use mirage_world::obligation::{ObligationRecord, ObligationStatus, evaluate_obligations};
+use mirage_z3::verify::verify_brick_z3;
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::fs;
+use std::path::{Path, PathBuf};
 
 pub fn cmd_world_obligate_add(dir: &Path, raw_json: &str) -> Result<JsonVal, MirageError> {
     let parsed = parse_json(raw_json)?;
@@ -96,5 +99,63 @@ pub fn cmd_world_diff_histories(
         }
         None => diff_histories_wal(dir, slot_filter)?,
     };
+    Ok(report.to_json())
+}
+
+pub fn cmd_world_impact(
+    dir: &Path,
+    manifest_path: Option<&Path>,
+    record_hashes: bool,
+    run_z3: bool,
+) -> Result<JsonVal, MirageError> {
+    let store = WorldStore::open(dir);
+    let m = store.load_manifest()?;
+    let schema = store.load_schema(&m.schema_hash)?;
+    let path: PathBuf = match manifest_path {
+        Some(p) => p.to_path_buf(),
+        None => store.dir().join("impact.json"),
+    };
+    let raw = fs::read_to_string(&path).map_err(|e| {
+        MirageError::new(
+            "W018_IMPACT",
+            format!("Failed reading impact manifest '{}': {e}", path.display()),
+        )
+    })?;
+    let mut manifest = ImpactManifest::from_json(&parse_json(&raw)?)?;
+    let all_bricks = store.load_bricks_map(&m.candidate_hashes)?;
+    let mut slot_bricks = BTreeMap::new();
+    for (slot_id, hash) in &m.candidate_hashes {
+        slot_bricks.insert(slot_id.clone(), store.load_brick(hash)?);
+    }
+    let target_brick = slot_bricks.get(&manifest.slot).ok_or_else(|| {
+        MirageError::new(
+            "W007_UNKNOWN_BOX",
+            format!("Unknown box '{}'", manifest.slot),
+        )
+    })?;
+    let z3 = if run_z3 {
+        let rep = verify_brick_z3(target_brick, &schema, &all_bricks, None)?;
+        Z3CheckOutcome {
+            checked: true,
+            ok: rep.ok,
+            report: rep.to_json(),
+        }
+    } else {
+        Z3CheckOutcome {
+            checked: false,
+            ok: true,
+            report: JsonVal::Null,
+        }
+    };
+    let records = store.load_obligations()?;
+    let ob_report = evaluate_obligations(
+        &records,
+        Some(&manifest.slot),
+        None,
+        &slot_bricks,
+        &all_bricks,
+        &schema,
+    );
+    let report = evaluate_impact_manifest(&mut manifest, &path, dir, record_hashes, z3, ob_report)?;
     Ok(report.to_json())
 }
