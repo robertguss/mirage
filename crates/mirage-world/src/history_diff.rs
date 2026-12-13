@@ -558,6 +558,7 @@ fn wal_entry_to_step(entry: &OrgWalEntry) -> TrajectoryStep {
 pub fn diff_histories_wal(
     dir: &Path,
     slot_filter: Option<&str>,
+    visible_paths: &[String],
 ) -> Result<HistoryDiffReport, MirageError> {
     let store = WorldStore::open(dir);
     let pair = load_eval_pair(&store)?;
@@ -592,14 +593,17 @@ pub fn diff_histories_wal(
         {
             continue;
         }
-        if out_a != out_c && witnesses.len() < HISTORY_DIFF_WITNESSES_MAX {
+        let vis_a = project_visible(&out_a, visible_paths);
+        let vis_c = project_visible(&out_c, visible_paths);
+        if vis_a != vis_c && witnesses.len() < HISTORY_DIFF_WITNESSES_MAX {
             let class = classify_divergence(&out_a, &out_c);
-            let ob = build_suggested_obligation(&base, &steps, &out_a, &out_c, &[], class);
+            let ob =
+                build_suggested_obligation(&base, &steps, &out_a, &out_c, visible_paths, class);
             witnesses.push(HistoryWitness {
                 root_state: base.clone(),
                 steps: steps.clone(),
-                active_visible: out_a,
-                candidate_visible: out_c,
+                active_visible: vis_a,
+                candidate_visible: vis_c,
                 classification: class,
                 suggested_obligation: ob,
             });

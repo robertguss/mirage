@@ -447,32 +447,38 @@ impl WorldStore {
         Ok((count, true))
     }
 
+    fn read_obligations_raw(&self) -> Result<Vec<ObligationRecord>, MirageError> {
+        let path = self.root.join("obligations.json");
+        if !path.exists() {
+            return Ok(Vec::new());
+        }
+        let raw = fs::read_to_string(&path).map_err(|e| {
+            MirageError::new(
+                "W016_OBLIGATION",
+                format!("Read obligations.json failed: {e}"),
+            )
+        })?;
+        let arr = parse_json(&raw)?
+            .as_arr()
+            .ok_or_else(|| MirageError::new("W016_OBLIGATION", "Expected obligations array"))?
+            .to_vec();
+        let mut out = Vec::with_capacity(arr.len());
+        for item in &arr {
+            out.push(ObligationRecord::from_json(item)?);
+        }
+        Ok(out)
+    }
+
     pub fn load_obligations(&self) -> Result<Vec<ObligationRecord>, MirageError> {
-        self.read_checkpoint(|| {
-            let path = self.root.join("obligations.json");
-            if !path.exists() {
-                return Ok(Vec::new());
-            }
-            let raw = fs::read_to_string(&path).map_err(|e| {
-                MirageError::new(
-                    "W016_OBLIGATION",
-                    format!("Read obligations.json failed: {e}"),
-                )
-            })?;
-            let arr = parse_json(&raw)?
-                .as_arr()
-                .ok_or_else(|| MirageError::new("W016_OBLIGATION", "Expected obligations array"))?
-                .to_vec();
-            let mut out = Vec::with_capacity(arr.len());
-            for item in &arr {
-                out.push(ObligationRecord::from_json(item)?);
-            }
-            Ok(out)
-        })
+        self.read_checkpoint(|| self.read_obligations_raw())
     }
 
     pub fn current_obligations_digest(&self) -> Result<Option<String>, MirageError> {
         Ok(authorized_obligations_digest(&self.load_obligations()?))
+    }
+
+    fn current_obligations_digest_locked(&self) -> Result<Option<String>, MirageError> {
+        Ok(authorized_obligations_digest(&self.read_obligations_raw()?))
     }
 
     fn persist_obligations_locked(
@@ -822,7 +828,7 @@ impl WorldStore {
         m: &WorldManifest,
         scar_ids: &[String],
     ) -> Result<(), MirageError> {
-        let cur_ob = self.current_obligations_digest()?;
+        let cur_ob = self.current_obligations_digest_locked()?;
         append_jsonl(
             &self.root.join("wal.jsonl"),
             &Self::wal_entry_with_ob(op, m, scar_ids, cur_ob.as_deref()),

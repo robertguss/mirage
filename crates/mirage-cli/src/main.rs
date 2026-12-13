@@ -132,7 +132,16 @@ fn dispatch_world_analysis(cmd: &str, dir: &Path, args: &[String]) -> Result<Jso
                 None => None,
             };
             let sf = flag_val(args, "--slot").or_else(|| flag_val(args, "--box"));
-            cmd_world_diff_histories(dir, spec.as_deref(), sf)
+            let visible: Vec<String> = flag_val(args, "--visible")
+                .map(|raw| {
+                    raw.split(',')
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(String::from)
+                        .collect()
+                })
+                .unwrap_or_default();
+            cmd_world_diff_histories(dir, spec.as_deref(), sf, &visible)
         }
         "impact" => {
             let mp = flag_val(args, "--manifest").map(Path::new);

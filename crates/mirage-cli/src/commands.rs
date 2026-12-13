@@ -685,14 +685,8 @@ pub fn cmd_world_fuzz(
     let rep = run_vopr_fuzz_with_state(&scars, seeds, gen_events, |init, evs, check_inv| {
         eval_scar_or_fuzz_trace(init, evs, check_inv, &slot_bricks, &all_bricks, &schema)
     });
-    let ob_report = evaluate_obligations(
-        &obligations,
-        box_filter,
-        None,
-        &slot_bricks,
-        &all_bricks,
-        &schema,
-    );
+    let ob_report =
+        evaluate_obligations(&obligations, None, None, &slot_bricks, &all_bricks, &schema);
     persist_fuzz_outcome(
         &store,
         &m,

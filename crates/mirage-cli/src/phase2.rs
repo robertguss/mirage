@@ -91,13 +91,14 @@ pub fn cmd_world_diff_histories(
     dir: &Path,
     spec_json: Option<&str>,
     slot_filter: Option<&str>,
+    visible_paths: &[String],
 ) -> Result<JsonVal, MirageError> {
     let report = match spec_json {
         Some(raw) => {
             let spec = ExploreSpec::from_json(&parse_json(raw)?)?;
             diff_histories_explore(dir, &spec, slot_filter)?
         }
-        None => diff_histories_wal(dir, slot_filter)?,
+        None => diff_histories_wal(dir, slot_filter, visible_paths)?,
     };
     Ok(report.to_json())
 }

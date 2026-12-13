@@ -353,6 +353,13 @@ fn phase2_analysis_tool_defs() -> Vec<JsonVal> {
                         ),
                     ),
                     ("slot", prop("string", "Optional slot filter")),
+                    (
+                        "visible_paths",
+                        prop(
+                            "string",
+                            "Optional comma-separated visible output paths for stateful WAL replay",
+                        ),
+                    ),
                 ],
                 &["world_dir"],
             ),
@@ -495,10 +502,22 @@ fn dispatch_phase2_tool(name: &str, args: &JsonVal) -> Option<Result<JsonVal, Mi
             )
         })()),
         "mirage_diff_histories" => Some((|| {
+            let visible: Vec<String> = args
+                .get("visible_paths")
+                .and_then(JsonVal::as_str)
+                .map(|raw| {
+                    raw.split(',')
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(String::from)
+                        .collect()
+                })
+                .unwrap_or_default();
             cmd_world_diff_histories(
                 dir()?,
                 args.get("spec_json").and_then(JsonVal::as_str),
                 args.get("slot").and_then(JsonVal::as_str),
+                &visible,
             )
         })()),
         "mirage_impact" => Some((|| {
