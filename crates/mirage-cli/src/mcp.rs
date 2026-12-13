@@ -5,7 +5,7 @@ use crate::commands::{
 };
 use crate::phase2::{
     cmd_world_diff_histories, cmd_world_impact, cmd_world_obligate_add, cmd_world_obligate_list,
-    cmd_world_obligate_status, cmd_world_obligate_verify,
+    cmd_world_obligate_status, cmd_world_obligate_verify, cmd_world_schema,
 };
 use mirage_core::error::MirageError;
 use mirage_core::json::{JsonVal, parse_json};
@@ -398,12 +398,30 @@ fn phase2_analysis_tool_defs() -> Vec<JsonVal> {
     ]
 }
 
+fn schema_tool_def() -> JsonVal {
+    tool_def(
+        "mirage_world_schema",
+        "Stage a candidate schema evolution (new enum variants or record fields) in CAS without erasing Scars or Scoped Obligations",
+        schema_obj(
+            vec![
+                ("world_dir", prop("string", "World directory path")),
+                (
+                    "schema_src",
+                    prop("string", "Mirage schema declarations (enums/records)"),
+                ),
+            ],
+            &["world_dir", "schema_src"],
+        ),
+    )
+}
+
 fn tool_defs() -> JsonVal {
     let mut defs = core_tool_defs();
     defs.extend(world_tool_defs());
     defs.extend(reality_tool_defs());
     defs.extend(obligation_tool_defs());
     defs.extend(phase2_analysis_tool_defs());
+    defs.push(schema_tool_def());
     JsonVal::Arr(defs)
 }
 
@@ -530,6 +548,9 @@ fn dispatch_phase2_tool(name: &str, args: &JsonVal) -> Option<Result<JsonVal, Mi
                 arg_bool(args, "z3", true),
             )
         })()),
+        "mirage_world_schema" => {
+            Some((|| cmd_world_schema(dir()?, arg_str(args, "schema_src")?))())
+        }
         _ => None,
     }
 }

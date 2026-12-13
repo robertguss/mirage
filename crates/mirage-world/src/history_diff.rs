@@ -177,7 +177,8 @@ impl HistoryDiffReport {
 }
 
 struct WorldEvalPair {
-    schema: Schema,
+    active_schema: Schema,
+    cand_schema: Schema,
     active_slots: BTreeMap<String, CanonicalBrick>,
     active_all: BTreeMap<String, CanonicalBrick>,
     cand_slots: BTreeMap<String, CanonicalBrick>,
@@ -186,7 +187,8 @@ struct WorldEvalPair {
 
 fn load_eval_pair(store: &WorldStore) -> Result<WorldEvalPair, MirageError> {
     let m = store.load_manifest()?;
-    let schema = store.load_schema(&m.schema_hash)?;
+    let active_schema = store.load_schema(&m.schema_hash)?;
+    let cand_schema = store.load_schema(m.effective_candidate_schema_hash())?;
     let active_all = store.load_bricks_map(&m.active_hashes)?;
     let cand_all = store.load_bricks_map(&m.candidate_hashes)?;
     let mut active_slots = BTreeMap::new();
@@ -198,7 +200,8 @@ fn load_eval_pair(store: &WorldStore) -> Result<WorldEvalPair, MirageError> {
         cand_slots.insert(sid.clone(), store.load_brick(h)?);
     }
     Ok(WorldEvalPair {
-        schema,
+        active_schema,
+        cand_schema,
         active_slots,
         active_all,
         cand_slots,
@@ -399,7 +402,7 @@ fn expand_bfs_action(
         action,
         &pair.active_slots,
         &pair.active_all,
-        &pair.schema,
+        &pair.active_schema,
     );
     let out_c = run_one_side(
         &mut next_c,
@@ -407,7 +410,7 @@ fn expand_bfs_action(
         action,
         &pair.cand_slots,
         &pair.cand_all,
-        &pair.schema,
+        &pair.cand_schema,
     );
     let vis_a = project_visible(&out_a, &spec.visible_paths);
     let vis_c = project_visible(&out_c, &spec.visible_paths);
@@ -576,7 +579,7 @@ pub fn diff_histories_wal(
             &step,
             &pair.active_slots,
             &pair.active_all,
-            &pair.schema,
+            &pair.active_schema,
         );
         let out_c = run_one_side(
             &mut cand_state,
@@ -584,7 +587,7 @@ pub fn diff_histories_wal(
             &step,
             &pair.cand_slots,
             &pair.cand_all,
-            &pair.schema,
+            &pair.cand_schema,
         );
         steps.push(step);
         transitions += 1;

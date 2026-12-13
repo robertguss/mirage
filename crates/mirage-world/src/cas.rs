@@ -19,6 +19,8 @@ use std::path::{Path, PathBuf};
 pub struct WorldManifest {
     pub version: i64,
     pub schema_hash: String,
+    pub candidate_schema_hash: Option<String>,
+    pub prev_schema_hash: Option<String>,
     pub cells: BTreeMap<String, Vec<String>>,
     pub active_hashes: BTreeMap<String, String>,
     pub candidate_hashes: BTreeMap<String, String>,
@@ -49,10 +51,30 @@ fn restore_checkpoint<H: Clone, S>(
 }
 
 impl WorldManifest {
+    pub fn effective_candidate_schema_hash(&self) -> &str {
+        self.candidate_schema_hash
+            .as_deref()
+            .unwrap_or(&self.schema_hash)
+    }
+
     pub fn to_json(&self) -> JsonVal {
         JsonVal::obj(vec![
             ("version", JsonVal::Int(self.version)),
             ("schema_hash", JsonVal::Str(self.schema_hash.clone())),
+            (
+                "candidate_schema_hash",
+                match &self.candidate_schema_hash {
+                    Some(h) => JsonVal::Str(h.clone()),
+                    None => JsonVal::Null,
+                },
+            ),
+            (
+                "prev_schema_hash",
+                match &self.prev_schema_hash {
+                    Some(h) => JsonVal::Str(h.clone()),
+                    None => JsonVal::Null,
+                },
+            ),
             ("cells", cells_to_json(&self.cells)),
             ("active_hashes", map_to_json(&self.active_hashes)),
             ("candidate_hashes", map_to_json(&self.candidate_hashes)),
@@ -96,6 +118,22 @@ impl WorldManifest {
                 .and_then(|v| v.as_str())
                 .ok_or_else(|| err("schema_hash"))?
                 .to_string(),
+            candidate_schema_hash: match jv.get("candidate_schema_hash") {
+                Some(JsonVal::Null) | None => None,
+                Some(v) => Some(
+                    v.as_str()
+                        .ok_or_else(|| err("candidate_schema_hash"))?
+                        .to_string(),
+                ),
+            },
+            prev_schema_hash: match jv.get("prev_schema_hash") {
+                Some(JsonVal::Null) | None => None,
+                Some(v) => Some(
+                    v.as_str()
+                        .ok_or_else(|| err("prev_schema_hash"))?
+                        .to_string(),
+                ),
+            },
             cells: match jv.get("cells") {
                 Some(v) => json_to_cells(v)?,
                 None => BTreeMap::new(),
@@ -668,6 +706,24 @@ impl WorldStore {
         self.append_wal("STAGE", m, &ids)
     }
 
+    pub fn stage_schema(&self, schema: &Schema) -> Result<(WorldManifest, String), MirageError> {
+        let _guard = self.lock()?;
+        let new_hash = self.put_schema(schema)?;
+        let mut m = self.load_manifest()?;
+        m.candidate_schema_hash = if new_hash == m.schema_hash {
+            None
+        } else {
+            Some(new_hash.clone())
+        };
+        m.fuzz_passed_hashes = None;
+        m.fuzz_passed_scars = None;
+        m.fuzz_passed_obligations = None;
+        self.save_manifest(&m)?;
+        let ids = self.current_scar_ids()?;
+        self.append_wal("STAGE_SCHEMA", &m, &ids)?;
+        Ok((m, new_hash))
+    }
+
     pub fn commit_candidate(
         &self,
         next_snapshot: Option<&JsonVal>,
@@ -718,6 +774,10 @@ impl WorldStore {
             .map(|(_, ids)| ids.as_slice())
             .unwrap_or(&cur_scars);
         let cur_snap = self.load_snapshot()?;
+        m.prev_schema_hash = Some(m.schema_hash.clone());
+        if let Some(next_schema) = m.candidate_schema_hash.take() {
+            m.schema_hash = next_schema;
+        }
         m.prev_active_hashes = Some(m.active_hashes.clone());
         m.active_hashes = m.candidate_hashes.clone();
         m.version = m
@@ -760,6 +820,7 @@ impl WorldStore {
         let mut m = self.load_manifest()?;
         let cur_scars = self.current_scar_ids()?;
         m.candidate_hashes = m.active_hashes.clone();
+        m.candidate_schema_hash = None;
         m.fuzz_passed_hashes = None;
         m.fuzz_passed_scars = None;
         m.fuzz_passed_obligations = None;
@@ -789,6 +850,10 @@ impl WorldStore {
             &mut m.fuzz_passed_scars,
         )
         .map_err(|msg| MirageError::new("W005_NO_REWIND", msg))?;
+        if let Some(prev_schema) = m.prev_schema_hash.take() {
+            m.schema_hash = prev_schema;
+        }
+        m.candidate_schema_hash = None;
         m.fuzz_passed_obligations = None;
         let prev_raw = fs::read_to_string(self.root.join("snapshot_prev.json")).map_err(|e| {
             MirageError::new("W005_NO_REWIND", format!("Read snapshot_prev failed: {e}"))

@@ -185,7 +185,8 @@ pub fn diff_reality_wal(dir: &Path, slot_filter: Option<&str>) -> Result<JsonVal
     let t0 = Instant::now();
     let store = WorldStore::open(dir);
     let m = store.load_manifest()?;
-    let schema = store.load_schema(&m.schema_hash)?;
+    let active_schema = store.load_schema(&m.schema_hash)?;
+    let cand_schema = store.load_schema(m.effective_candidate_schema_hash())?;
     let active_all = store.load_bricks_map(&m.active_hashes)?;
     let cand_all = store.load_bricks_map(&m.candidate_hashes)?;
     let active_slots = load_slots(&store, &m.active_hashes)?;
@@ -206,8 +207,8 @@ pub fn diff_reality_wal(dir: &Path, slot_filter: Option<&str>) -> Result<JsonVal
         };
         let empty = Vec::new();
         let raw_args = entry.get("args").and_then(|v| v.as_arr()).unwrap_or(&empty);
-        let out_a = eval_slot_json(ab, raw_args, &schema, &active_all);
-        let out_c = eval_slot_json(cb, raw_args, &schema, &cand_all);
+        let out_a = eval_slot_json(ab, raw_args, &active_schema, &active_all);
+        let out_c = eval_slot_json(cb, raw_args, &cand_schema, &cand_all);
         cnt.record(entry, action, raw_args, out_a, out_c);
     }
     let changed = cnt.newly_rejected + cnt.newly_accepted + cnt.output_changed;

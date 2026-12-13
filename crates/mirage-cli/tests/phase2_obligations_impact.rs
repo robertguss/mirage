@@ -1,11 +1,11 @@
 use mirage_cli::commands::{
     cmd_world_admit_scar, cmd_world_clone, cmd_world_commit, cmd_world_fuzz, cmd_world_init,
-    cmd_world_status, cmd_world_swap,
+    cmd_world_rewind, cmd_world_status, cmd_world_swap,
 };
 use mirage_cli::mcp::handle_mcp_request;
 use mirage_cli::phase2::{
     cmd_world_diff_histories, cmd_world_impact, cmd_world_obligate_add, cmd_world_obligate_list,
-    cmd_world_obligate_status, cmd_world_obligate_verify,
+    cmd_world_obligate_status, cmd_world_obligate_verify, cmd_world_schema,
 };
 use mirage_core::json::{JsonVal, parse_json};
 use mirage_world::organism::{CallRequest, OrganismRuntime, StateInput};
@@ -1224,6 +1224,143 @@ fn cli_binary_phase2_subcommands_and_exit_codes() {
     assert_eq!(
         body.get("ship_ready").and_then(JsonVal::as_bool),
         Some(false)
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn schema_evolution_stages_commits_and_rewinds_while_preserving_obligations() {
+    let dir = temp_world_dir("schema_evolve");
+    cmd_world_init(
+        &dir,
+        CAFE_SCHEMA,
+        &[("Coffee.prepare".to_string(), CAFE_PAUSED_BRICK.to_string())],
+    )
+    .unwrap();
+    let ob = JsonVal::obj(vec![
+        ("id", JsonVal::Str("ob_keep_place".to_string())),
+        (
+            "title",
+            JsonVal::Str("Placing new order moves to Waiting".to_string()),
+        ),
+        ("status", JsonVal::Str("authorized".to_string())),
+        (
+            "rationale",
+            JsonVal::Str("Core order placement promise".to_string()),
+        ),
+        ("kind", JsonVal::Str("capability".to_string())),
+        (
+            "trajectory",
+            JsonVal::obj(vec![(
+                "steps",
+                JsonVal::Arr(vec![JsonVal::obj(vec![
+                    ("box", JsonVal::Str("Coffee.prepare".to_string())),
+                    (
+                        "args",
+                        JsonVal::Arr(vec![
+                            JsonVal::Str("New".to_string()),
+                            JsonVal::Str("Place".to_string()),
+                            JsonVal::Int(1),
+                        ]),
+                    ),
+                ])]),
+            )]),
+        ),
+        (
+            "expected_assertion",
+            JsonVal::obj(vec![
+                ("step", JsonVal::Int(0)),
+                (
+                    "json_path_eq",
+                    JsonVal::obj(vec![
+                        ("path", JsonVal::Str("phase".to_string())),
+                        ("value", JsonVal::Str("Waiting".to_string())),
+                    ]),
+                ),
+            ]),
+        ),
+    ]);
+    cmd_world_obligate_add(&dir, &ob.to_compact_string()).unwrap();
+
+    let v0_status = cmd_world_status(&dir).unwrap();
+    let v0_schema_hash = v0_status
+        .get("manifest")
+        .and_then(|m| m.get("schema_hash"))
+        .and_then(JsonVal::as_str)
+        .unwrap()
+        .to_string();
+
+    let v1_schema = r#"
+enum Phase { New, Waiting, Ready, Collected }
+enum Action { Place, Prepare, Recall, Collect }
+record Decision { accepted: Bool, phase: Phase, pickup_key: Int }
+"#;
+    let staged = cmd_world_schema(&dir, v1_schema).unwrap();
+    let v1_schema_hash = staged
+        .get("candidate_schema_hash")
+        .and_then(JsonVal::as_str)
+        .unwrap()
+        .to_string();
+    assert_ne!(v0_schema_hash, v1_schema_hash);
+
+    let v1_brick = r#"
+brick prepare(current: Phase, action: Action, sequence: Int) -> Decision
+    requires sequence > 0
+    ensures result.accepted || result.phase == current
+{
+    let place = current == Phase::New && action == Action::Place;
+    let ready = current == Phase::Waiting && action == Action::Prepare;
+    let recall = current == Phase::Ready && action == Action::Recall;
+    let collect = current == Phase::Ready && action == Action::Collect;
+    let next = if (place) { Phase::Waiting } else {
+        if (ready) { Phase::Ready } else {
+            if (recall) { Phase::Waiting } else {
+                if (collect) { Phase::Collected } else { current }
+            }
+        }
+    };
+    Decision {
+        accepted: place || ready || recall || collect,
+        phase: next,
+        pickup_key: if (ready) { sequence } else { 0 }
+    }
+}
+"#;
+    cmd_world_swap(&dir, "Coffee.prepare", v1_brick, true).unwrap();
+    let fuzz_ok = cmd_world_fuzz(&dir, Some(4), None).unwrap();
+    assert_eq!(fuzz_ok.get("ok").and_then(JsonVal::as_bool), Some(true));
+    cmd_world_commit(&dir).unwrap();
+
+    let committed = cmd_world_status(&dir).unwrap();
+    assert_eq!(
+        committed
+            .get("manifest")
+            .and_then(|m| m.get("schema_hash"))
+            .and_then(JsonVal::as_str),
+        Some(v1_schema_hash.as_str())
+    );
+    assert_eq!(
+        committed
+            .get("authorized_obligations_count")
+            .and_then(JsonVal::as_i64),
+        Some(1)
+    );
+
+    cmd_world_rewind(&dir).unwrap();
+    let rewound = cmd_world_status(&dir).unwrap();
+    assert_eq!(
+        rewound
+            .get("manifest")
+            .and_then(|m| m.get("schema_hash"))
+            .and_then(JsonVal::as_str),
+        Some(v0_schema_hash.as_str())
+    );
+    assert_eq!(
+        rewound
+            .get("authorized_obligations_count")
+            .and_then(JsonVal::as_i64),
+        Some(1)
     );
 
     let _ = fs::remove_dir_all(&dir);

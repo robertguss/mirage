@@ -180,6 +180,8 @@ pub fn cmd_world_init(
     let manifest = WorldManifest {
         version: 1,
         schema_hash: schema_hash.clone(),
+        candidate_schema_hash: None,
+        prev_schema_hash: None,
         cells,
         active_hashes: active_hashes.clone(),
         candidate_hashes: active_hashes.clone(),
@@ -285,7 +287,7 @@ pub fn cmd_world_scope(dir: &Path, box_id: &str) -> Result<JsonVal, MirageError>
         .candidate_hashes
         .get(box_id)
         .ok_or_else(|| MirageError::new("W007_UNKNOWN_BOX", format!("Unknown box '{box_id}'")))?;
-    let schema = store.load_schema(&m.schema_hash)?;
+    let schema = store.load_schema(m.effective_candidate_schema_hash())?;
     let brick = store.load_brick(hash)?;
     let mut roots = brick.param_types.clone();
     roots.push(brick.return_ty.clone());
@@ -391,7 +393,7 @@ pub fn cmd_world_swap(
         .get(box_id)
         .ok_or_else(|| MirageError::new("W007_UNKNOWN_BOX", format!("Unknown box '{box_id}'")))?
         .clone();
-    let schema = store.load_schema(&m.schema_hash)?;
+    let schema = store.load_schema(m.effective_candidate_schema_hash())?;
     let old_brick = store.load_brick(&old_hash)?;
     let mut peers = store.load_bricks_map(&m.candidate_hashes)?;
     peers.remove(&old_brick.name);
@@ -653,7 +655,7 @@ pub fn cmd_world_fuzz(
     let store = WorldStore::open(dir);
     let _guard = store.lock()?;
     let m = store.load_manifest()?;
-    let schema = store.load_schema(&m.schema_hash)?;
+    let schema = store.load_schema(m.effective_candidate_schema_hash())?;
     let all_bricks = store.load_bricks_map(&m.candidate_hashes)?;
     let slot_bricks = load_slot_bricks(&store, &m.candidate_hashes)?;
     let targets = resolve_fuzz_targets(&slot_bricks, box_filter)?;
@@ -811,7 +813,7 @@ pub fn cmd_world_why_not(
         .candidate_hashes
         .get(box_id)
         .ok_or_else(|| MirageError::new("W007_UNKNOWN_BOX", format!("Unknown box '{box_id}'")))?;
-    let schema = store.load_schema(&m.schema_hash)?;
+    let schema = store.load_schema(m.effective_candidate_schema_hash())?;
     let brick = store.load_brick(hash)?;
     let all_bricks = store.load_bricks_map(&m.candidate_hashes)?;
     let parsed_args = parse_json(args_json)?;

@@ -1,5 +1,7 @@
 use mirage_core::error::MirageError;
 use mirage_core::json::{JsonVal, parse_json};
+use mirage_ir::project::project_brick_r4;
+use mirage_lang::checker::{CheckOptions, check_source};
 use mirage_world::cas::WorldStore;
 use mirage_world::history_diff::{ExploreSpec, diff_histories_explore, diff_histories_wal};
 use mirage_world::impact::{ImpactManifest, Z3CheckOutcome, evaluate_impact_manifest};
@@ -69,7 +71,7 @@ pub fn cmd_world_obligate_verify(
 ) -> Result<JsonVal, MirageError> {
     let store = WorldStore::open(dir);
     let m = store.load_manifest()?;
-    let schema = store.load_schema(&m.schema_hash)?;
+    let schema = store.load_schema(m.effective_candidate_schema_hash())?;
     let all_bricks = store.load_bricks_map(&m.candidate_hashes)?;
     let mut slot_bricks = BTreeMap::new();
     for (slot_id, hash) in &m.candidate_hashes {
@@ -111,7 +113,7 @@ pub fn cmd_world_impact(
 ) -> Result<JsonVal, MirageError> {
     let store = WorldStore::open(dir);
     let m = store.load_manifest()?;
-    let schema = store.load_schema(&m.schema_hash)?;
+    let schema = store.load_schema(m.effective_candidate_schema_hash())?;
     let path: PathBuf = match manifest_path {
         Some(p) => p.to_path_buf(),
         None => store.dir().join("impact.json"),
@@ -159,4 +161,40 @@ pub fn cmd_world_impact(
     );
     let report = evaluate_impact_manifest(&mut manifest, &path, dir, record_hashes, z3, ob_report)?;
     Ok(report.to_json())
+}
+
+pub fn cmd_world_schema(dir: &Path, schema_src: &str) -> Result<JsonVal, MirageError> {
+    let checked = check_source(schema_src, None, None, &CheckOptions { allow_holes: false })?;
+    if !checked.bricks.is_empty() {
+        return Err(MirageError::new(
+            "W019_SCHEMA",
+            "Schema update must contain only enum/record declarations, not bricks",
+        ));
+    }
+    let store = WorldStore::open(dir);
+    let (m, new_hash) = store.stage_schema(&checked.schema)?;
+    let all_bricks = store.load_bricks_map(&m.candidate_hashes)?;
+    let mut needs_reswap = Vec::new();
+    for (slot_id, bhash) in &m.candidate_hashes {
+        let brick = store.load_brick(bhash)?;
+        let proj = project_brick_r4(&brick);
+        let mut peers = all_bricks.clone();
+        peers.remove(&brick.name);
+        if check_source(
+            &proj,
+            Some(&checked.schema),
+            Some(&peers),
+            &CheckOptions { allow_holes: false },
+        )
+        .is_err()
+        {
+            needs_reswap.push(JsonVal::Str(slot_id.clone()));
+        }
+    }
+    Ok(JsonVal::obj(vec![
+        ("ok", JsonVal::Bool(true)),
+        ("active_schema_hash", JsonVal::Str(m.schema_hash)),
+        ("candidate_schema_hash", JsonVal::Str(new_hash)),
+        ("slots_needing_reswap", JsonVal::Arr(needs_reswap)),
+    ]))
 }
