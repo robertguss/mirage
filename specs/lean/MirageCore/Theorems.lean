@@ -589,4 +589,24 @@ theorem camel_dynamic_integrity_tini :
       v1 = v2 :=
   fun ht => pii_noninterference_tini ht
 
+/- Tie the ordered-map laws to the evaluator's actual return values. -/
+theorem map_put_lookup (xs : List (String × MapKey × Val)) (key : MapKey) (v : Val) :
+    (evalBuiltin .mapPut [.map xs, key.val, v] >>= fun m =>
+      evalBuiltin .mapLookup [m, key.val]) = .ok (.optionSome v) := by
+  simp [evalBuiltin, bind, Except.bind, mapInsert_lookup]
+
+theorem map_put_get_other (xs : List (String × MapKey × Val)) {key other : MapKey}
+    (ne : other.text ≠ key.text) (v fallback : Val) :
+    (evalBuiltin .mapPut [.map xs, key.val, v] >>= fun m =>
+      evalBuiltin .mapGet [m, other.val, fallback]) =
+        evalBuiltin .mapGet [.map xs, other.val, fallback] := by
+  simp [evalBuiltin, bind, Except.bind, mapInsert_other ne]
+
+theorem map_put_size {xs : List (String × MapKey × Val)} (ordered : OrderedKeys xs)
+    (key : MapKey) (v : Val) :
+    (evalBuiltin .mapPut [.map xs, key.val, v] >>= fun m => evalBuiltin .mapLen [m]) =
+      .ok (.int (Int.ofNat (xs.length + if (xs.lookup key.text).isSome then 0 else 1))) := by
+  simp only [evalBuiltin, bind, Except.bind, MapKey.asMapKey_val, mapInsert_length key.text (key, v) ordered]
+  rfl
+
 end MirageCore

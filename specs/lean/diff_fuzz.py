@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
 """Diffo-style differential fuzzer: Lean 4 MirageCore vs. Rust crates/mirage-{lang,world}.
 
-Generates 1,200+ randomized valid and adversarial Mirage programs covering:
+Runs 1,000 seeded programs plus fixed loop, byte, map and record regressions. Use --z3 to also check UTF-8, byte, range and division contracts.
   - Checked i64 arithmetic (incl. I64_MIN/-1, negation overflow, div/mod zero, short-circuit &&/||)
   - Strings (len, eq, ==, concat, contains, starts_with, ends_with)
   - Option<T> (Some, None, match, option_is_some, option_unwrap_or)
-  - Result<T, E> (Ok, Err, match)
   - Records, field access, and Record { ..base, field: v } spread
   - Enums and exhaustive/non-exhaustive match
   - Bounded for-fold loops (valid + fuel exceeded + untrusted-bound CaMeL isolation)
@@ -16,10 +15,12 @@ Generates 1,200+ randomized valid and adversarial Mirage programs covering:
 """
 from __future__ import annotations
 
+import argparse
 import json
 import random
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import Any
@@ -34,7 +35,7 @@ I64_MAX = (1 << 63) - 1
 
 def ty_str(t: dict[str, Any]) -> str:
     k = t["kind"]
-    if k in ("Int", "Bool", "Str", "Budget"):
+    if k in ("Int", "Bool", "Str", "Bytes", "Budget"):
         return k
     if k in ("Record", "Enum"):
         return t["name"]
@@ -42,6 +43,8 @@ def ty_str(t: dict[str, Any]) -> str:
         return f"Option<{ty_str(t['inner'])}>"
     if k == "Result":
         return f"Result<{ty_str(t['ok'])}, {ty_str(t['err'])}>"
+    if k == "Map":
+        return f"Map<{ty_str(t['key'])}, {ty_str(t['value'])}>"
     if k == "List":
         return f"List<{ty_str(t['elem'])}>"
     if k in ("Trusted", "Untrusted", "Pii"):
@@ -50,7 +53,7 @@ def ty_str(t: dict[str, Any]) -> str:
 
 
 def lit_str(s: str) -> str:
-    return json.dumps(s)
+    return json.dumps(s, ensure_ascii=False)
 
 
 def expr_str(e: dict[str, Any]) -> str:
@@ -64,6 +67,8 @@ def expr_str(e: dict[str, Any]) -> str:
         return "true" if e["v"] else "false"
     if k == "str":
         return lit_str(e["v"])
+    if k == "bytes":
+        return "b" + lit_str(e["v"])
     if k == "var":
         return e["name"]
     if k == "unary":
@@ -137,6 +142,8 @@ def val_to_rust_json(v: dict[str, Any]) -> Any:
         return v["v"]
     if k == "list":
         return [val_to_rust_json(x) for x in v["items"]]
+    if k == "map":
+        return {e["k"]: val_to_rust_json(e["v"]) for e in v["entries"]}
     if k == "record":
         return {f["k"]: val_to_rust_json(f["v"]) for f in v["fields"]}
     if k == "enum":
@@ -152,7 +159,7 @@ def val_to_rust_json(v: dict[str, Any]) -> Any:
     raise ValueError(f"unknown val: {v}")
 
 
-def render_mirage_source(case: dict[str, Any]) -> str:
+def render_mirage_source(case: dict[str, Any], contract: str = "") -> str:
     lines: list[str] = []
     schema = case.get("schema", {})
     for en in schema.get("enums", []):
@@ -161,7 +168,8 @@ def render_mirage_source(case: dict[str, Any]) -> str:
         fs = ", ".join(f"{f['k']}: {ty_str(f['ty'])}" for f in rec["fields"])
         lines.append(f"record {rec['name']} {{ {fs} }}")
     params = ", ".join(f"{p['name']}: {ty_str(p['ty'])}" for p in case["params"])
-    lines.append(f"brick {case['name']}({params}) -> {ty_str(case['return_ty'])} {{")
+    clause = f" {contract}" if contract else ""
+    lines.append(f"brick {case['name']}({params}) -> {ty_str(case['return_ty'])}{clause} {{")
     lines.append(f"  {expr_str(case['body'])}")
     lines.append("}")
     return "\n".join(lines)
@@ -189,9 +197,11 @@ def make_case(
 T_INT = {"kind": "Int"}
 T_BOOL = {"kind": "Bool"}
 T_STR = {"kind": "Str"}
+T_BYTES = {"kind": "Bytes"}
 T_BUD = {"kind": "Budget"}
 T_OPT = lambda t: {"kind": "Option", "inner": t}
 T_RES = lambda a, b: {"kind": "Result", "ok": a, "err": b}
+T_MAP = lambda t, key=T_STR: {"kind": "Map", "key": key, "value": t}
 T_LIST = lambda t: {"kind": "List", "elem": t}
 T_TRUSTED = lambda t: {"kind": "Trusted", "inner": t}
 T_UNTRUSTED = lambda t: {"kind": "Untrusted", "inner": t}
@@ -202,6 +212,7 @@ T_ENUM = lambda n: {"kind": "Enum", "name": n}
 E_INT = lambda v: {"kind": "int", "v": v}
 E_BOOL = lambda v: {"kind": "bool", "v": v}
 E_STR = lambda v: {"kind": "str", "v": v}
+E_BYTES = lambda v: {"kind": "bytes", "v": v}
 E_VAR = lambda n: {"kind": "var", "name": n}
 E_UN = lambda op, e: {"kind": "unary", "op": op, "expr": e}
 E_BIN = lambda op, l, r: {"kind": "binary", "op": op, "l": l, "r": r}
@@ -323,6 +334,12 @@ def build_corpus(seed: int = 20261211) -> list[tuple[str, dict[str, Any]]]:
         body = {"kind": "for", "idx": "k", "lo": E_VAR("lo"), "hi": E_VAR("hi"), "fuel": fuel, "acc": "acc",
                 "init": E_INT(0), "step": E_BIN("add", E_VAR("acc"), E_BIN("mul", E_VAR("k"), E_INT(2)))}
         cases.append(make_case(f"for_{i}", [("lo", T_INT), ("hi", T_INT)], T_INT, body, [V_INT(lo), V_INT(hi)]))
+
+    extreme_loop = {"kind": "for", "idx": "k", "lo": E_VAR("lo"), "hi": E_VAR("hi"), "fuel": 1,
+                    "acc": "acc", "init": E_INT(0), "step": E_VAR("k")}
+    for lo, hi in [(I64_MIN, I64_MAX), (I64_MAX, I64_MIN), (I64_MIN, I64_MIN + 1), (I64_MAX - 1, I64_MAX)]:
+        cases.append(make_case(f"for_extreme_{lo}_{hi}", [("lo", T_INT), ("hi", T_INT)], T_INT,
+                               extreme_loop, [V_INT(lo), V_INT(hi)]))
 
     # 4. 150 CaMeL Integrity (S001), PII Non-Interference (S003), and Linear Budget (L001/L002/L003/E010) tests
     for i in range(50):
@@ -448,6 +465,277 @@ def build_corpus(seed: int = 20261211) -> list[tuple[str, dict[str, Any]]]:
     return cases
 
 
+def contract_cases():
+    for text in ("", "a", "é", "🦀"):
+        bs = text.encode()
+        case = make_case(f"bytes_len_{len(bs)}", [], T_INT, E_BI("bytes_len", E_BYTES(text)), [])
+        yield case, {"ok": True, "value": len(bs)}, [
+            (f"ensures result == {len(bs)}", None),
+            (f"ensures result != {len(bs)}", "Z020_POSTCONDITION"),
+        ]
+        for i in range(-1, len(bs) + 1):
+            body = E_BI("bytes_get", E_BYTES(text), E_INT(i))
+            case = make_case(f"bytes_get_{len(bs)}_{i}", [], T_INT, body, [])
+            if 0 <= i < len(bs):
+                yield case, {"ok": True, "value": bs[i]}, [
+                    ("ensures result >= 0 && result <= 255", None),
+                    ("ensures result < 0", "Z020_POSTCONDITION"),
+                ]
+            else:
+                yield case, {"ok": False, "stage": "eval", "code": "E009_BOUNDS"}, [("", "Z004_INDEX_BOUNDS")]
+
+
+    for i, text in enumerate(["", "abc", "é", "e\u0301", "界", "🦀", "é界🦀"]):
+        size = len(text.encode("utf-8"))
+        for suffix in ("", "界"):
+            arg = E_BI("str_concat", E_VAR("s"), E_STR(suffix)) if suffix else E_VAR("s")
+            n = size + len(suffix.encode("utf-8"))
+            case = make_case(f"utf8_{i}_{len(suffix)}", [("s", T_STR)], T_INT, E_BI("str_len", arg), [V_STR(text)])
+            req = f"requires s == {lit_str(text)}"
+            wrong = len(text + suffix) if n != len(text + suffix) else n + 1
+            yield case, {"ok": True, "value": n}, [
+                (f"{req} ensures result == {n}", None),
+                (f"{req} ensures result == {wrong}", "Z020_POSTCONDITION"),
+            ]
+
+    for x, lo, hi in [(1, 2, 4), (3, 2, 4), (5, 2, 4), (3, 4, 4), (3, 6, 2)]:
+        body = E_BI("unwrap_trusted", E_BI("sanitize_int_range", E_VAR("u"), E_INT(lo), E_INT(hi)))
+        case = make_case(f"range_{x}_{lo}_{hi}", [("u", T_UNTRUSTED(T_INT))], T_INT, body, [V_INT(x)])
+        if lo > hi:
+            yield case, {"ok": False, "stage": "eval", "code": "E009_BOUNDS"}, [("", "Z023_CLAMP_RANGE")]
+        else:
+            yield case, {"ok": True, "value": max(lo, min(x, hi))}, [
+                (f"ensures result >= {lo} && result <= {hi}", None),
+            ]
+
+    for a, b in [
+        (7, 3), (-7, 3), (7, -3), (-7, -3), (1, -2), (-1, 2),
+        (I64_MIN, -1), (I64_MIN, 1), (I64_MIN, I64_MAX), (I64_MIN, I64_MIN),
+        (I64_MAX, I64_MIN), (I64_MAX, -3), (0, -1), (I64_MIN, 0),
+    ]:
+        req = f"requires a == {expr_str(E_INT(a))} && b == {expr_str(E_INT(b))}"
+        for op in ("div", "mod"):
+            case = make_case(f"{op}_{a}_{b}", [("a", T_INT), ("b", T_INT)], T_INT,
+                             E_BIN(op, E_VAR("a"), E_VAR("b")), [V_INT(a), V_INT(b)])
+            if b == 0 or (a == I64_MIN and b == -1):
+                runtime = "E006_DIV_ZERO" if b == 0 else "E003_OVERFLOW"
+                verifier = "Z002_DIV_ZERO" if b == 0 else "Z001_INT_OVERFLOW"
+                yield case, {"ok": False, "stage": "eval", "code": runtime}, [(req, verifier)]
+                continue
+            q = abs(a) // abs(b)
+            if (a < 0) != (b < 0):
+                q = -q
+            value = q if op == "div" else a - b * q
+            yield case, {"ok": True, "value": value}, [
+                (f"{req} ensures result == {expr_str(E_INT(value))}", None),
+                (f"{req} ensures result != {expr_str(E_INT(value))}", "Z020_POSTCONDITION"),
+            ]
+
+
+def check_contracts(cases, results) -> None:
+    count = 0
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp) / "contract.mir"
+        for ((label, case), expected, checks), actual in zip(cases, results, strict=True):
+            if actual != expected:
+                raise AssertionError(f"{label}: expected {expected}, got {actual}")
+            for contract, error in checks:
+                path.write_text(render_mirage_source(case, contract), encoding="utf-8")
+                run = subprocess.run([str(RUST_BIN), "check", str(path), "--z3"], capture_output=True, text=True)
+                if run.returncode != int(error is not None):
+                    raise AssertionError(f"{label}: {run.stdout} {run.stderr}")
+                report = json.loads(run.stdout)["bricks"][0]["z3"]
+                if not report["obligations_checked"] or report["failed_code"] != error or report["ok"] != (error is None):
+                    raise AssertionError(f"{label}: unexpected Z3 report {report}")
+                count += 1
+    print(f"CONTRACT_CHECKS oracle_cases={len(cases)} z3_checks={count}")
+
+
+def byte_cases():
+    def success(v):
+        return {"ok": True, "value": v}
+
+    def failure(code):
+        return {"ok": False, "stage": "eval" if code.startswith("E") else "check", "code": code}
+
+    data = E_VAR("data")
+    param = [("data", T_BYTES)]
+    for k, text in enumerate(["", "a", "é", "e\u0301", "界", "🦀", "a\x00b"]):
+        bs = text.encode()
+        args = [V_STR(text)]
+        yield make_case(f"bytes_echo_{k}", param, T_BYTES, data, args), success(text)
+        yield make_case(f"bytes_size_{k}", param, T_INT, E_BI("bytes_len", data), args), success(len(bs))
+        for i in [I64_MIN, *range(-1, len(bs) + 1), I64_MAX]:
+            case = make_case(f"bytes_at_{k}_{i}", param + [("i", T_INT)], T_INT,
+                             E_BI("bytes_get", data, E_VAR("i")), args + [V_INT(i)])
+            yield case, success(bs[i]) if 0 <= i < len(bs) else failure("E009_BOUNDS")
+        for j, other in enumerate((text, "é")):
+            case = make_case(f"bytes_eq_{k}_{j}", param + [("other", T_BYTES)], T_BOOL,
+                             E_BI("bytes_eq", data, E_VAR("other")), args + [V_STR(other)])
+            yield case, success(bs == other.encode())
+
+    private = [("data", T_PII(T_BYTES))]
+    untrusted = [("data", T_UNTRUSTED(T_BYTES))]
+    for label, params, ty, body, expected in [
+        ("literal", [], T_BYTES, E_BYTES("é🦀"), success("é🦀")),
+        ("private", private, T_PII(T_INT), E_BI("pii_len", data), success(4)),
+        ("private_eq", private, T_PII(T_BOOL), E_BI("pii_eq", data, E_BI("pii_wrap", E_BYTES("🦀"))), success(True)),
+        ("untrusted", untrusted, T_INT, E_BI("untrusted_len", data), success(4)),
+        ("leak", private, T_INT, E_BI("pii_len", data), failure("S003_PII_LEAK")),
+        ("bad_type", [], T_INT, E_BI("bytes_len", E_STR("a")), failure("T001_TYPE_MISMATCH")),
+        ("bad_index", param, T_INT, E_BI("bytes_get", data, E_BOOL(False)), failure("T001_TYPE_MISMATCH")),
+        ("mixed_eq", param, T_BOOL, E_BI("bytes_eq", data, E_STR("x")), failure("T001_TYPE_MISMATCH")),
+        ("arity", param, T_INT, E_BI("bytes_get", data), failure("T011_ARITY")),
+    ]:
+        yield make_case("bytes_" + label, params, ty, body, [V_STR("🦀")] if params else []), expected
+    yield make_case("bytes_decode", param, T_BYTES, data, [V_INT(0)]), failure("E002_JSON_DECODE")
+
+
+def map_cases():
+    def entries(items):
+        return {"kind": "map", "entries": [{"k": key, "v": v} for key, v in items]}
+
+    def success(value):
+        return {"ok": True, "value": value}
+
+    def failure(code):
+        return {"ok": False, "stage": "eval" if code.startswith("E") else "check", "code": code}
+
+    m, key = E_VAR("m"), E_VAR("k")
+    empty = E_BI("map_empty")
+    for key_ty, inputs, keys, arg in [
+        (T_STR, [[], [("a", 7)], [("🦀", 5), ("é", 4), ("", 1), ("a", 3), ("é", 8)]],
+         ("", "a", "é", "e\u0301", "界", "🦀"), V_STR),
+        (T_INT, [[], [(42, 7)], [(2, 5), (10, 4), (-2, 1), (-10, 3), (10, 8)]],
+         (I64_MIN, -2, 0, 2, 10, I64_MAX), V_INT),
+    ]:
+        ty = T_MAP(T_INT, key_ty)
+        prefix = f"map_{key_ty['kind']}"
+        yield make_case(f"{prefix}_empty", [], ty, empty, []), success({})
+        for i, pairs in enumerate(inputs):
+            values = dict(pairs)
+            data = entries((str(k), V_INT(v)) for k, v in pairs)
+            for j, k in enumerate(keys):
+                params = [("m", ty), ("k", key_ty)]
+                put = E_BI("map_put", m, key, E_INT(-1))
+                updated = {**values, k: -1}
+                for label, ret, expr, expected in [
+                    ("len", T_INT, E_BI("map_len", put), len(updated)),
+                    ("contains", T_BOOL, E_BI("map_contains", m, key), k in values),
+                    ("lookup", T_OPT(T_INT), E_BI("map_lookup", m, key), {"some": values[k]} if k in values else None),
+                    ("get", T_INT, E_BI("map_get", m, key, E_INT(64)), values.get(k, 64)),
+                    ("put", ty, put, {str(a): b for a, b in updated.items()}),
+                    ("keys", T_LIST(key_ty), E_BI("map_keys", put), sorted(updated, key=str)),
+                    ("replace", T_INT, E_BI("map_get", put, key, E_INT(64)), -1),
+                ]:
+                    yield make_case(f"{prefix}_{label}_{i}_{j}", params, ret, expr, [data, arg(k)]), success(expected)
+
+    ints = T_MAP(T_INT, T_INT)
+    first = E_BI("list_get", E_BI("map_keys", m), E_INT(0))
+    populated = E_BI("map_put", E_VAR("start"), E_INT(42), E_INT(7))
+    body = E_LET("start", empty, E_LET("m", populated, E_BIN("add", first, E_INT(1))), ints)
+    yield make_case("map_int_key_add", [], T_INT, body, []), success(43)
+    sample = entries([("2", V_INT(7)), ("10", V_INT(9))])
+    yield make_case("map_int_key_reuse", [("m", ints)], T_INT,
+                    E_BI("map_get", m, first, E_INT(0)), [sample]), success(9)
+    yield make_case("map_int_wrong_key", [("m", ints)], T_BOOL,
+                    E_BI("map_contains", m, E_STR("2")), [sample]), failure("T001_TYPE_MISMATCH")
+    for i, text in enumerate(["", "abc", "01", "+1", "-0", " 1", "1 ", "1.0", str(I64_MIN - 1), str(I64_MAX + 1)]):
+        data = entries([(text, V_INT(1))])
+        for kind, expected in [(T_INT, failure("E002_JSON_DECODE")), (T_STR, success([text]))]:
+            yield make_case(f"map_key_{kind['kind']}_{i}", [("m", T_MAP(T_INT, kind))],
+                            T_LIST(kind), E_BI("map_keys", m), [data]), expected
+
+    ty = T_MAP(T_INT)
+    one = entries([("k", V_INT(3))])
+    duplicate = entries([("k", V_BOOL(False)), ("k", V_INT(3))])
+    yield make_case("map_duplicate", [("m", ty)], ty, m, [duplicate]), success({"k": 3})
+    nested = entries([("x", one)])
+    yield make_case("map_nested", [("m", T_MAP(ty))], ty,
+                    E_BI("map_get", m, E_STR("x"), empty), [nested]), success({"k": 3})
+    condition = E_BI("map_contains", m, E_STR("k"))
+    untrusted = T_MAP(T_UNTRUSTED(T_INT))
+    yield make_case("map_plain_branch", [("m", untrusted)], T_INT,
+                    E_IF(condition, E_INT(1), E_INT(0)), [one]), success(1)
+    for label, params, ret, body, arg, code in [
+        ("eager", ty, T_INT, E_BI("map_get", m, E_STR("k"), E_BIN("div", E_INT(1), E_INT(0))), one, "E006_DIV_ZERO"),
+        ("key", ty, T_BOOL, E_BI("map_contains", m, E_INT(1)), one, "T001_TYPE_MISMATCH"),
+        ("value", ty, ty, E_BI("map_put", m, E_STR("k"), E_BOOL(True)), one, "T001_TYPE_MISMATCH"),
+        ("decode", ty, T_INT, E_BI("map_len", m), entries([("k", V_BOOL(True))]), "E002_JSON_DECODE"),
+        ("private", T_MAP(T_PII(T_INT)), T_INT, E_BI("map_len", m), one, "S003_PII_LEAK"),
+        ("untrusted", untrusted, T_TRUSTED(T_INT),
+         E_IF(condition, E_BI("trust_literal", E_INT(1)), E_BI("trust_literal", E_INT(0))),
+         one, "S001_UNTRUSTED_CONTROL"),
+    ]:
+        yield make_case(f"map_{label}", [("m", params)], ret, body, [arg]), failure(code)
+
+
+def record_cases():
+    pair = T_REC("Pair")
+    box = T_REC("Box")
+    schema = {"enums": [], "records": [
+        {"name": "Pair", "fields": [{"k": "z", "ty": T_INT}, {"k": "a", "ty": T_INT}]},
+        {"name": "Box", "fields": [{"k": "item", "ty": T_OPT(pair)}]},
+    ]}
+
+    def record(name, *fields):
+        return {"kind": "record", "name": name, "fields": [{"k": k, "v": v} for k, v in fields]}
+
+    def field(base, key):
+        return {"kind": "field", "base": base, "field": key}
+
+    def success(value):
+        return {"ok": True, "value": value}
+
+    def failure(code):
+        return {"ok": False, "stage": "check" if code.startswith("T") else "eval", "code": code}
+
+    z, a = ("z", V_INT(3)), ("a", V_INT(7))
+    literal = record("Pair", ("a", E_INT(7)), ("z", E_INT(3)))
+    decode_error = failure("E002_JSON_DECODE")
+    for label, fields, expected in [
+        ("ordered", [z, a], success(True)),
+        ("reordered", [a, z], success(True)),
+        ("different", [a, ("z", V_INT(4))], success(False)),
+        ("extra", [z, a, ("unused", V_BOOL(False))], success(True)),
+        ("missing", [a], decode_error),
+        ("wrong_type", [z, ("a", V_STR("7"))], decode_error),
+    ]:
+        arg = record("Pair", *fields)
+        yield make_case(f"record_{label}", [("p", pair)], T_BOOL, E_BIN("eq", E_VAR("p"), literal), [arg], schema), expected
+
+    def boxed(*fields):
+        return record("Box", ("item", {"kind": "some", "v": record("Pair", *fields)}))
+
+    for label, value, expected in [
+        ("reordered", boxed(a, z), success(True)),
+        ("missing", boxed(z), decode_error),
+        ("different", boxed(z, ("a", V_INT(6))), success(False)),
+    ]:
+        yield make_case(f"nested_{label}", [("x", box), ("y", box)], T_BOOL,
+                        E_BIN("eq", E_VAR("x"), E_VAR("y")), [boxed(z, a), value], schema), expected
+
+    for label, ty, expr, code in [
+        ("missing", pair, record("Pair", z), "T009_MISSING_FIELD"),
+        ("duplicate", pair, record("Pair", a, z, a), "T008_DUP_FIELD"),
+        ("non_record", T_INT, field(E_INT(3), "a"), "T007_UNKNOWN_FIELD"),
+    ]:
+        yield make_case(f"record_check_{label}", [], ty, expr, [], schema), failure(code)
+
+    # Checking the expression precedes decoding the incomplete argument.
+    yield make_case("record_check_unknown", [("p", pair)], T_INT, field(E_VAR("p"), "missing"),
+                    [record("Pair", z)], schema), failure("T007_UNKNOWN_FIELD")
+
+    body = record("Pair", ("a", E_UN("neg", E_VAR("x"))), ("z", E_BIN("div", E_INT(12), E_VAR("y"))))
+    for x, y, expected in [
+        (I64_MIN, 0, failure("E006_DIV_ZERO")),
+        (I64_MIN, 2, failure("E003_OVERFLOW")),
+        (1, -2, success(-6)),
+    ]:
+        yield make_case(f"field_order_{x}_{y}", [("x", T_INT), ("y", T_INT)], T_INT,
+                        field(body, "z"), [V_INT(x), V_INT(y)], schema), expected
+
+
 def main() -> int:
     if not LEAN_BIN.exists():
         print(f"ERROR: Lean oracle binary missing at {LEAN_BIN}", file=sys.stderr)
@@ -456,7 +744,15 @@ def main() -> int:
         print(f"ERROR: Rust mirage binary missing at {RUST_BIN}", file=sys.stderr)
         return 2
 
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--z3", action="store_true", help="check UTF-8, byte, range and division contracts with Z3")
+    args = parser.parse_args()
     corpus = build_corpus()
+    fixed_start = len(corpus)
+    fixed = [*record_cases(), *byte_cases(), *map_cases()]
+    corpus.extend(case for case, _ in fixed)
+    contracts = list(contract_cases()) if args.z3 else []
+    corpus.extend(case for case, _, _ in contracts)
     lean_payload = [c for _, c in corpus]
     rust_payload = [
         {"source": render_mirage_source(c), "brick": c["name"], "args": [val_to_rust_json(a) for a in c["args"]]}
@@ -466,7 +762,7 @@ def main() -> int:
     t0 = time.perf_counter()
     lean_proc = subprocess.run(
         [str(LEAN_BIN)],
-        input=json.dumps(lean_payload),
+        input=json.dumps(lean_payload, ensure_ascii=False),
         text=True,
         capture_output=True,
         check=True,
@@ -477,7 +773,7 @@ def main() -> int:
     t1 = time.perf_counter()
     rust_proc = subprocess.run(
         [str(RUST_BIN), "diff-oracle"],
-        input=json.dumps(rust_payload),
+        input=json.dumps(rust_payload, ensure_ascii=False),
         text=True,
         capture_output=True,
         check=True,
@@ -515,6 +811,12 @@ def main() -> int:
         for label, lr, rr, src, args in mismatches[:10]:
             print(f"\nMISMATCH [{label}]:\n  LEAN: {lr}\n  RUST: {rr}\n  ARGS: {args}\n  SRC:\n{src}")
         return 1
+    fixed_results = lean_out[fixed_start:fixed_start + len(fixed)]
+    for ((label, _), expected), actual in zip(fixed, fixed_results, strict=True):
+        if actual != expected:
+            raise AssertionError(f"{label}: expected {expected}, got {actual}")
+    if contracts:
+        check_contracts(contracts, lean_out[-len(contracts):])
     return 0
 
 

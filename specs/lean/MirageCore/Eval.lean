@@ -1,5 +1,6 @@
 import MirageCore.Syntax
 import MirageCore.Checker
+import MirageCore.MapOps
 
 namespace MirageCore
 
@@ -45,8 +46,36 @@ def sanitizeAlnumStr (s : String) : String :=
 def strHasSubstr (haystack needle : String) : Bool :=
   if needle.isEmpty then true else (haystack.splitOn needle).length > 1
 
+def Val.asMapKey : Val → Except ErrCode MapKey
+  | .str s => .ok (.str s)
+  | .int n => .ok (.int n)
+  | _ => .error .E001_RUNTIME_TYPE
+
+@[simp] theorem MapKey.asMapKey_val (k : MapKey) : k.val.asMapKey = .ok k := by
+  cases k <;> rfl
+
 def evalBuiltin (op : BuiltinOp) (vals : List Val) : Except ErrCode Val :=
   match op, vals with
+  | .mapEmpty, [] => .ok (.map [])
+  | .mapLen, [.map xs] => .ok (.int xs.length)
+  | .mapKeys, [.map xs] => .ok (.list (xs.map fun p => p.2.1.val))
+  | .mapContains, [.map xs, k] => do
+    .ok (.bool (xs.lookup (← k.asMapKey).text).isSome)
+  | .mapLookup, [.map xs, k] => do
+    .ok (((xs.lookup (← k.asMapKey).text).map fun p => Val.optionSome p.2).getD .optionNone)
+  | .mapPut, [.map xs, k, v] => do
+    let key ← k.asMapKey
+    .ok (.map (mapInsert key.text (key, v) xs))
+  | .mapGet, [.map xs, k, fallback] => do
+    .ok (((xs.lookup (← k.asMapKey).text).map Prod.snd).getD fallback)
+  | .bytesLen, [.bytes bs] | .untrustedLen, [.bytes bs] | .piiLen, [.bytes bs] =>
+    .ok (.int bs.length)
+  | .bytesGet, [.bytes bs, .int i] =>
+    if i < 0 then .error .E009_BOUNDS
+    else match bs[i.toNat]? with
+      | some b => .ok (.int b.toNat)
+      | none => .error .E009_BOUNDS
+  | .bytesEq, [.bytes xs, .bytes ys] => .ok (.bool (xs == ys))
   | .strLen, [v] => do let s ← v.asStr; .ok (.int (Int.ofNat s.utf8ByteSize))
   | .strEq, [a, b] => do let sa ← a.asStr; let sb ← b.asStr; .ok (.bool (sa == sb))
   | .strConcat, [a, b] => do let sa ← a.asStr; let sb ← b.asStr; .ok (.str (sa ++ sb))
@@ -157,6 +186,7 @@ def evalIr : Nat → List Val → IrExpr → Except ErrCode Val
     match e with
     | .intLit n => .ok (.int n)
     | .boolLit b => .ok (.bool b)
+    | .bytesLit bs => .ok (.bytes bs)
     | .strLit s => .ok (.str s)
     | .var idx =>
       match env[idx]? with

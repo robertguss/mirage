@@ -314,12 +314,44 @@ fn copy_dir_files(src: &Path, dst: &Path) -> Result<usize, MirageError> {
     Ok(copied)
 }
 
+fn clone_jsonl_files(
+    src_root: &Path,
+    dst_root: &Path,
+    scrub_pii: bool,
+    pii_fields: &BTreeSet<String>,
+    scrubbed_count: &mut usize,
+) -> Result<usize, MirageError> {
+    let mut wal_cloned = 0usize;
+    for jname in ["wal.jsonl", "runtime_wal.jsonl"] {
+        let sp = src_root.join(jname);
+        if sp.exists() {
+            let entries = load_jsonl_file(&sp)?;
+            let mut lines = String::new();
+            for e in &entries {
+                let out = if scrub_pii {
+                    scrub_json_by_fields(e, pii_fields, scrubbed_count)
+                } else {
+                    e.clone()
+                };
+                lines.push_str(&out.to_compact_string());
+                lines.push('\n');
+                wal_cloned += 1;
+            }
+            fs::write(dst_root.join(jname), lines).map_err(|e| {
+                MirageError::new("IO002_WRITE", format!("Write {jname} failed: {e}"))
+            })?;
+        }
+    }
+    Ok(wal_cloned)
+}
+
 pub fn clone_world(
     src_dir: &Path,
     dst_dir: &Path,
     scrub_pii: bool,
 ) -> Result<JsonVal, MirageError> {
     let src_store = WorldStore::open(src_dir);
+    let _guard = src_store.lock()?;
     let m = src_store.load_manifest()?;
     let schema = src_store.load_schema(&m.schema_hash)?;
     let dst_root = dst_dir.join(".mirage");
@@ -350,27 +382,13 @@ pub fn clone_world(
             atomic_write_json(&dst_root.join(fname), &out)?;
         }
     }
-    let mut wal_cloned = 0usize;
-    for jname in ["wal.jsonl", "runtime_wal.jsonl"] {
-        let sp = src_store.dir().join(jname);
-        if sp.exists() {
-            let entries = load_jsonl_file(&sp)?;
-            let mut lines = String::new();
-            for e in &entries {
-                let out = if scrub_pii {
-                    scrub_json_by_fields(e, &pii_fields, &mut scrubbed_count)
-                } else {
-                    e.clone()
-                };
-                lines.push_str(&out.to_compact_string());
-                lines.push('\n');
-                wal_cloned += 1;
-            }
-            fs::write(dst_root.join(jname), lines).map_err(|e| {
-                MirageError::new("IO002_WRITE", format!("Write {jname} failed: {e}"))
-            })?;
-        }
-    }
+    let wal_cloned = clone_jsonl_files(
+        src_store.dir(),
+        &dst_root,
+        scrub_pii,
+        &pii_fields,
+        &mut scrubbed_count,
+    )?;
     Ok(JsonVal::obj(vec![
         ("ok", JsonVal::Bool(true)),
         ("dst_dir", JsonVal::Str(dst_dir.display().to_string())),

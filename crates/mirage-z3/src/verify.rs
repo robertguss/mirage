@@ -170,7 +170,7 @@ impl<'a> SmtCtx<'a> {
     fn add_guarded_assume(&mut self, pc: &str, fact: String) {
         if pc == "true" {
             self.assumes.push(fact);
-        } else {
+        } else if pc != "false" {
             self.assumes.push(format!("(=> {pc} {fact})"));
         }
     }
@@ -204,7 +204,10 @@ impl<'a> SmtCtx<'a> {
             }
             Ty::Str => {
                 self.decls.push(format!("(declare-const {name} String)"));
-                self.add_guarded_assume(pc, format!("(<= (str.len {name}) MIRAGE_I64_MAX)"));
+                self.add_guarded_assume(
+                    pc,
+                    format!("(and (mirage_utf8 {name}) (<= (str.len {name}) MIRAGE_I64_MAX))"),
+                );
                 SmtVal::Str(name.to_string())
             }
             Ty::Bytes | Ty::List(_) => {
@@ -229,18 +232,20 @@ impl<'a> SmtCtx<'a> {
                 self.declare_ty(name, inner, pc)
             }
             Ty::Record(rname) => self.declare_record(name, rname, pc),
-            Ty::Result(ok_t, err_t) => {
-                let is_ok = format!("{name}__is_ok");
-                self.decls.push(format!("(declare-const {is_ok} Bool)"));
-                let ov = self.declare_ty(&format!("{name}__ok"), ok_t, pc);
-                let ev = self.declare_ty(&format!("{name}__err"), err_t, pc);
-                SmtVal::Res {
-                    is_ok,
-                    ok_v: Box::new(ov),
-                    err_v: Box::new(ev),
-                }
-            }
+            Ty::Result(ok_t, err_t) => self.declare_result(name, ok_t, err_t, pc),
             Ty::Map(_, _) => SmtVal::Opaque,
+        }
+    }
+
+    fn declare_result(&mut self, name: &str, ok_t: &Ty, err_t: &Ty, pc: &str) -> SmtVal {
+        let is_ok = format!("{name}__is_ok");
+        self.decls.push(format!("(declare-const {is_ok} Bool)"));
+        let ov = self.declare_ty(&format!("{name}__ok"), ok_t, pc);
+        let ev = self.declare_ty(&format!("{name}__err"), err_t, pc);
+        SmtVal::Res {
+            is_ok,
+            ok_v: Box::new(ov),
+            err_v: Box::new(ev),
         }
     }
 
@@ -287,7 +292,7 @@ impl<'a> SmtCtx<'a> {
         match &expr.kind {
             IrKind::ResultOk(inner) => {
                 let ov = self.encode(inner, pc);
-                let ev = self.fresh_dummy(&expr.ty, false, pc);
+                let ev = self.fresh_dummy(&expr.ty, false);
                 SmtVal::Res {
                     is_ok: "true".to_string(),
                     ok_v: Box::new(ov),
@@ -296,7 +301,7 @@ impl<'a> SmtCtx<'a> {
             }
             IrKind::ResultErr(inner) => {
                 let ev = self.encode(inner, pc);
-                let ov = self.fresh_dummy(&expr.ty, true, pc);
+                let ov = self.fresh_dummy(&expr.ty, true);
                 SmtVal::Res {
                     is_ok: "false".to_string(),
                     ok_v: Box::new(ov),
@@ -311,7 +316,7 @@ impl<'a> SmtCtx<'a> {
                 let val = match &expr.ty {
                     Ty::Option(inner) => {
                         let sym = self.fresh_name("none_dummy");
-                        self.declare_ty(&sym, inner, pc)
+                        self.declare_ty(&sym, inner, "false")
                     }
                     _ => SmtVal::Opaque,
                 };
@@ -414,12 +419,12 @@ impl<'a> SmtCtx<'a> {
         SmtVal::Rec(m)
     }
 
-    fn fresh_dummy(&mut self, res_ty: &Ty, want_ok: bool, pc: &str) -> SmtVal {
+    fn fresh_dummy(&mut self, res_ty: &Ty, want_ok: bool) -> SmtVal {
         let Ty::Result(ok_t, err_t) = res_ty else {
             return SmtVal::Opaque;
         };
         let sym = self.fresh_name("dummy");
-        self.declare_ty(&sym, if want_ok { ok_t } else { err_t }, pc)
+        self.declare_ty(&sym, if want_ok { ok_t } else { err_t }, "false")
     }
 
     fn encode_unary(&mut self, op: UnOp, sub: &IrExpr, span: Span, pc: &str) -> SmtVal {
@@ -767,10 +772,11 @@ impl<'a> SmtCtx<'a> {
                 self.encode_option_builtin(op, args, ret_ty, pc)
             }
             BuiltinOp::BudgetSpend => self.encode_budget_spend(args, span, pc),
-            BuiltinOp::SanitizeIntRange => self.encode_clamp(args, false, span, pc),
+            BuiltinOp::SanitizeIntRange | BuiltinOp::IntClamp => {
+                self.encode_clamp(op, args, span, pc)
+            }
             BuiltinOp::IntMin => self.encode_min_max(true, args, pc),
             BuiltinOp::IntMax => self.encode_min_max(false, args, pc),
-            BuiltinOp::IntClamp => self.encode_clamp(args, true, span, pc),
             _ => {
                 for a in args {
                     let _ = self.encode(a, pc);
@@ -912,20 +918,19 @@ impl<'a> SmtCtx<'a> {
         SmtVal::Atom(format!("(- {ba} {ca})"))
     }
 
-    fn encode_clamp(&mut self, args: &[IrExpr], check_range: bool, span: Span, pc: &str) -> SmtVal {
+    fn encode_clamp(&mut self, op: BuiltinOp, args: &[IrExpr], span: Span, pc: &str) -> SmtVal {
         let uv = self.encode(&args[0], pc);
         let lo = self.encode(&args[1], pc);
         let hi = self.encode(&args[2], pc);
         if let (Some(u), Some(l), Some(h)) = (uv.as_atom(), lo.as_atom(), hi.as_atom()) {
-            if check_range {
-                self.obligations.push(Obligation {
-                    code: "Z023_CLAMP_RANGE".to_string(),
-                    desc: "int_clamp requires lo <= hi".to_string(),
-                    path_cond: pc.to_string(),
-                    goal: format!("(<= {l} {h})"),
-                    span,
-                });
-            }
+            let name = op.name();
+            self.obligations.push(Obligation {
+                code: "Z023_CLAMP_RANGE".to_string(),
+                desc: format!("{name} requires lo <= hi"),
+                path_cond: pc.to_string(),
+                goal: format!("(<= {l} {h})"),
+                span,
+            });
             return SmtVal::Atom(format!("(ite (< {u} {l}) {l} (ite (> {u} {h}) {h} {u}))"));
         }
         SmtVal::Opaque
@@ -984,13 +989,14 @@ pub(crate) fn smt_int(n: i64) -> String {
 pub(crate) fn smt_str_lit(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
     out.push('"');
-    for ch in s.chars() {
+    for byte in s.bytes() {
+        let ch = char::from(byte);
         if ch == '"' {
             out.push_str("\"\"");
         } else if (ch.is_ascii_graphic() && ch != '\\') || ch == ' ' {
             out.push(ch);
         } else {
-            out.push_str(&format!("\\u{{{:x}}}", ch as u32));
+            out.push_str(&format!("\\u{{{byte:x}}}"));
         }
     }
     out.push('"');
@@ -1150,6 +1156,7 @@ pub fn verify_brick_z3(
 
 pub(crate) fn build_base_smt(ctx: &SmtCtx<'_>) -> String {
     let mut script = String::from(SMT_PRELUDE);
+    script.push_str(include_str!("utf8.smt2"));
     for d in &ctx.decls {
         script.push_str(d);
         script.push('\n');
@@ -1200,7 +1207,7 @@ fn fail_report(
     }
 }
 
-fn solve_obligations(
+pub(crate) fn solve_obligations(
     ctx: &SmtCtx<'_>,
     t0: Instant,
     timeout_ms: Option<u64>,

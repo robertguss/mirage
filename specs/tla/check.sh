@@ -30,20 +30,25 @@ mkdir -p "${LOG_DIR}" "${META_DIR}"
 run_tlc() {
     local cfg="$1"
     local log_file="$2"
+    local workers="$3"
     rm -rf "${META_DIR:?}/"*
+    local module=OrganismLifecycle
+    if [[ "$cfg" == Recovery* ]]; then module=Recovery; fi
+    if [[ "$cfg" == Crash* ]]; then module=CrashConsistency; fi
+    if [[ "$cfg" == Admission* ]]; then module=Admission; fi
     java -XX:+UseParallelGC -cp "${JAR_PATH}" tlc2.TLC \
-        -workers auto \
+        -workers "${workers}" \
         -deadlock \
         -metadir "${META_DIR}" \
         -config "${SPEC_DIR}/${cfg}" \
-        "${SPEC_DIR}/OrganismLifecycle.tla" > "${log_file}" 2>&1
+        "${SPEC_DIR}/${module}.tla" > "${log_file}" 2>&1
 }
 
 run_positive() {
     local cfg="$1"
     local log_file="${LOG_DIR}/${cfg%.cfg}.log"
     echo "==> [PASS] ${cfg}"
-    if ! run_tlc "${cfg}" "${log_file}"; then
+    if ! run_tlc "${cfg}" "${log_file}" auto; then
         cat "${log_file}" >&2
         exit 1
     fi
@@ -53,13 +58,16 @@ run_positive() {
 run_positive "OrganismLifecycle.cfg"
 run_positive "OrganismTransitiveExcise.cfg"
 run_positive "OrganismProgress.cfg"
+run_positive "RecoveryNone.cfg"
+run_positive "CrashNone.cfg"
+run_positive "AdmissionNone.cfg"
 
 run_negative() {
     local cfg="$1"
     local expected_inv="$2"
     local log_file="${LOG_DIR}/${cfg%.cfg}.log"
     echo "==> [NEG ] ${cfg} (must violate ${expected_inv})"
-    if run_tlc "${cfg}" "${log_file}"; then
+    if run_tlc "${cfg}" "${log_file}" 1; then
         echo "ERROR: ${cfg} unexpectedly PASSED (expected violation of ${expected_inv})" >&2
         exit 1
     fi
@@ -80,4 +88,24 @@ run_negative "OrganismBadScarRollback.cfg" "ScarMonotonicity"
 run_negative "OrganismBadExciseIndependent.cfg" "ExcisePreservesIndependent"
 run_negative "OrganismBadExciseDependent.cfg" "ExciseRemovesCausalCone"
 
-echo "==> ALL TLA+ CHECKS PASSED (3 positive + 8 negative controls)"
+run_negative "RecoveryStale.cfg" "LiveAgreement"
+run_negative "RecoveryOverwrite.cfg" "CheckpointRestored"
+
+run_negative "CrashEarlyClear.cfg" "CheckpointAtomic"
+run_negative "CrashLostPrevious.cfg" "CheckpointAtomic"
+run_negative "CrashSkipTruncate.cfg" "LogMatchesCheckpoint"
+run_negative "CrashEarlyAck.cfg" "AcknowledgedSurvives"
+run_negative "AdmissionForget.cfg" "LessonPrecedesRemoval"
+run_negative "AdmissionStale.cfg" "ApprovalCleared"
+run_negative "AdmissionDuplicate.cfg" "SingleAppend"
+
+if [[ "${1:-}" == "--rust" ]]; then
+    cd "${ROOT_DIR}"
+    cargo test --locked -p mirage-world checkpoint::tests
+    export TLA2TOOLS_JAR="${JAR_PATH}"
+    python3 specs/tla/validate_trace.py --self-test
+    MIRAGE_TLC_VALIDATOR="${SPEC_DIR}/validate_trace.py" cargo test --locked -p mirage-cli \
+        --test verification_regressions -- --nocapture rewind_restores_code excision_rule bound_inputs_complete
+fi
+
+echo "==> ALL TLA+ CHECKS PASSED (6 positive + 17 negative controls)"

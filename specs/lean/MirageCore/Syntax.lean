@@ -1,19 +1,42 @@
 namespace MirageCore
 
+inductive KeyKind where
+  | str | int
+  deriving Repr, BEq, DecidableEq
+
+inductive MapKey where
+  | str (s : String)
+  | int (n : Int)
+  deriving Repr, BEq, DecidableEq
+
+def MapKey.kind : MapKey → KeyKind
+  | .str _ => .str
+  | .int _ => .int
+
+def MapKey.text : MapKey → String
+  | .str s => s
+  | .int n => toString n
+
 inductive Ty where
   | int
   | bool
   | str
+  | bytes
   | budget
   | option (inner : Ty)
   | result (okTy errTy : Ty)
   | list (elem : Ty)
+  | map (key : KeyKind) (value : Ty)
   | trusted (inner : Ty)
   | untrusted (inner : Ty)
   | pii (inner : Ty)
   | record (name : String)
   | enum (name : String)
   deriving Repr, BEq, DecidableEq
+
+def KeyKind.ty : KeyKind → Ty
+  | .str => .str
+  | .int => .int
 
 structure RecordDef where
   name : String
@@ -51,6 +74,8 @@ inductive BinOp where
   deriving Repr, BEq, DecidableEq
 
 inductive BuiltinOp where
+  | mapEmpty | mapLen | mapKeys | mapContains | mapLookup | mapPut | mapGet
+  | bytesLen | bytesGet | bytesEq
   | strLen | strEq | strConcat | strContains | strStartsWith | strEndsWith
   | intMin | intMax | intClamp
   | optionIsSome | optionUnwrapOr
@@ -72,6 +97,7 @@ inductive Expr where
   | intLit (v : Int)
   | boolLit (b : Bool)
   | strLit (s : String)
+  | bytesLit (bs : List UInt8)
   | var (name : String)
   | unary (op : UnOp) (e : Expr)
   | binary (op : BinOp) (l r : Expr)
@@ -103,6 +129,7 @@ inductive IrExpr where
   | intLit (v : Int)
   | boolLit (b : Bool)
   | strLit (s : String)
+  | bytesLit (bs : List UInt8)
   | var (idx : Nat)
   | unary (op : UnOp) (e : IrExpr)
   | binary (op : BinOp) (l r : IrExpr)
@@ -124,8 +151,10 @@ inductive Val where
   | int (n : Int)
   | bool (b : Bool)
   | str (s : String)
+  | bytes (bs : List UInt8)
   | budget (n : Int)
   | list (xs : List Val)
+  | map (entries : List (String × MapKey × Val))
   | record (name : String) (fields : List (String × Val))
   | enum (name variant : String)
   | optionSome (v : Val)
@@ -133,6 +162,10 @@ inductive Val where
   | resultOk (v : Val)
   | resultErr (v : Val)
   deriving Repr, BEq
+
+def MapKey.val : MapKey → Val
+  | .str s => .str s
+  | .int n => .int n
 
 inductive ErrCode where
   | T001_TYPE_MISMATCH

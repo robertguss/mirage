@@ -69,7 +69,17 @@ pub fn atomic_write_bytes(path: &Path, data: &[u8]) -> Result<(), MirageError> {
     drop(fh);
     fs::rename(&tmp, path)
         .map_err(|e| MirageError::new("IO007_RENAME", format!("atomic rename failed: {e}")))?;
-    Ok(())
+    sync_parent(path)
+}
+
+pub fn sync_parent(path: &Path) -> Result<(), MirageError> {
+    let dir = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    File::open(dir)
+        .and_then(|fh| fh.sync_all())
+        .map_err(|e| MirageError::new("IO006_SYNC", format!("directory sync failed: {e}")))
 }
 
 pub fn atomic_write_json(path: &Path, val: &JsonVal) -> Result<(), MirageError> {

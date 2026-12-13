@@ -309,15 +309,25 @@ pub fn probe_loose_spec(
     spec: &JsonVal,
     max_questions: usize,
 ) -> Result<LooseSpecProbeReport, MirageError> {
-    assert!((1..=16).contains(&max_questions));
+    if !(1..=16).contains(&max_questions) {
+        return Err(MirageError::new(
+            "LS003_INPUTS",
+            "Expected 1 to 16 questions",
+        ));
+    }
     let t0 = Instant::now();
     let (header, names) = build_header(spec)?;
     let pred_o1 = build_spec_pred(spec, "mirage_o1", &names)?;
     let no_output = format!("{header}(assert (not (exists ((mirage_o1 Int)) {pred_o1})))\n");
-    let conflicting_input = probe_model(&no_output)?
-        .map(|model| model_inputs(&names, &model))
-        .transpose()?;
-    if conflicting_input.is_some() || probe_model(&header)?.is_none() {
+    let empty = probe_model(&header)?.is_none();
+    let conflicting_input = if empty {
+        None
+    } else {
+        probe_model(&no_output)?
+            .map(|model| model_inputs(&names, &model))
+            .transpose()?
+    };
+    if empty || conflicting_input.is_some() {
         return Ok(LooseSpecProbeReport {
             realizable: false,
             unambiguous: false,

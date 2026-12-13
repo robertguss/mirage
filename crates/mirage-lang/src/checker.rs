@@ -2449,6 +2449,13 @@ pub fn check_brick_ast(
     let req_irs = check_requires_clauses(&mut checker, &brick.requires)?;
     let body_out = checker.check_expr(&brick.body, Some(&return_ty))?;
     checker.check_assignable(&body_out.ir.ty, &return_ty, brick.span)?;
+    if body_out.pii_taint && !return_ty.contains_pii(schema) {
+        return Err(BrickChecker::err(
+            "S003_PII_LEAK",
+            "Pii-derived result requires a Pii return type",
+            brick.span,
+        ));
+    }
     for (bid, bname) in param_budget_ids {
         if !checker.consumed_budgets.contains(&bid) {
             return Err(MirageError::new(

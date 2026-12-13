@@ -10,6 +10,14 @@ use mirage_core::error::MirageError;
 use mirage_core::sha256::domain_hash_hex;
 use std::collections::BTreeMap;
 
+const TY_INT: u8 = 1;
+const TY_BOOL: u8 = 2;
+const IR_INT: u8 = 1;
+const IR_VAR: u8 = 5;
+const IR_LET: u8 = 8;
+const IR_IF: u8 = 9;
+const IR_BOOL: u8 = 2;
+const IR_BINARY: u8 = 7;
 const TY_DEPTH_MAX: usize = 32;
 const RECORDS_MAX: usize = 512;
 const ENUMS_MAX: usize = 512;
@@ -27,8 +35,8 @@ fn push_str(buf: &mut Vec<u8>, s: &str) {
 
 pub fn encode_ty(buf: &mut Vec<u8>, ty: &Ty) {
     match ty {
-        Ty::Int => buf.push(1),
-        Ty::Bool => buf.push(2),
+        Ty::Int => buf.push(TY_INT),
+        Ty::Bool => buf.push(TY_BOOL),
         Ty::Str => buf.push(3),
         Ty::Bytes => buf.push(4),
         Ty::Budget => buf.push(5),
@@ -171,17 +179,39 @@ fn encode_ir_compound(buf: &mut Vec<u8>, kind: &IrKind) {
     }
 }
 
+fn encode_int(buf: &mut Vec<u8>, value: i64) {
+    buf.push(IR_INT);
+    buf.extend_from_slice(&value.to_be_bytes());
+}
+
+fn encode_var(buf: &mut Vec<u8>, idx: usize) {
+    buf.push(IR_VAR);
+    push_u32(buf, idx);
+}
+
+fn encode_bool(buf: &mut Vec<u8>, value: bool) {
+    buf.push(IR_BOOL);
+    buf.push(u8::from(value));
+}
+
+fn encode_binary<T>(
+    buf: &mut Vec<u8>,
+    op: BinOp,
+    left: &T,
+    right: &T,
+    encode: impl Fn(&mut Vec<u8>, &T),
+) {
+    buf.push(IR_BINARY);
+    buf.push(op.tag());
+    encode(buf, left);
+    encode(buf, right);
+}
+
 pub fn encode_ir(buf: &mut Vec<u8>, expr: &IrExpr) {
     encode_ty(buf, &expr.ty);
     match &expr.kind {
-        IrKind::IntLit(v) => {
-            buf.push(1);
-            buf.extend_from_slice(&v.to_be_bytes());
-        }
-        IrKind::BoolLit(b) => {
-            buf.push(2);
-            buf.push(u8::from(*b));
-        }
+        IrKind::IntLit(v) => encode_int(buf, *v),
+        IrKind::BoolLit(b) => encode_bool(buf, *b),
         IrKind::StrLit(s) => {
             buf.push(3);
             push_str(buf, s);
@@ -191,23 +221,17 @@ pub fn encode_ir(buf: &mut Vec<u8>, expr: &IrExpr) {
             push_u32(buf, bs.len());
             buf.extend_from_slice(bs);
         }
-        IrKind::Var(idx) => {
-            buf.push(5);
-            push_u32(buf, *idx);
-        }
+        IrKind::Var(idx) => encode_var(buf, *idx),
         IrKind::Unary { op, expr } => {
             buf.push(6);
             buf.push(op.tag());
             encode_ir(buf, expr);
         }
         IrKind::Binary { op, left, right } => {
-            buf.push(7);
-            buf.push(op.tag());
-            encode_ir(buf, left);
-            encode_ir(buf, right);
+            encode_binary(buf, *op, left.as_ref(), right.as_ref(), encode_ir)
         }
         IrKind::Let { value, body } => {
-            buf.push(8);
+            buf.push(IR_LET);
             encode_ir(buf, value);
             encode_ir(buf, body);
         }
@@ -216,12 +240,27 @@ pub fn encode_ir(buf: &mut Vec<u8>, expr: &IrExpr) {
             then_br,
             else_br,
         } => {
-            buf.push(9);
+            buf.push(IR_IF);
             encode_ir(buf, cond);
             encode_ir(buf, then_br);
             encode_ir(buf, else_br);
         }
         other => encode_ir_compound(buf, other),
+    }
+}
+
+fn encode_spend_limit(buf: &mut Vec<u8>, limit: Option<i64>) {
+    buf.push(u8::from(limit.is_some()));
+    if let Some(value) = limit {
+        buf.extend_from_slice(&value.to_be_bytes());
+    }
+}
+
+fn encode_field_bound(buf: &mut Vec<u8>, bound: Option<(i64, i64)>) {
+    buf.push(u8::from(bound.is_some()));
+    if let Some((lo, hi)) = bound {
+        buf.extend_from_slice(&lo.to_be_bytes());
+        buf.extend_from_slice(&hi.to_be_bytes());
     }
 }
 
@@ -239,13 +278,7 @@ pub fn encode_brick_bytes(
     encode_ty(&mut buf, return_ty);
     encode_ir_list(&mut buf, &contract.requires);
     encode_ir_list(&mut buf, &contract.ensures);
-    match contract.spend_limit {
-        Some(lim) => {
-            buf.push(1);
-            buf.extend_from_slice(&lim.to_be_bytes());
-        }
-        None => buf.push(0),
-    }
+    encode_spend_limit(&mut buf, contract.spend_limit);
     encode_ir(&mut buf, body);
     buf
 }
@@ -267,14 +300,7 @@ pub fn encode_schema_bytes(schema: &Schema) -> Vec<u8> {
         for (fname, fty) in &rec.fields {
             push_str(&mut buf, fname);
             encode_ty(&mut buf, fty);
-            match rec.field_bounds.get(fname) {
-                Some((lo, hi)) => {
-                    buf.push(1);
-                    buf.extend_from_slice(&lo.to_be_bytes());
-                    buf.extend_from_slice(&hi.to_be_bytes());
-                }
-                None => buf.push(0),
-            }
+            encode_field_bound(&mut buf, rec.field_bounds.get(fname).copied());
         }
     }
     buf
@@ -376,8 +402,8 @@ impl<'a> Cursor<'a> {
             return Err(CodecErr("Canonical Ty nesting exceeds limit"));
         }
         match self.read_u8()? {
-            1 => Ok(Ty::Int),
-            2 => Ok(Ty::Bool),
+            TY_INT => Ok(Ty::Int),
+            TY_BOOL => Ok(Ty::Bool),
             3 => Ok(Ty::Str),
             4 => Ok(Ty::Bytes),
             5 => Ok(Ty::Budget),
@@ -518,6 +544,46 @@ impl<'a> Cursor<'a> {
         }
     }
 
+    fn read_spend_limit(&mut self) -> Result<Option<i64>, CodecErr> {
+        match self.read_u8()? {
+            0 => Ok(None),
+            1 => Ok(Some(self.read_i64()?)),
+            _ => Err(CodecErr("Invalid spend_limit option byte")),
+        }
+    }
+
+    fn read_field_bound(&mut self, is_int: bool) -> Result<Option<(i64, i64)>, CodecErr> {
+        match self.read_u8()? {
+            0 => Ok(None),
+            1 => {
+                let (lo, hi) = (self.read_i64()?, self.read_i64()?);
+                if lo > hi || !is_int {
+                    return Err(CodecErr("Invalid field range bound in canonical schema"));
+                }
+                Ok(Some((lo, hi)))
+            }
+            _ => Err(CodecErr("Invalid field bound tag in canonical schema")),
+        }
+    }
+
+    fn read_bool(&mut self) -> Result<bool, CodecErr> {
+        match self.read_u8()? {
+            0 => Ok(false),
+            1 => Ok(true),
+            _ => Err(CodecErr("Invalid canonical Bool byte")),
+        }
+    }
+
+    fn read_binary<T>(
+        &mut self,
+        child: impl Fn(&mut Self) -> Result<T, CodecErr>,
+    ) -> Result<(BinOp, T, T), CodecErr> {
+        let op = BinOp::from_tag(self.read_u8()?).ok_or(CodecErr("Unknown BinOp tag"))?;
+        let left = child(self)?;
+        let right = child(self)?;
+        Ok((op, left, right))
+    }
+
     fn read_ir(
         &mut self,
         depth: usize,
@@ -535,18 +601,14 @@ impl<'a> Cursor<'a> {
         let ty = self.read_ty(0)?;
         let tag = self.read_u8()?;
         let kind = match tag {
-            1 => IrKind::IntLit(self.read_i64()?),
-            2 => match self.read_u8()? {
-                0 => IrKind::BoolLit(false),
-                1 => IrKind::BoolLit(true),
-                _ => return Err(CodecErr("Invalid canonical Bool byte")),
-            },
+            IR_INT => IrKind::IntLit(self.read_i64()?),
+            IR_BOOL => IrKind::BoolLit(self.read_bool()?),
             3 => IrKind::StrLit(self.read_str()?),
             4 => {
                 let n = self.read_len(SOURCE_BYTES_MAX)?;
                 IrKind::BytesLit(self.read_slice(n)?.to_vec())
             }
-            5 => IrKind::Var(self.read_u32()?),
+            IR_VAR => IrKind::Var(self.read_u32()?),
             6 => {
                 let op = UnOp::from_tag(self.read_u8()?).ok_or(CodecErr("Unknown UnOp tag"))?;
                 IrKind::Unary {
@@ -554,17 +616,16 @@ impl<'a> Cursor<'a> {
                     expr: Box::new(self.read_ir(depth + 1, callees)?),
                 }
             }
-            7 => {
-                let op = BinOp::from_tag(self.read_u8()?).ok_or(CodecErr("Unknown BinOp tag"))?;
-                let left = Box::new(self.read_ir(depth + 1, callees)?);
-                let right = Box::new(self.read_ir(depth + 1, callees)?);
+            IR_BINARY => {
+                let (op, left, right) =
+                    self.read_binary(|cur| cur.read_ir(depth + 1, callees).map(Box::new))?;
                 IrKind::Binary { op, left, right }
             }
-            8 => IrKind::Let {
+            IR_LET => IrKind::Let {
                 value: Box::new(self.read_ir(depth + 1, callees)?),
                 body: Box::new(self.read_ir(depth + 1, callees)?),
             },
-            9 => IrKind::If {
+            IR_IF => IrKind::If {
                 cond: Box::new(self.read_ir(depth + 1, callees)?),
                 then_br: Box::new(self.read_ir(depth + 1, callees)?),
                 else_br: Box::new(self.read_ir(depth + 1, callees)?),
@@ -618,11 +679,7 @@ fn decode_brick_inner(
     let return_ty = cur.read_ty(0)?;
     let requires = cur.read_ir_list(CLAUSES_MAX, 0, callees)?;
     let ensures = cur.read_ir_list(CLAUSES_MAX, 0, callees)?;
-    let spend_limit = match cur.read_u8()? {
-        0 => None,
-        1 => Some(cur.read_i64()?),
-        _ => return Err(CodecErr("Invalid spend_limit option byte")),
-    };
+    let spend_limit = cur.read_spend_limit()?;
     let body = cur.read_ir(0, callees)?;
     cur.finish()?;
     Ok(DecodedBrickBody {
@@ -678,6 +735,13 @@ fn decode_schema_inner(bytes: &[u8]) -> Result<Schema, CodecErr> {
     let ecount = cur.read_len(ENUMS_MAX)?;
     for _ in 0..ecount {
         let name = cur.read_nonempty_str()?;
+        if schema
+            .enums
+            .last_key_value()
+            .is_some_and(|(prev, _)| prev >= &name)
+        {
+            return Err(CodecErr("Canonical schema enums must be strictly ordered"));
+        }
         let vcount = cur.read_len(VARIANTS_MAX)?;
         if vcount == 0 {
             return Err(CodecErr("Enum cannot have zero variants"));
@@ -691,23 +755,27 @@ fn decode_schema_inner(bytes: &[u8]) -> Result<Schema, CodecErr> {
     let rcount = cur.read_len(RECORDS_MAX)?;
     for _ in 0..rcount {
         let name = cur.read_nonempty_str()?;
+        if schema
+            .records
+            .last_key_value()
+            .is_some_and(|(prev, _)| prev >= &name)
+        {
+            return Err(CodecErr(
+                "Canonical schema records must be strictly ordered",
+            ));
+        }
         let fcount = cur.read_len(FIELDS_MAX)?;
         let mut fields = Vec::with_capacity(fcount);
         let mut bounds = BTreeMap::new();
         for _ in 0..fcount {
             let fname = cur.read_nonempty_str()?;
             let fty = cur.read_ty(0)?;
-            match cur.read_u8()? {
-                0 => {}
-                1 => {
-                    let lo = cur.read_i64()?;
-                    let hi = cur.read_i64()?;
-                    if lo > hi || !matches!(fty, Ty::Int) {
-                        return Err(CodecErr("Invalid field range bound in canonical schema"));
-                    }
-                    bounds.insert(fname.clone(), (lo, hi));
-                }
-                _ => return Err(CodecErr("Invalid field bound tag in canonical schema")),
+            let range = cur.read_field_bound(matches!(fty, Ty::Int))?;
+            if fields.iter().any(|(key, _)| key == &fname) && bounds.get(&fname) != range.as_ref() {
+                return Err(CodecErr("Conflicting bounds for repeated field"));
+            }
+            if let Some(bound) = range {
+                bounds.insert(fname.clone(), bound);
             }
             fields.push((fname, fty));
         }
@@ -799,3 +867,61 @@ mod kani_proofs {
         let _ = cur.read_nonempty_str();
     }
 }
+
+#[cfg(kani)]
+pub mod roundtrip;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nested_types_and_depth_limit() {
+        let mut ty = Ty::Map(Box::new(Ty::Str), Box::new(Ty::Option(Box::new(Ty::Bool))));
+        for depth in 2..=TY_DEPTH_MAX + 1 {
+            let mut bytes = Vec::new();
+            encode_ty(&mut bytes, &ty);
+            if depth > TY_DEPTH_MAX {
+                assert_eq!(decode_ty(&bytes).unwrap_err().code, "C010_CODEC_DECODE");
+                break;
+            }
+            let decoded = decode_ty(&bytes).unwrap();
+            assert_eq!(decoded, ty);
+            let mut again = Vec::new();
+            encode_ty(&mut again, &decoded);
+            assert_eq!(again, bytes);
+            for end in 0..bytes.len() {
+                assert_eq!(
+                    decode_ty(&bytes[..end]).unwrap_err().code,
+                    "C010_CODEC_DECODE"
+                );
+            }
+            again.push(0);
+            assert_eq!(decode_ty(&again).unwrap_err().code, "C010_CODEC_DECODE");
+            ty = Ty::Result(Box::new(Ty::Int), Box::new(ty));
+        }
+    }
+
+    #[test]
+    fn expression_depth_and_invalid_payloads() {
+        let mut bytes = [2, 6, 2].repeat(EXPR_DEPTH_MAX);
+        bytes.extend_from_slice(&[2, 2, 0]);
+        let decoded = decode_ir(&bytes).unwrap();
+        let mut again = Vec::new();
+        encode_ir(&mut again, &decoded);
+        assert_eq!(again, bytes);
+        let too_deep = [&[2, 6, 2][..], &bytes].concat();
+        assert_eq!(decode_ir(&too_deep).unwrap_err().code, "C010_CODEC_DECODE");
+        for bad in [0, 14, 255] {
+            let data = [2, 7, bad, 2, 2, 0, 2, 2, 1];
+            assert_eq!(decode_ir(&data).unwrap_err().code, "C010_CODEC_DECODE");
+        }
+        for bad in [2, 128, 255] {
+            let data = [2, 7, 12, 2, 2, 1, 2, 2, bad];
+            assert_eq!(decode_ir(&data).unwrap_err().code, "C010_CODEC_DECODE");
+        }
+    }
+}
+
+#[cfg(any(test, kani))]
+pub mod scoped;

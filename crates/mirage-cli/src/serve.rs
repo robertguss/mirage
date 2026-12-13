@@ -2,7 +2,7 @@ use crate::commands::{cmd_world_admit_scar, cmd_world_fuzz, cmd_world_rollback, 
 use crate::http::{HttpRequest, HttpResponse, parse_http_request, write_http_response};
 use mirage_core::error::MirageError;
 use mirage_core::json::{JsonVal, parse_json};
-use mirage_world::organism::{CallRequest, OrganismRuntime};
+use mirage_world::organism::{CallRequest, OrganismRuntime, StateInput};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 
@@ -15,6 +15,7 @@ fn json_resp(status: u16, body: JsonVal) -> HttpResponse {
 
 fn err_resp(err: MirageError) -> HttpResponse {
     let status = match err.code.as_str() {
+        "W012_RECOVERY" => 503,
         "E020_REVOKED_CREDENTIAL" => 403,
         "E021_BUDGET_QUOTA" => 429,
         "W007_UNKNOWN_BOX" | "W011_EXCISE_SEQ" => 404,
@@ -23,76 +24,105 @@ fn err_resp(err: MirageError) -> HttpResponse {
     json_resp(status, err.to_json())
 }
 
-fn str_list(jv: &JsonVal, key: &str) -> Vec<String> {
-    jv.get(key)
-        .and_then(|v| v.as_arr())
-        .map(|a| {
-            a.iter()
-                .filter_map(|x| x.as_str().map(String::from))
-                .collect()
-        })
-        .unwrap_or_default()
+fn invalid_dependency(key: &str) -> MirageError {
+    MirageError::new("W014_DEPENDENCY", format!("Invalid {key}"))
 }
 
-fn parse_call_req(slot_id: &str, req: &HttpRequest) -> Result<CallRequest, MirageError> {
+fn key_list(jv: &JsonVal, key: &str) -> Result<Vec<String>, MirageError> {
+    let Some(raw) = jv.get(key) else {
+        return Ok(Vec::new());
+    };
+    raw.as_arr()
+        .ok_or_else(|| invalid_dependency(key))?
+        .iter()
+        .map(|x| {
+            x.as_str()
+                .map(String::from)
+                .ok_or_else(|| invalid_dependency(key))
+        })
+        .collect()
+}
+
+fn input_index(v: &JsonVal) -> Result<usize, MirageError> {
+    v.as_i64()
+        .and_then(|n| usize::try_from(n).ok())
+        .ok_or_else(|| invalid_dependency("state argument index"))
+}
+
+fn state_inputs(jv: &JsonVal) -> Result<Vec<StateInput>, MirageError> {
+    let Some(raw) = jv.get("state_inputs") else {
+        return Ok(Vec::new());
+    };
+    let invalid = || invalid_dependency("state_inputs");
+    raw.as_arr()
+        .ok_or_else(invalid)?
+        .iter()
+        .map(|binding| {
+            Ok(StateInput {
+                index: input_index(binding.get("index").ok_or_else(invalid)?)?,
+                key: binding
+                    .get("key")
+                    .and_then(JsonVal::as_str)
+                    .ok_or_else(invalid)?
+                    .to_string(),
+            })
+        })
+        .collect()
+}
+
+fn parse_call_req(
+    slot_id: &str,
+    req: &HttpRequest,
+) -> Result<(CallRequest, Vec<StateInput>), MirageError> {
     let jv = if req.body.trim().is_empty() {
         JsonVal::obj(vec![])
     } else {
         parse_json(&req.body)?
     };
-    if let Some(arr) = jv.as_arr() {
-        let cred_id = req.headers.get("x-cred-id").cloned();
-        return Ok(CallRequest {
-            slot_id: slot_id.to_string(),
-            args: arr.to_vec(),
-            cred_id,
-            budget_cost: 0,
-            state_key: None,
-            read_keys: Vec::new(),
-            write_keys: Vec::new(),
-            state_arg_index: None,
-            record_wal: true,
-        });
-    }
     let args = jv
-        .get("args")
-        .and_then(|v| v.as_arr())
-        .map(|a| a.to_vec())
+        .as_arr()
+        .or_else(|| jv.get("args").and_then(JsonVal::as_arr))
         .unwrap_or_default();
     let cred_id = jv
         .get("cred_id")
-        .and_then(|v| v.as_str())
+        .and_then(JsonVal::as_str)
         .map(String::from)
         .or_else(|| req.headers.get("x-cred-id").cloned());
-    let state_arg_index = jv
-        .get("state_arg_index")
-        .and_then(|v| v.as_i64())
-        .and_then(|n| usize::try_from(n).ok());
-    Ok(CallRequest {
+    let state_key = match jv.get("state_key") {
+        None | Some(JsonVal::Null) => None,
+        Some(v) => Some(
+            v.as_str()
+                .ok_or_else(|| invalid_dependency("state_key"))?
+                .to_string(),
+        ),
+    };
+    let state_arg_index = match jv.get("state_arg_index") {
+        None | Some(JsonVal::Null) => None,
+        Some(v) => Some(input_index(v)?),
+    };
+    let call = CallRequest {
         slot_id: slot_id.to_string(),
-        args,
+        args: args.to_vec(),
         cred_id,
         budget_cost: jv.get("budget_cost").and_then(|v| v.as_i64()).unwrap_or(0),
-        state_key: jv
-            .get("state_key")
-            .and_then(|v| v.as_str())
-            .map(String::from),
-        read_keys: str_list(&jv, "read_keys"),
-        write_keys: str_list(&jv, "write_keys"),
+        state_key,
+        read_keys: key_list(&jv, "read_keys")?,
+        write_keys: key_list(&jv, "write_keys")?,
         state_arg_index,
         record_wal: jv
             .get("record_wal")
             .and_then(|v| v.as_bool())
             .unwrap_or(true),
-    })
+    };
+    Ok((call, state_inputs(&jv)?))
 }
 
 fn handle_slot_call(rt: &mut OrganismRuntime, slot_id: &str, req: &HttpRequest) -> HttpResponse {
-    let call = match parse_call_req(slot_id, req) {
+    let (call, inputs) = match parse_call_req(slot_id, req) {
         Ok(c) => c,
         Err(e) => return err_resp(e),
     };
-    match rt.call_slot(&call) {
+    match rt.call_slot_with_inputs(&call, &inputs) {
         Ok(out) => json_resp(
             200,
             JsonVal::obj(vec![
@@ -104,6 +134,7 @@ fn handle_slot_call(rt: &mut OrganismRuntime, slot_id: &str, req: &HttpRequest) 
                         .unwrap_or(JsonVal::Null),
                 ),
                 ("output", out.output),
+                ("dependencies", out.dependencies),
                 ("fuel_used", JsonVal::Int(out.fuel_used as i64)),
                 ("elapsed_us", JsonVal::Int(out.elapsed_us as i64)),
             ]),
@@ -174,10 +205,12 @@ fn handle_swap_and_fuzz(
             let z3 = jv.get("z3").and_then(|v| v.as_bool()).unwrap_or(true);
             Some(match cmd_world_swap(world_dir, box_id, source, z3) {
                 Ok(res) => {
-                    let _ = rt.emit_trace(
+                    if let Err(e) = rt.emit_trace(
                         "STAGE",
                         JsonVal::obj(vec![("box", JsonVal::Str(box_id.to_string()))]),
-                    );
+                    ) {
+                        return Some(err_resp(e));
+                    }
                     json_resp(200, res)
                 }
                 Err(e) => err_resp(e),
@@ -193,8 +226,8 @@ fn handle_swap_and_fuzz(
             Some(match cmd_world_fuzz(world_dir, seeds, box_f) {
                 Ok(res) => {
                     let ok = res.get("ok").and_then(|v| v.as_bool()).unwrap_or(false);
-                    if ok {
-                        let _ = rt.emit_trace("FUZZ_PASS", JsonVal::obj(vec![]));
+                    if ok && let Err(e) = rt.emit_trace("FUZZ_PASS", JsonVal::obj(vec![])) {
+                        return Some(err_resp(e));
                     }
                     json_resp(if ok { 200 } else { 400 }, res)
                 }
@@ -217,7 +250,9 @@ fn handle_lifecycle_control(
         ("POST", "/api/_mirage/commit") => Some(res_resp(rt.commit_live())),
         ("POST", "/api/_mirage/rollback") => Some(match cmd_world_rollback(world_dir) {
             Ok(res) => {
-                let _ = rt.emit_trace("ROLLBACK_DRAFT", JsonVal::obj(vec![]));
+                if let Err(e) = rt.emit_trace("ROLLBACK_DRAFT", JsonVal::obj(vec![])) {
+                    return Some(err_resp(e));
+                }
                 json_resp(200, res)
             }
             Err(e) => err_resp(e),
@@ -231,10 +266,12 @@ fn handle_lifecycle_control(
                         .and_then(|v| v.as_str())
                         .unwrap_or("")
                         .to_string();
-                    let _ = rt.emit_trace(
+                    if let Err(e) = rt.emit_trace(
                         "ADMIT_SCAR",
                         JsonVal::obj(vec![("scar_id", JsonVal::Str(sid))]),
-                    );
+                    ) {
+                        return Some(err_resp(e));
+                    }
                     json_resp(200, res)
                 }
                 Err(e) => err_resp(e),
@@ -244,14 +281,17 @@ fn handle_lifecycle_control(
     }
 }
 
-fn handle_admin_routes(rt: &mut OrganismRuntime, req: &HttpRequest) -> Option<HttpResponse> {
+fn handle_admin_routes(
+    rt: &mut OrganismRuntime,
+    req: &HttpRequest,
+) -> Option<(HttpResponse, bool)> {
     match (req.method.as_str(), req.path.as_str()) {
-        ("GET", "/api/_mirage/status") => Some(res_resp(rt.status_json())),
-        (_, "/api/_mirage/state") => Some(handle_state_endpoint(rt, req)),
+        ("GET", "/api/_mirage/status") => Some((res_resp(rt.status_json()), false)),
+        (_, "/api/_mirage/state") => Some((handle_state_endpoint(rt, req), false)),
         ("POST", "/api/_mirage/revoke") => {
             let jv = body_json(req);
             let cid = jv.get("cred_id").and_then(|v| v.as_str()).unwrap_or("");
-            Some(res_resp(rt.revoke_cred(cid)))
+            Some((res_resp(rt.revoke_cred(cid)), false))
         }
         ("POST", "/api/_mirage/excise") => {
             let jv = body_json(req);
@@ -260,7 +300,15 @@ fn handle_admin_routes(rt: &mut OrganismRuntime, req: &HttpRequest) -> Option<Ht
                 .and_then(|v| v.as_i64())
                 .and_then(|n| u64::try_from(n).ok())
                 .unwrap_or(0);
-            Some(res_resp(rt.excise_event(seq)))
+            Some(
+                match rt.excise_with_assertion(seq, jv.get("forbidden_assertion")) {
+                    Ok(v) => (json_resp(200, v), false),
+                    Err(e) => {
+                        let stop = e.code == "W012_RECOVERY";
+                        (err_resp(e), stop)
+                    }
+                },
+            )
         }
         ("POST", "/api/_mirage/check_noninterference") => {
             let jv = body_json(req);
@@ -275,7 +323,7 @@ fn handle_admin_routes(rt: &mut OrganismRuntime, req: &HttpRequest) -> Option<Ht
                 .and_then(|v| v.as_arr())
                 .map(|a| a.to_vec())
                 .unwrap_or_default();
-            Some(res_resp(rt.check_noninterference(slot, &a1, &a2)))
+            Some((res_resp(rt.check_noninterference(slot, &a1, &a2)), false))
         }
         _ => None,
     }
@@ -287,28 +335,40 @@ fn handle_request(
     req: &HttpRequest,
 ) -> (HttpResponse, bool) {
     if req.method == "POST" && req.path == "/api/_mirage/shutdown" {
-        let body = JsonVal::obj(vec![
-            ("ok", JsonVal::Bool(true)),
-            ("shutdown", JsonVal::Bool(true)),
-        ]);
-        return (json_resp(200, body), true);
+        return (
+            json_resp(
+                200,
+                JsonVal::obj(vec![
+                    ("ok", JsonVal::Bool(true)),
+                    ("shutdown", JsonVal::Bool(true)),
+                ]),
+            ),
+            true,
+        );
     }
-    if let Some(resp) = handle_admin_routes(rt, req) {
-        return (resp, false);
+    if let Some(res) = handle_admin_routes(rt, req) {
+        return res;
     }
     if let Some(resp) = handle_lifecycle_control(rt, world_dir, req) {
-        return (resp, false);
+        let stop = resp.status == 503;
+        return (resp, stop);
     }
     if req.method == "POST"
         && let Some(slot_id) = req.path.strip_prefix("/api/call/")
     {
         return (handle_slot_call(rt, slot_id, req), false);
     }
-    let err = MirageError::new(
-        "SRV404_ROUTE",
-        format!("Unknown route {} {}", req.method, req.path),
-    );
-    (json_resp(404, err.to_json()), false)
+    (
+        json_resp(
+            404,
+            MirageError::new(
+                "SRV404_ROUTE",
+                format!("Unknown route {} {}", req.method, req.path),
+            )
+            .to_json(),
+        ),
+        false,
+    )
 }
 
 pub fn run_serve(

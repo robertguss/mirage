@@ -10,7 +10,7 @@ def tyContainsPii (s : Schema) : Nat → Ty → Bool
   | _ + 1, .pii _ => true
   | d + 1, .option t => tyContainsPii s d t
   | d + 1, .result a b => tyContainsPii s d a || tyContainsPii s d b
-  | d + 1, .list t => tyContainsPii s d t
+  | d + 1, .list t | d + 1, .map _ t => tyContainsPii s d t
   | d + 1, .trusted t => tyContainsPii s d t
   | d + 1, .untrusted t => tyContainsPii s d t
   | d + 1, .record rn =>
@@ -24,7 +24,7 @@ def tyContainsUntrusted (s : Schema) : Nat → Ty → Bool
   | _ + 1, .untrusted _ => true
   | d + 1, .option t => tyContainsUntrusted s d t
   | d + 1, .result a b => tyContainsUntrusted s d a || tyContainsUntrusted s d b
-  | d + 1, .list t => tyContainsUntrusted s d t
+  | d + 1, .list t | d + 1, .map _ t => tyContainsUntrusted s d t
   | d + 1, .trusted t => tyContainsUntrusted s d t
   | d + 1, .pii t => tyContainsUntrusted s d t
   | d + 1, .record rn =>
@@ -38,7 +38,7 @@ def tyContainsTrusted (s : Schema) : Nat → Ty → Bool
   | _ + 1, .trusted _ => true
   | d + 1, .option t => tyContainsTrusted s d t
   | d + 1, .result a b => tyContainsTrusted s d a || tyContainsTrusted s d b
-  | d + 1, .list t => tyContainsTrusted s d t
+  | d + 1, .list t | d + 1, .map _ t => tyContainsTrusted s d t
   | d + 1, .untrusted t => tyContainsTrusted s d t
   | d + 1, .pii t => tyContainsTrusted s d t
   | d + 1, .record rn =>
@@ -52,7 +52,7 @@ def tyContainsBudget (s : Schema) : Nat → Ty → Bool
   | _ + 1, .budget => true
   | d + 1, .option t => tyContainsBudget s d t
   | d + 1, .result a b => tyContainsBudget s d a || tyContainsBudget s d b
-  | d + 1, .list t => tyContainsBudget s d t
+  | d + 1, .list t | d + 1, .map _ t => tyContainsBudget s d t
   | d + 1, .trusted t => tyContainsBudget s d t
   | d + 1, .untrusted t => tyContainsBudget s d t
   | d + 1, .pii t => tyContainsBudget s d t
@@ -194,7 +194,7 @@ def verifyExhaustive (s : Schema) (scrTy : Ty) (seen : List String) : Except Err
 
 mutual
 def exprDepth : Expr → Nat
-  | .intLit _ | .boolLit _ | .strLit _ | .var _ | .enumLit _ _ | .optionNone => 1
+  | .intLit _ | .boolLit _ | .strLit _ | .bytesLit _ | .var _ | .enumLit _ _ | .optionNone => 1
   | .unary _ e | .fieldAccess e _ | .resultOk e | .resultErr e | .optionSome e => 1 + exprDepth e
   | .binary _ l r | .letE _ _ l r => 1 + max (exprDepth l) (exprDepth r)
   | .ifE c t e => 1 + max (exprDepth c) (max (exprDepth t) (exprDepth e))
@@ -237,21 +237,21 @@ def checkMatchArmsAux (s : Schema)
     if seen.contains tag then .error .T006_DUPLICATE_ARM
     else do
       let armOut ← go st1 armBody resTy
-      let stAfterPop ← match pushed with
+      let stAfterPop ← (match pushed with
         | none => .ok armOut.state
         | some (bid, isBud) =>
           let popped := armOut.state.popBinding
           if isBud && !popped.isConsumed bid then .error .L002_BUDGET_LEAKED
-          else .ok popped
-      let nextResTy ← match resTy with
+          else .ok popped)
+      let nextResTy ← (match resTy with
         | some rt => do checkAssignable s armOut.ty rt; .ok rt
-        | none => .ok armOut.ty
+        | none => .ok armOut.ty)
       let outer := outerConsumed stAfterPop saved
-      let nextFirst ← match firstOuter with
+      let nextFirst ← (match firstOuter with
         | some fc =>
           if !sameIdSet fc outer then .error .L003_BUDGET_BRANCH_MISMATCH
           else .ok fc
-        | none => .ok outer
+        | none => .ok outer)
       checkMatchArmsAux s go scr saved { stAfterPop with consumed := nextFirst } rest (tag :: seen)
         (some nextResTy) (some nextFirst)
         (unt || armOut.untrustedTaint) (pii || armOut.piiTaint)
@@ -330,6 +330,7 @@ def checkExprAux (s : Schema) : Nat → CheckState → Expr → Option Ty → Ex
     match e with
     | .intLit v => .ok (CheckOut.pure (.intLit v) .int st)
     | .boolLit b => .ok (CheckOut.pure (.boolLit b) .bool st)
+    | .bytesLit bs => .ok (CheckOut.pure (.bytesLit bs) .bytes st)
     | .strLit str => .ok (CheckOut.pure (.strLit str) .str st)
     | .var name =>
       match st.lookup name with
@@ -633,7 +634,7 @@ def checkExprAux (s : Schema) : Nat → CheckState → Expr → Option Ty → Ex
       | .untrustedLen, [a] => do
         let sub ← go st a none
         match sub.ty with
-        | .untrusted .str =>
+        | .untrusted .str | .untrusted .bytes =>
           .ok { ir := .builtin op [sub.ir], ty := .int, untrustedTaint := true,
                 piiTaint := sub.piiTaint, didSpend := sub.didSpend,
                 usedPrivSink := sub.usedPrivSink, state := sub.state }
@@ -672,7 +673,7 @@ def checkExprAux (s : Schema) : Nat → CheckState → Expr → Option Ty → Ex
       | .piiLen, [a] => do
         let sub ← go st a none
         match sub.ty with
-        | .pii .str =>
+        | .pii .str | .pii .bytes =>
           .ok { ir := .builtin op [sub.ir], ty := .pii .int, untrustedTaint := sub.untrustedTaint,
                 piiTaint := true, didSpend := sub.didSpend, usedPrivSink := sub.usedPrivSink, state := sub.state }
         | _ => .error .T001_TYPE_MISMATCH
@@ -681,7 +682,7 @@ def checkExprAux (s : Schema) : Nat → CheckState → Expr → Option Ty → Ex
         match oa.ty with
         | .pii inner =>
           match inner with
-          | .int | .str | .bool => do
+          | .int | .str | .bytes | .bool => do
             let ob ← go oa.state b (some oa.ty); checkAssignable s ob.ty oa.ty
             .ok { ir := .builtin op [oa.ir, ob.ir], ty := .pii .bool,
                   untrustedTaint := oa.untrustedTaint || ob.untrustedTaint, piiTaint := true,
@@ -712,6 +713,63 @@ def checkExprAux (s : Schema) : Nat → CheckState → Expr → Option Ty → Ex
       | .budgetClose, [a] => do
         let o ← go st a (some .budget); checkAssignable s o.ty .budget
         .ok (CheckOut.fromSub (.builtin op [o.ir]) .int o)
+      | .bytesLen, [a] => do
+        let o ← go st a (some .bytes); checkAssignable s o.ty .bytes
+        .ok (CheckOut.fromSub (.builtin op [o.ir]) .int o)
+      | .bytesGet, [a, b] => do
+        let oa ← go st a (some .bytes); checkAssignable s oa.ty .bytes
+        let ob ← go oa.state b (some .int); checkAssignable s ob.ty .int
+        .ok (CheckOut.fromTwo (.builtin op [oa.ir, ob.ir]) .int oa ob)
+      | .bytesEq, [a, b] => do
+        let oa ← go st a (some .bytes); checkAssignable s oa.ty .bytes
+        let ob ← go oa.state b (some .bytes); checkAssignable s ob.ty .bytes
+        .ok (CheckOut.fromTwo (.builtin op [oa.ir, ob.ir]) .bool oa ob)
+      | .mapEmpty, [] =>
+        match expected with
+        | some (.map key el) => .ok (CheckOut.pure (.builtin op []) (.map key el) st)
+        | _ => .error .T010_RESULT_TYPE_NEEDED
+      | .mapLen, [a] => do
+        let oa ← go st a none
+        match oa.ty with
+        | .map _ _ => do
+          .ok (CheckOut.fromSub (.builtin op [oa.ir]) .int oa)
+        | _ => .error .T001_TYPE_MISMATCH
+      | .mapKeys, [a] => do
+        let oa ← go st a none
+        match oa.ty with
+        | .map key _ => do
+          .ok (CheckOut.fromSub (.builtin op [oa.ir]) (.list key.ty) oa)
+        | _ => .error .T001_TYPE_MISMATCH
+      | .mapContains, [a, b] => do
+        let oa ← go st a none
+        match oa.ty with
+        | .map key _ => do
+          let ob ← go oa.state b (some key.ty); checkAssignable s ob.ty key.ty
+          .ok (CheckOut.fromTwo (.builtin op [oa.ir, ob.ir]) .bool oa ob)
+        | _ => .error .T001_TYPE_MISMATCH
+      | .mapLookup, [a, b] => do
+        let oa ← go st a none
+        match oa.ty with
+        | .map key el => do
+          let ob ← go oa.state b (some key.ty); checkAssignable s ob.ty key.ty
+          .ok (CheckOut.fromTwo (.builtin op [oa.ir, ob.ir]) (.option el) oa ob)
+        | _ => .error .T001_TYPE_MISMATCH
+      | .mapPut, [a, b, c] => do
+        let oa ← go st a none
+        match oa.ty with
+        | .map key el => do
+          let ob ← go oa.state b (some key.ty); checkAssignable s ob.ty key.ty
+          let oc ← go ob.state c (some el); checkAssignable s oc.ty el
+          .ok (CheckOut.fromThree (.builtin op [oa.ir, ob.ir, oc.ir]) (.map key el) oa ob oc)
+        | _ => .error .T001_TYPE_MISMATCH
+      | .mapGet, [a, b, c] => do
+        let oa ← go st a none
+        match oa.ty with
+        | .map key el => do
+          let ob ← go oa.state b (some key.ty); checkAssignable s ob.ty key.ty
+          let oc ← go ob.state c (some el); checkAssignable s oc.ty el
+          .ok (CheckOut.fromThree (.builtin op [oa.ir, ob.ir, oc.ir]) el oa ob oc)
+        | _ => .error .T001_TYPE_MISMATCH
       | _, _ => .error .T011_ARITY
 
 def checkExpr (s : Schema) (st : CheckState) (e : Expr) (expected : Option Ty) : Except ErrCode CheckOut :=
