@@ -1,11 +1,13 @@
 use mirage_cli::commands::{
-    cmd_world_commit, cmd_world_fuzz, cmd_world_init, cmd_world_rollback, cmd_world_swap,
+    cmd_world_clone, cmd_world_commit, cmd_world_diff_reality, cmd_world_fuzz, cmd_world_init,
+    cmd_world_rollback, cmd_world_swap,
 };
 use mirage_cli::serve::validate_bind_auth;
 use mirage_core::json::JsonVal;
 use mirage_lang::checker::{CheckOptions, check_source};
 use mirage_world::eval::{Value, eval_brick};
 use mirage_world::organism::{CallRequest, OrganismRuntime};
+use mirage_z3::rule_audit::audit_brick_rules;
 use mirage_z3::verify::{VerifyReport, verify_brick_z3};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -744,4 +746,101 @@ fn serve_enforces_non_loopback_auth_and_admin_token() {
     assert!(stop.starts_with("HTTP/1.1 200"));
     handle.join().unwrap().unwrap();
     fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn rule_audit_rejects_vacuous_ensures_without_overflow_false_kill() {
+    let weak = "brick f(x: Int) -> Int ensures true { x }";
+    let m_weak = check_source(weak, None, None, &CheckOptions::default()).unwrap();
+    let err = audit_brick_rules(&m_weak.bricks["f"], &m_weak.schema, &m_weak.bricks).unwrap_err();
+    assert_eq!(err.code, "R001_WEAK_SPEC");
+    assert!(err.message.contains("M_OFF_BY_ONE"));
+
+    let strong = "brick f(x: Int) -> Int ensures result == x { x }";
+    let m_strong = check_source(strong, None, None, &CheckOptions::default()).unwrap();
+    let rep = audit_brick_rules(&m_strong.bricks["f"], &m_strong.schema, &m_strong.bricks).unwrap();
+    assert!(rep.ok);
+    assert_eq!(rep.mutants_killed, rep.mutants_total);
+}
+
+#[test]
+fn clone_scrub_pii_preserves_int_bounds_and_replayability() {
+    let src = std::env::temp_dir().join(format!("mirage_scrub_src_{}", std::process::id()));
+    let dst = std::env::temp_dir().join(format!("mirage_scrub_dst_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&src);
+    let _ = fs::remove_dir_all(&dst);
+    let schema = "record Age { years: Int[18..=99] } record Patient { ssn: Pii<Int>, age: Pii<Age>, name: Pii<Str>, vip: Pii<Bool>, ward: Int }";
+    let brick = "brick admit(p: Patient) -> Str { redact_pii(p.name) }";
+    cmd_world_init(&src, schema, &[("admit".into(), brick.into())]).unwrap();
+
+    let patient = JsonVal::obj(vec![
+        ("ssn", JsonVal::Int(123456789)),
+        ("age", JsonVal::obj(vec![("years", JsonVal::Int(42))])),
+        ("name", JsonVal::Str("Alice Secret".into())),
+        ("vip", JsonVal::Bool(true)),
+        ("ward", JsonVal::Int(7)),
+    ]);
+    let mut rt = OrganismRuntime::open(&src, 100, None).unwrap();
+    rt.set_state_key("p1".into(), patient.clone()).unwrap();
+    rt.call_slot(&CallRequest {
+        slot_id: "admit".into(),
+        args: vec![patient],
+        cred_id: None,
+        budget_cost: 0,
+        state_key: None,
+        read_keys: vec![],
+        write_keys: vec![],
+        state_arg_index: None,
+        record_wal: true,
+    })
+    .unwrap();
+    drop(rt);
+
+    let rep = cmd_world_clone(&src, &dst, true).unwrap();
+    assert_eq!(rep.get("ok"), Some(&JsonVal::Bool(true)));
+    let dst_store = mirage_world::cas::WorldStore::open(&dst);
+    let snap = dst_store.load_snapshot().unwrap();
+    let p1 = snap.get("p1").unwrap();
+    let ssn = p1
+        .get("ssn")
+        .and_then(JsonVal::as_i64)
+        .expect("Pii<Int> stays Int");
+    assert_ne!(ssn, 123456789);
+    let years = p1
+        .get("age")
+        .and_then(|a| a.get("years"))
+        .and_then(JsonVal::as_i64)
+        .expect("bounded nested Pii<Age>.years stays Int");
+    assert!((18..=99).contains(&years));
+    let name = p1
+        .get("name")
+        .and_then(JsonVal::as_str)
+        .expect("Pii<Str> stays Str");
+    assert!(name.starts_with("[SCRUBBED_PII_"));
+    assert!(p1.get("vip").and_then(JsonVal::as_bool).is_some());
+    assert_eq!(p1.get("ward"), Some(&JsonVal::Int(7)));
+
+    let diff = cmd_world_diff_reality(&dst, Some("admit"), false).unwrap();
+    let wal_diff = diff.get("wal_diff").unwrap();
+    assert_eq!(wal_diff.get("total_replayed"), Some(&JsonVal::Int(1)));
+    assert_eq!(wal_diff.get("changed"), Some(&JsonVal::Int(0)));
+    let mut dst_rt = OrganismRuntime::open(&dst, 100, None).unwrap();
+    assert_eq!(dst_rt.wal.len(), 1);
+    let scrubbed_args = dst_rt.wal[0].args.clone();
+    let replayed = dst_rt
+        .call_slot(&CallRequest {
+            slot_id: "admit".into(),
+            args: scrubbed_args,
+            cred_id: None,
+            budget_cost: 0,
+            state_key: None,
+            read_keys: vec![],
+            write_keys: vec![],
+            state_arg_index: None,
+            record_wal: false,
+        })
+        .unwrap();
+    assert_eq!(replayed.output, JsonVal::Str("[REDACTED]".into()));
+    let _ = fs::remove_dir_all(&src);
+    let _ = fs::remove_dir_all(&dst);
 }

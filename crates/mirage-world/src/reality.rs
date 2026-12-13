@@ -252,45 +252,259 @@ fn load_jsonl_file(path: &Path) -> Result<Vec<JsonVal>, MirageError> {
     Ok(out)
 }
 
-fn collect_pii_field_names(schema: &Schema) -> BTreeSet<String> {
-    let mut pii_fields = BTreeSet::new();
+type FieldSpecs = BTreeMap<String, Vec<(Ty, Option<(i64, i64)>)>>;
+
+fn collect_pii_field_specs(schema: &Schema) -> (BTreeSet<String>, FieldSpecs) {
+    let mut names = BTreeSet::new();
+    let mut specs: FieldSpecs = BTreeMap::new();
     for rdef in schema.records.values() {
         for (fname, fty) in &rdef.fields {
             if fty.contains_pii(schema) {
-                pii_fields.insert(fname.clone());
+                names.insert(fname.clone());
+                specs
+                    .entry(fname.clone())
+                    .or_default()
+                    .push((fty.clone(), rdef.field_bound(fname)));
             }
         }
     }
-    pii_fields
+    (names, specs)
 }
 
-fn scrub_token(raw: &JsonVal) -> JsonVal {
+fn scrub_hash_u64(raw: &JsonVal) -> (String, u64) {
     let compact = raw.to_compact_string();
     let digest = domain_hash_hex("mirage.pii.scrub.v1", compact.as_bytes());
-    JsonVal::Str(format!("[SCRUBBED_PII_{}]", &digest[..8]))
+    let val = u64::from_str_radix(&digest[..16], 16).unwrap_or(0);
+    (digest, val)
 }
 
-fn scrub_json_by_fields(jv: &JsonVal, pii_fields: &BTreeSet<String>, count: &mut usize) -> JsonVal {
+fn map_int_to_range(hash: u64, bound: Option<(i64, i64)>) -> i64 {
+    let (lo, hi) = bound.unwrap_or((0, 999_999));
+    if lo >= hi {
+        return lo;
+    }
+    let span = (i128::from(hi) - i128::from(lo)) as u128 + 1;
+    let offset = (u128::from(hash) % span) as i128;
+    (i128::from(lo) + offset) as i64
+}
+
+fn scrub_pii_leaf(
+    raw: &JsonVal,
+    ty: &Ty,
+    bound: Option<(i64, i64)>,
+    schema: &Schema,
+    count: &mut usize,
+) -> JsonVal {
+    *count += 1;
+    let (digest, hash) = scrub_hash_u64(raw);
+    match ty {
+        Ty::Int | Ty::Budget => JsonVal::Int(map_int_to_range(hash, bound)),
+        Ty::Bool => JsonVal::Bool((hash & 1) == 1),
+        Ty::Enum(en) => schema
+            .enums
+            .get(en)
+            .filter(|ed| !ed.variants.is_empty())
+            .map(|ed| JsonVal::Str(ed.variants[(hash as usize) % ed.variants.len()].clone()))
+            .unwrap_or_else(|| JsonVal::Str(format!("[SCRUBBED_PII_{}]", &digest[..8]))),
+        Ty::Bytes => JsonVal::Str(format!("scrub_{}", &digest[..8])),
+        _ => JsonVal::Str(format!("[SCRUBBED_PII_{}]", &digest[..8])),
+    }
+}
+
+fn scrub_by_ty(
+    jv: &JsonVal,
+    ty: &Ty,
+    bound: Option<(i64, i64)>,
+    schema: &Schema,
+    in_pii: bool,
+    count: &mut usize,
+) -> JsonVal {
+    match ty {
+        Ty::Pii(inner) => scrub_by_ty(jv, inner, bound, schema, true, count),
+        Ty::Trusted(inner) | Ty::Untrusted(inner) => {
+            scrub_by_ty(jv, inner, bound, schema, in_pii, count)
+        }
+        Ty::Record(rname) => scrub_record_by_ty(jv, rname, schema, in_pii, count),
+        Ty::Option(inner) => match jv {
+            JsonVal::Null => JsonVal::Null,
+            other => match other.get("some") {
+                Some(sv) => JsonVal::obj(vec![(
+                    "some",
+                    scrub_by_ty(sv, inner, bound, schema, in_pii, count),
+                )]),
+                None => scrub_by_ty(other, inner, bound, schema, in_pii, count),
+            },
+        },
+        Ty::Result(ok_t, err_t) => match jv.as_obj() {
+            Some(obj) if obj.contains_key("ok") => JsonVal::obj(vec![(
+                "ok",
+                scrub_by_ty(&obj["ok"], ok_t, None, schema, in_pii, count),
+            )]),
+            Some(obj) if obj.contains_key("err") => JsonVal::obj(vec![(
+                "err",
+                scrub_by_ty(&obj["err"], err_t, None, schema, in_pii, count),
+            )]),
+            _ => jv.clone(),
+        },
+        Ty::List(el) => match jv.as_arr() {
+            Some(xs) => JsonVal::Arr(
+                xs.iter()
+                    .map(|x| scrub_by_ty(x, el, None, schema, in_pii, count))
+                    .collect(),
+            ),
+            None => jv.clone(),
+        },
+        Ty::Map(_, vt) => match jv.as_obj() {
+            Some(map) => JsonVal::Obj(
+                map.iter()
+                    .map(|(k, v)| (k.clone(), scrub_by_ty(v, vt, None, schema, in_pii, count)))
+                    .collect(),
+            ),
+            None => jv.clone(),
+        },
+        _ if in_pii => scrub_pii_leaf(jv, ty, bound, schema, count),
+        _ => jv.clone(),
+    }
+}
+
+fn scrub_record_by_ty(
+    jv: &JsonVal,
+    rname: &str,
+    schema: &Schema,
+    in_pii: bool,
+    count: &mut usize,
+) -> JsonVal {
+    let (Some(obj), Some(rdef)) = (jv.as_obj(), schema.records.get(rname)) else {
+        return jv.clone();
+    };
+    let mut out = BTreeMap::new();
+    for (k, v) in obj {
+        if let Some((_, fty)) = rdef.fields.iter().find(|(fnm, _)| fnm == k) {
+            let b = rdef.field_bound(k);
+            out.insert(k.clone(), scrub_by_ty(v, fty, b, schema, in_pii, count));
+        } else {
+            out.insert(k.clone(), v.clone());
+        }
+    }
+    JsonVal::Obj(out)
+}
+
+fn match_record_for_obj<'a>(
+    map: &BTreeMap<String, JsonVal>,
+    schema: &'a Schema,
+) -> Option<&'a str> {
+    if map.is_empty() {
+        return None;
+    }
+    for (rname, rdef) in &schema.records {
+        if rdef.fields.len() == map.len() && rdef.fields.iter().all(|(f, _)| map.contains_key(f)) {
+            return Some(rname.as_str());
+        }
+    }
+    None
+}
+
+fn unwrap_pii(mut t: &Ty) -> &Ty {
+    while let Ty::Pii(i) | Ty::Trusted(i) | Ty::Untrusted(i) = t {
+        t = i;
+    }
+    t
+}
+
+fn pick_field_spec<'a>(
+    v: &JsonVal,
+    candidates: &'a [(Ty, Option<(i64, i64)>)],
+) -> &'a (Ty, Option<(i64, i64)>) {
+    candidates
+        .iter()
+        .find(|(ty, _)| {
+            matches!(
+                (v, unwrap_pii(ty)),
+                (JsonVal::Int(_), Ty::Int | Ty::Budget)
+                    | (JsonVal::Bool(_), Ty::Bool)
+                    | (JsonVal::Str(_), Ty::Str | Ty::Bytes | Ty::Enum(_))
+                    | (JsonVal::Arr(_), Ty::List(_))
+                    | (
+                        JsonVal::Obj(_),
+                        Ty::Record(_) | Ty::Map(_, _) | Ty::Result(_, _)
+                    )
+                    | (_, Ty::Option(_))
+            )
+        })
+        .unwrap_or(&candidates[0])
+}
+
+fn scrub_untyped_json(
+    jv: &JsonVal,
+    specs: &FieldSpecs,
+    schema: &Schema,
+    count: &mut usize,
+) -> JsonVal {
     match jv {
         JsonVal::Obj(map) => {
+            if let Some(rname) = match_record_for_obj(map, schema) {
+                return scrub_record_by_ty(jv, rname, schema, false, count);
+            }
             let mut out = BTreeMap::new();
             for (k, v) in map {
-                if pii_fields.contains(k) {
-                    *count += 1;
-                    out.insert(k.clone(), scrub_token(v));
+                if let Some(cands) = specs.get(k) {
+                    let (ty, bound) = pick_field_spec(v, cands);
+                    out.insert(k.clone(), scrub_by_ty(v, ty, *bound, schema, false, count));
                 } else {
-                    out.insert(k.clone(), scrub_json_by_fields(v, pii_fields, count));
+                    out.insert(k.clone(), scrub_untyped_json(v, specs, schema, count));
                 }
             }
             JsonVal::Obj(out)
         }
         JsonVal::Arr(xs) => JsonVal::Arr(
             xs.iter()
-                .map(|x| scrub_json_by_fields(x, pii_fields, count))
+                .map(|x| scrub_untyped_json(x, specs, schema, count))
                 .collect(),
         ),
         other => other.clone(),
     }
+}
+
+fn scrub_wal_entry(
+    entry: &JsonVal,
+    slots: &BTreeMap<String, CanonicalBrick>,
+    specs: &FieldSpecs,
+    schema: &Schema,
+    count: &mut usize,
+) -> JsonVal {
+    let Some(map) = entry.as_obj() else {
+        return scrub_untyped_json(entry, specs, schema, count);
+    };
+    let brick = map
+        .get("action")
+        .and_then(JsonVal::as_str)
+        .and_then(|a| slots.get(a));
+    let mut out = BTreeMap::new();
+    for (k, v) in map {
+        if k == "args"
+            && let (Some(arr), Some(b)) = (v.as_arr(), brick)
+        {
+            let scrubbed_args = arr
+                .iter()
+                .enumerate()
+                .map(|(i, arg)| match b.param_types.get(i) {
+                    Some(ty) => scrub_by_ty(arg, ty, None, schema, false, count),
+                    None => scrub_untyped_json(arg, specs, schema, count),
+                })
+                .collect();
+            out.insert(k.clone(), JsonVal::Arr(scrubbed_args));
+        } else if k == "output"
+            && let Some(b) = brick
+        {
+            out.insert(
+                k.clone(),
+                scrub_by_ty(v, &b.return_ty, None, schema, false, count),
+            );
+        } else {
+            out.insert(k.clone(), scrub_untyped_json(v, specs, schema, count));
+        }
+    }
+    JsonVal::Obj(out)
 }
 
 fn copy_dir_files(src: &Path, dst: &Path) -> Result<usize, MirageError> {
@@ -314,11 +528,17 @@ fn copy_dir_files(src: &Path, dst: &Path) -> Result<usize, MirageError> {
     Ok(copied)
 }
 
+struct ScrubCtx<'a> {
+    scrub_pii: bool,
+    specs: &'a FieldSpecs,
+    schema: &'a Schema,
+    slots: &'a BTreeMap<String, CanonicalBrick>,
+}
+
 fn clone_jsonl_files(
     src_root: &Path,
     dst_root: &Path,
-    scrub_pii: bool,
-    pii_fields: &BTreeSet<String>,
+    ctx: &ScrubCtx<'_>,
     scrubbed_count: &mut usize,
 ) -> Result<usize, MirageError> {
     let mut wal_cloned = 0usize;
@@ -328,8 +548,12 @@ fn clone_jsonl_files(
             let entries = load_jsonl_file(&sp)?;
             let mut lines = String::new();
             for e in &entries {
-                let out = if scrub_pii {
-                    scrub_json_by_fields(e, pii_fields, scrubbed_count)
+                let out = if ctx.scrub_pii {
+                    if jname == "runtime_wal.jsonl" {
+                        scrub_wal_entry(e, ctx.slots, ctx.specs, ctx.schema, scrubbed_count)
+                    } else {
+                        scrub_untyped_json(e, ctx.specs, ctx.schema, scrubbed_count)
+                    }
                 } else {
                     e.clone()
                 };
@@ -345,6 +569,17 @@ fn clone_jsonl_files(
     Ok(wal_cloned)
 }
 
+fn load_clone_slots(
+    store: &WorldStore,
+    hashes: &BTreeMap<String, String>,
+) -> Result<BTreeMap<String, CanonicalBrick>, MirageError> {
+    let mut slots = BTreeMap::new();
+    for (sid, h) in hashes {
+        slots.insert(sid.clone(), store.load_brick(h)?);
+    }
+    Ok(slots)
+}
+
 pub fn clone_world(
     src_dir: &Path,
     dst_dir: &Path,
@@ -354,18 +589,20 @@ pub fn clone_world(
     let _guard = src_store.lock()?;
     let m = src_store.load_manifest()?;
     let schema = src_store.load_schema(&m.schema_hash)?;
+    let slots = load_clone_slots(&src_store, &m.active_hashes)?;
     let dst_root = dst_dir.join(".mirage");
     let cas_copied = copy_dir_files(&src_store.dir().join("cas"), &dst_root.join("cas"))?;
     atomic_write_json(&dst_root.join("world.json"), &m.to_json())?;
-    let pii_fields = if scrub_pii {
-        collect_pii_field_names(&schema)
+    let (pii_fields, specs) = if scrub_pii {
+        collect_pii_field_specs(&schema)
     } else {
-        BTreeSet::new()
+        (BTreeSet::new(), BTreeMap::new())
     };
     let mut scrubbed_count = 0usize;
     for fname in [
         "snapshot.json",
         "snapshot_prev.json",
+        "runtime_base_snapshot.json",
         "scars.json",
         "sector2.json",
     ] {
@@ -375,20 +612,20 @@ pub fn clone_world(
                 .map_err(|e| MirageError::new("IO009_READ", format!("Read {fname} failed: {e}")))?;
             let jv = parse_json(&raw)?;
             let out = if scrub_pii {
-                scrub_json_by_fields(&jv, &pii_fields, &mut scrubbed_count)
+                scrub_untyped_json(&jv, &specs, &schema, &mut scrubbed_count)
             } else {
                 jv
             };
             atomic_write_json(&dst_root.join(fname), &out)?;
         }
     }
-    let wal_cloned = clone_jsonl_files(
-        src_store.dir(),
-        &dst_root,
+    let ctx = ScrubCtx {
         scrub_pii,
-        &pii_fields,
-        &mut scrubbed_count,
-    )?;
+        specs: &specs,
+        schema: &schema,
+        slots: &slots,
+    };
+    let wal_cloned = clone_jsonl_files(src_store.dir(), &dst_root, &ctx, &mut scrubbed_count)?;
     Ok(JsonVal::obj(vec![
         ("ok", JsonVal::Bool(true)),
         ("dst_dir", JsonVal::Str(dst_dir.display().to_string())),

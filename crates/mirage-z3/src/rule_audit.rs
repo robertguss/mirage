@@ -29,6 +29,49 @@ impl RuleAuditReport {
     }
 }
 
+fn safe_off_by_one(expr: &IrExpr) -> IrExpr {
+    let v0 = IrExpr::synth(Ty::Int, IrKind::Var(0));
+    let is_max = IrExpr::synth(
+        Ty::Bool,
+        IrKind::Binary {
+            op: BinOp::Eq,
+            left: Box::new(v0.clone()),
+            right: Box::new(IrExpr::synth(Ty::Int, IrKind::IntLit(i64::MAX))),
+        },
+    );
+    let minus_one = IrExpr::synth(
+        Ty::Int,
+        IrKind::Binary {
+            op: BinOp::Sub,
+            left: Box::new(v0.clone()),
+            right: Box::new(IrExpr::synth(Ty::Int, IrKind::IntLit(1))),
+        },
+    );
+    let plus_one = IrExpr::synth(
+        Ty::Int,
+        IrKind::Binary {
+            op: BinOp::Add,
+            left: Box::new(v0),
+            right: Box::new(IrExpr::synth(Ty::Int, IrKind::IntLit(1))),
+        },
+    );
+    let body = IrExpr::synth(
+        Ty::Int,
+        IrKind::If {
+            cond: Box::new(is_max),
+            then_br: Box::new(minus_one),
+            else_br: Box::new(plus_one),
+        },
+    );
+    IrExpr::synth(
+        Ty::Int,
+        IrKind::Let {
+            value: Box::new(expr.clone()),
+            body: Box::new(body),
+        },
+    )
+}
+
 fn mutate_expr_for_ty(
     expr: &IrExpr,
     ty: &Ty,
@@ -38,16 +81,8 @@ fn mutate_expr_for_ty(
     let mut out = Vec::new();
     match ty {
         Ty::Int => {
-            let plus_one = IrExpr::synth(
-                Ty::Int,
-                IrKind::Binary {
-                    op: BinOp::Add,
-                    left: Box::new(expr.clone()),
-                    right: Box::new(IrExpr::synth(Ty::Int, IrKind::IntLit(1))),
-                },
-            );
             let neg_const = IrExpr::synth(Ty::Int, IrKind::IntLit(-999_999));
-            out.push((format!("{prefix}OFF_BY_ONE"), plus_one));
+            out.push((format!("{prefix}OFF_BY_ONE"), safe_off_by_one(expr)));
             out.push((format!("{prefix}CONST_NEG"), neg_const));
         }
         Ty::Bool => {
@@ -268,19 +303,21 @@ pub fn audit_brick_rules(
             survived.push(mname.clone());
         } else if matches!(
             rep.failed_code.as_deref(),
+            Some("Z010_SPEND_LIMIT" | "Z020_POSTCONDITION" | "Z023_FIELD_RANGE")
+        ) {
+            killed += 1;
+        } else if matches!(
+            rep.failed_code.as_deref(),
             Some(
                 "Z001_INT_OVERFLOW"
                     | "Z002_DIV_ZERO"
                     | "Z003_LOOP_BOUNDS"
                     | "Z004_INDEX_BOUNDS"
-                    | "Z010_SPEND_LIMIT"
-                    | "Z020_POSTCONDITION"
                     | "Z022_CALLEE_PRECONDITION"
-                    | "Z023_FIELD_RANGE"
                     | "Z023_CLAMP_RANGE"
             )
         ) {
-            killed += 1;
+            survived.push(mname.clone());
         } else {
             return Err(MirageError::new(
                 rep.failed_code.as_deref().unwrap_or("R002_INCONCLUSIVE"),
