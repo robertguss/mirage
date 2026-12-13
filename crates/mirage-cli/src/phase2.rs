@@ -1,6 +1,7 @@
 use mirage_core::error::MirageError;
 use mirage_core::json::{JsonVal, parse_json};
 use mirage_world::cas::WorldStore;
+use mirage_world::history_diff::{ExploreSpec, diff_histories_explore, diff_histories_wal};
 use mirage_world::obligation::{ObligationRecord, ObligationStatus, evaluate_obligations};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -80,5 +81,20 @@ pub fn cmd_world_obligate_verify(
         &all_bricks,
         &schema,
     );
+    Ok(report.to_json())
+}
+
+pub fn cmd_world_diff_histories(
+    dir: &Path,
+    spec_json: Option<&str>,
+    slot_filter: Option<&str>,
+) -> Result<JsonVal, MirageError> {
+    let report = match spec_json {
+        Some(raw) => {
+            let spec = ExploreSpec::from_json(&parse_json(raw)?)?;
+            diff_histories_explore(dir, &spec, slot_filter)?
+        }
+        None => diff_histories_wal(dir, slot_filter)?,
+    };
     Ok(report.to_json())
 }

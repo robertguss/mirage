@@ -4,8 +4,8 @@ use crate::commands::{
     cmd_world_scope, cmd_world_status, cmd_world_swap, cmd_world_why_not,
 };
 use crate::phase2::{
-    cmd_world_obligate_add, cmd_world_obligate_list, cmd_world_obligate_status,
-    cmd_world_obligate_verify,
+    cmd_world_diff_histories, cmd_world_obligate_add, cmd_world_obligate_list,
+    cmd_world_obligate_status, cmd_world_obligate_verify,
 };
 use mirage_core::error::MirageError;
 use mirage_core::json::{JsonVal, parse_json};
@@ -337,11 +337,33 @@ fn obligation_tool_defs() -> Vec<JsonVal> {
     ]
 }
 
+fn phase2_analysis_tool_defs() -> Vec<JsonVal> {
+    vec![tool_def(
+        "mirage_diff_histories",
+        "Compare active vs candidate rules across bounded stateful BFS histories or stateful WAL replay to find the smallest visible disagreement",
+        schema_obj(
+            vec![
+                ("world_dir", prop("string", "World directory path")),
+                (
+                    "spec_json",
+                    prop(
+                        "string",
+                        "Optional ExploreSpec JSON string (omit for stateful WAL replay)",
+                    ),
+                ),
+                ("slot", prop("string", "Optional slot filter")),
+            ],
+            &["world_dir"],
+        ),
+    )]
+}
+
 fn tool_defs() -> JsonVal {
     let mut defs = core_tool_defs();
     defs.extend(world_tool_defs());
     defs.extend(reality_tool_defs());
     defs.extend(obligation_tool_defs());
+    defs.extend(phase2_analysis_tool_defs());
     JsonVal::Arr(defs)
 }
 
@@ -437,6 +459,13 @@ fn dispatch_phase2_tool(name: &str, args: &JsonVal) -> Option<Result<JsonVal, Mi
                 dir()?,
                 args.get("slot").and_then(JsonVal::as_str),
                 args.get("tag").and_then(JsonVal::as_str),
+            )
+        })()),
+        "mirage_diff_histories" => Some((|| {
+            cmd_world_diff_histories(
+                dir()?,
+                args.get("spec_json").and_then(JsonVal::as_str),
+                args.get("slot").and_then(JsonVal::as_str),
             )
         })()),
         _ => None,

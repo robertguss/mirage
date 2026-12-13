@@ -6,8 +6,8 @@ use mirage_cli::commands::{
 };
 use mirage_cli::mcp::run_mcp_stdio;
 use mirage_cli::phase2::{
-    cmd_world_obligate_add, cmd_world_obligate_list, cmd_world_obligate_status,
-    cmd_world_obligate_verify,
+    cmd_world_diff_histories, cmd_world_obligate_add, cmd_world_obligate_list,
+    cmd_world_obligate_status, cmd_world_obligate_verify,
 };
 use mirage_cli::serve::run_serve_with_auth;
 use mirage_core::error::MirageError;
@@ -105,6 +105,12 @@ fn dispatch_world(cmd: &str, args: &[String]) -> Result<JsonVal, MirageError> {
         "rollback" => cmd_world_rollback(Path::new(dir)),
         "rewind" => cmd_world_rewind(Path::new(dir)),
         "admit-scar" => cmd_world_admit_scar(Path::new(dir), &read_source_arg(args)?),
+        _ => dispatch_world_analysis(cmd, Path::new(dir), args),
+    }
+}
+
+fn dispatch_world_analysis(cmd: &str, dir: &Path, args: &[String]) -> Result<JsonVal, MirageError> {
+    match cmd {
         "why-not" => {
             let box_id = args
                 .get(2)
@@ -113,19 +119,27 @@ fn dispatch_world(cmd: &str, args: &[String]) -> Result<JsonVal, MirageError> {
                 .get(3)
                 .ok_or_else(|| MirageError::new("CLI001_USAGE", "Missing JSON args array"))?;
             let want = flag_val(args, "--want");
-            cmd_world_why_not(Path::new(dir), box_id, ajson, want)
+            cmd_world_why_not(dir, box_id, ajson, want)
         }
         "diff-reality" => {
             let bf = flag_val(args, "--box");
             let z3_frame = args.iter().any(|a| a == "--z3-frame");
-            cmd_world_diff_reality(Path::new(dir), bf, z3_frame)
+            cmd_world_diff_reality(dir, bf, z3_frame)
+        }
+        "diff-histories" => {
+            let spec = match flag_val(args, "--spec") {
+                Some(path) => Some(read_text_file(path)?),
+                None => None,
+            };
+            let sf = flag_val(args, "--slot").or_else(|| flag_val(args, "--box"));
+            cmd_world_diff_histories(dir, spec.as_deref(), sf)
         }
         "clone" => {
             let dst = args.get(2).ok_or_else(|| {
                 MirageError::new("CLI001_USAGE", "mirage clone <src> <dst> [--scrub-pii]")
             })?;
             let scrub = args.iter().any(|a| a == "--scrub-pii");
-            cmd_world_clone(Path::new(dir), Path::new(dst), scrub)
+            cmd_world_clone(dir, Path::new(dst), scrub)
         }
         _ => unreachable!(),
     }
@@ -208,7 +222,7 @@ fn dispatch(args: &[String]) -> Result<JsonVal, MirageError> {
     let Some(cmd) = args.first().map(String::as_str) else {
         return Err(MirageError::new(
             "CLI001_USAGE",
-            "Usage: mirage <check|eval|spec-probe|init|status|scope|swap|fuzz|commit|rollback|rewind|admit-scar|obligate|why-not|diff-reality|clone|serve|mcp>",
+            "Usage: mirage <check|eval|spec-probe|init|status|scope|swap|fuzz|commit|rollback|rewind|admit-scar|obligate|why-not|diff-reality|diff-histories|clone|serve|mcp>",
         ));
     };
     match cmd {
@@ -253,7 +267,9 @@ fn dispatch(args: &[String]) -> Result<JsonVal, MirageError> {
         "diff-oracle" => cmd_diff_oracle(&read_stdin()?),
         "obligate" => dispatch_obligate(args),
         "init" | "status" | "scope" | "swap" | "fuzz" | "commit" | "rollback" | "rewind"
-        | "admit-scar" | "why-not" | "diff-reality" | "clone" => dispatch_world(cmd, args),
+        | "admit-scar" | "why-not" | "diff-reality" | "diff-histories" | "clone" => {
+            dispatch_world(cmd, args)
+        }
         _ => Err(MirageError::new(
             "CLI001_USAGE",
             format!("Unknown subcommand '{cmd}'"),
