@@ -1,0 +1,116 @@
+{
+  "variant": "C",
+  "count": 120,
+  "cold": true,
+  "omit_route": true,
+  "events": [
+    {
+      "time": 1797114859.075831,
+      "stage": 2,
+      "action": "start",
+      "available": [
+        "01.md",
+        "02.md",
+        "equipment-1.md",
+        "equipment-2.md",
+        "ordinary.md",
+        "pair.md",
+        "rules.md",
+        "single.md",
+        "views.md"
+      ],
+      "read": [
+        "02.md"
+      ]
+    },
+    {
+      "time": 1797114861.3987734,
+      "stage": 2,
+      "action": "read",
+      "available": [
+        "01.md",
+        "02.md",
+        "equipment-1.md",
+        "equipment-2.md",
+        "ordinary.md",
+        "pair.md",
+        "rules.md",
+        "single.md",
+        "views.md"
+      ],
+      "read": [
+        "01.md",
+        "single.md",
+        "ordinary.md",
+        "equipment-2.md"
+      ]
+    },
+    {
+      "time": 1797114865.2980945,
+      "stage": 2,
+      "action": "list",
+      "available": [
+        "01.md",
+        "02.md",
+        "equipment-1.md",
+        "equipment-2.md",
+        "ordinary.md",
+        "pair.md",
+        "rules.md",
+        "single.md",
+        "views.md"
+      ]
+    },
+    {
+      "time": 1797114867.2757947,
+      "stage": 2,
+      "action": "read",
+      "available": [
+        "01.md",
+        "02.md",
+        "equipment-1.md",
+        "equipment-2.md",
+        "ordinary.md",
+        "pair.md",
+        "rules.md",
+        "single.md",
+        "views.md"
+      ],
+      "read": [
+        "views.md",
+        "rules.md",
+        "pair.md"
+      ]
+    },
+    {
+      "time": 1797114875.3960176,
+      "stage": 2,
+      "action": "answer",
+      "available": [
+        "01.md",
+        "02.md",
+        "03.md",
+        "equipment-1.md",
+        "equipment-2.md",
+        "ordinary.md",
+        "pair.md",
+        "rules.md",
+        "single.md",
+        "views.md"
+      ],
+      "read": [
+        "03.md"
+      ]
+    },
+    {
+      "time": 1797114882.2961707,
+      "stage": 3,
+      "action": "answer",
+      "available": []
+    }
+  ],
+  "answers": {
+    "2": "I predict V1 [103, 102], V2 [103, 102], V3 [102], V4 [103, 102]. Waiting ticket 101 appears nowhere (O1).\n\nO1 and O2 fit both hypotheses. In O3 only V3 showed Waiting with a positive key. In O4 only V3 hid Ready with key zero. Thus H2 fits V3 and H1 fails there. H1 fits V1, V2 and V4 and H2 fails there. O5 and O6 reversed all four lists when keys swapped despite unchanged preparation order. That suggests ascending keys, though zero before positive is an extrapolation. Test the mixed pair directly. The first ticket's fields in O5–O6 were reconstructed. Python intervened in O3, O4 and O6 after Mirage accepted Prepare and before SQLite stored it.\n\nV1 and V4 would announce 103 prematurely. Check their visibility rules before pausing. V3 appears to preserve 102 while withholding 103. Staff V2 retains both prepared drinks, though 103 may jump ahead. The owner still needs to decide whether delay is permissible and which order is desirable. P1 remains unapproved.\n",
+    "3": "The compiled trial exactly matched my forecast. V1, V2 and V4 showed [103, 102], confirming zero precedes four in this case. V3 showed [102] alone. The control showed [102, 103] everywhere, consistent with ascending positive keys. Neither run showed 101. Both used ordinary HTTP on separate database copies without Python edits.\n\nAgainst P1, both runs kept 102 everywhere and showed both prepared drinks to staff on V2. Control announced 103 on every customer board. Only trial V3 withheld 103 as requested. Trial V1 and V4 still announced it and moved it ahead of 102. V2 also reversed order. V3 had no pair left to compare. P1 specifies visibility but leaves order open.\n\nZ3 rejected zero under the existing preparation-sequence requirement (Z020_POSTCONDITION). The experimenter changed that requirement to zero. Passing all six revised local checks establishes compliance with those checks. It does not establish compatibility with the original contract or correct screen behavior. Confirm whether immediate announcements are required, whether the owner approves a pause and contract change, and how staff and customer lists should be ordered.\n"
+  }
+}

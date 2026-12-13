@@ -1,0 +1,14 @@
+enum Event { Fresh, Retry, Reset }
+record Expectation { start: Bool, owed: Bool }
+
+brick expect(owed: Bool, e: Event, old_start: Bool) -> Expectation
+    ensures e == Event::Retry || result.start == old_start
+    ensures e != Event::Retry || (result.start == owed && !result.owed)
+    ensures e != Event::Reset || !result.owed
+{
+    match e {
+        Event::Fresh => Expectation { start: old_start, owed: old_start || owed },
+        Event::Retry => Expectation { start: owed, owed: false },
+        Event::Reset => Expectation { start: old_start, owed: false }
+    }
+}

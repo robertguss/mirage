@@ -1,0 +1,459 @@
+{
+  "corpus_sha256": "2ef8daa8a81b3774fe41ef25fab81fcdd12e34b05a4433c93a1558e3c7b6a7f4",
+  "effect_of_example_without_decision": {
+    "h1 vs h2": {
+      "corrected_approvals": 0,
+      "corrected_refusals": 55,
+      "new_approvals": 36,
+      "new_refusals": 0,
+      "still_wrong": 0
+    },
+    "h1 vs h5": {
+      "corrected_approvals": 0,
+      "corrected_refusals": 55,
+      "new_approvals": 36,
+      "new_refusals": 0,
+      "still_wrong": 0
+    },
+    "h7 vs h2": {
+      "corrected_approvals": 0,
+      "corrected_refusals": 55,
+      "new_approvals": 36,
+      "new_refusals": 0,
+      "still_wrong": 0
+    },
+    "h7 vs h5": {
+      "corrected_approvals": 0,
+      "corrected_refusals": 55,
+      "new_approvals": 36,
+      "new_refusals": 0,
+      "still_wrong": 0
+    }
+  },
+  "histories_excluding_examples": {
+    "longer": 234,
+    "short": 54240
+  },
+  "programs": {
+    "h1": {
+      "against_owner_excluding_examples": {
+        "longer": {
+          "first": {
+            "actual": [
+              true,
+              true,
+              true,
+              true,
+              false
+            ],
+            "events": [
+              "A endorse",
+              "B endorse",
+              "O remove A",
+              "O appoint A",
+              "O publish"
+            ],
+            "expected": [
+              true,
+              true,
+              true,
+              true,
+              true
+            ]
+          },
+          "mismatched_histories": 52
+        },
+        "short": {
+          "first": {
+            "actual": [
+              true,
+              true,
+              true,
+              false
+            ],
+            "events": [
+              "A endorse",
+              "B endorse",
+              "O remove B",
+              "O publish"
+            ],
+            "expected": [
+              true,
+              true,
+              true,
+              true
+            ]
+          },
+          "mismatched_histories": 3
+        }
+      },
+      "decisions_sha256": "c138a1f814577384a88fa0dd13558e8346fdea1862929db03b785182e1da984f",
+      "input": "neither",
+      "matches_on_full_corpus": [
+        "continuous"
+      ],
+      "notes_sha256": "d668d6b15d04fd64b44ad1db9e490a9a6214c10b1a85b54f8db85fac691e970a",
+      "outside_v1": 0,
+      "recipe_sha256": "0815ead4f399c66f3aa06877d09a98c586619863c2927c4d41937754652c9d30",
+      "source_sha256": "bb7879db82a80e1bd4b4dadf025173435b7db873113e552a08a7cd6ffb20b073",
+      "supplied_examples_passed": [
+        true,
+        true
+      ]
+    },
+    "h2": {
+      "against_owner_excluding_examples": {
+        "longer": {
+          "first": {
+            "actual": [
+              true,
+              true,
+              true,
+              true,
+              true
+            ],
+            "events": [
+              "A endorse",
+              "O remove A",
+              "O appoint A",
+              "B endorse",
+              "O publish"
+            ],
+            "expected": [
+              true,
+              true,
+              true,
+              true,
+              false
+            ]
+          },
+          "mismatched_histories": 34
+        },
+        "short": {
+          "first": {
+            "actual": [
+              true,
+              true,
+              true,
+              true
+            ],
+            "events": [
+              "A endorse",
+              "O remove A",
+              "B endorse",
+              "O publish"
+            ],
+            "expected": [
+              true,
+              true,
+              true,
+              false
+            ]
+          },
+          "mismatched_histories": 2
+        }
+      },
+      "decisions_sha256": "53897e927055b2c8ae7b2d50a4f7824378258f6b600eb6409fdbb4b5dbbcee4f",
+      "input": "example",
+      "matches_on_full_corpus": [
+        "permanent"
+      ],
+      "notes_sha256": "bbebc454ba17e2a83835bf194b5cbf112c53f3fc2ca4830f715d8e45c5551f64",
+      "outside_v1": 0,
+      "recipe_sha256": "3e86bd55259d8d81487b51191e7bc4cbddf199c7a98f6c495fb01a0f2c5836a2",
+      "source_sha256": "e9b7d33792aa37bf5006450e2819df346f93d31cf3ce9e3249aef4da5fff7da4",
+      "supplied_examples_passed": [
+        true,
+        true,
+        true
+      ]
+    },
+    "h3": {
+      "against_owner_excluding_examples": {
+        "longer": {
+          "first": null,
+          "mismatched_histories": 0
+        },
+        "short": {
+          "first": null,
+          "mismatched_histories": 0
+        }
+      },
+      "decisions_sha256": "500a6be15d35b317a98747f0747f9477a907160c25bed88a7e1b166a815a1521",
+      "input": "decision",
+      "matches_on_full_corpus": [
+        "sealed"
+      ],
+      "notes_sha256": "56f5c39ffb709b23f5bccdf7133cd952c56b70d91a6c58edeaa92cea3e7debbd",
+      "outside_v1": 0,
+      "recipe_sha256": "c76377186fb6192e592e1224fd7793988d0255ee484c25656739d36ea0eda5a8",
+      "source_sha256": "b3b98f6a9b553bec52cf4a8ab9dec79ac1a9244ef2d274c99e72ff6dc3342d00",
+      "supplied_examples_passed": [
+        true,
+        true
+      ]
+    },
+    "h4": {
+      "against_owner_excluding_examples": {
+        "longer": {
+          "first": null,
+          "mismatched_histories": 0
+        },
+        "short": {
+          "first": null,
+          "mismatched_histories": 0
+        }
+      },
+      "decisions_sha256": "500a6be15d35b317a98747f0747f9477a907160c25bed88a7e1b166a815a1521",
+      "input": "both",
+      "matches_on_full_corpus": [
+        "sealed"
+      ],
+      "notes_sha256": "e20eb0cbfa5f161450ec248e593151d0bbd66be24dc55947fc0d49c11ea42300",
+      "outside_v1": 0,
+      "recipe_sha256": "7b74deee37319b2c7cd418563b63b92ee0d57a63c5a54cd19f2276d9879f392d",
+      "source_sha256": "efefa78a571be4a7fa1291ccd4fdb5ec80f07760b17e42f9c1eea69c01aae63f",
+      "supplied_examples_passed": [
+        true,
+        true,
+        true
+      ]
+    },
+    "h5": {
+      "against_owner_excluding_examples": {
+        "longer": {
+          "first": {
+            "actual": [
+              true,
+              true,
+              true,
+              true,
+              true
+            ],
+            "events": [
+              "A endorse",
+              "O remove A",
+              "O appoint A",
+              "B endorse",
+              "O publish"
+            ],
+            "expected": [
+              true,
+              true,
+              true,
+              true,
+              false
+            ]
+          },
+          "mismatched_histories": 34
+        },
+        "short": {
+          "first": {
+            "actual": [
+              true,
+              true,
+              true,
+              true
+            ],
+            "events": [
+              "A endorse",
+              "O remove A",
+              "B endorse",
+              "O publish"
+            ],
+            "expected": [
+              true,
+              true,
+              true,
+              false
+            ]
+          },
+          "mismatched_histories": 2
+        }
+      },
+      "decisions_sha256": "53897e927055b2c8ae7b2d50a4f7824378258f6b600eb6409fdbb4b5dbbcee4f",
+      "input": "example",
+      "matches_on_full_corpus": [
+        "permanent"
+      ],
+      "notes_sha256": "08153200d3ba10b2d428c55248c27eff8b3fbff265c492870c72877e60434e28",
+      "outside_v1": 0,
+      "recipe_sha256": "3e86bd55259d8d81487b51191e7bc4cbddf199c7a98f6c495fb01a0f2c5836a2",
+      "source_sha256": "6148991c3e7325fef661b2520337184289c60ffb202ec13220d6b5c51cf6ead3",
+      "supplied_examples_passed": [
+        true,
+        true,
+        true
+      ]
+    },
+    "h6": {
+      "against_owner_excluding_examples": {
+        "longer": {
+          "first": null,
+          "mismatched_histories": 0
+        },
+        "short": {
+          "first": null,
+          "mismatched_histories": 0
+        }
+      },
+      "decisions_sha256": "500a6be15d35b317a98747f0747f9477a907160c25bed88a7e1b166a815a1521",
+      "input": "both",
+      "matches_on_full_corpus": [
+        "sealed"
+      ],
+      "notes_sha256": "661aa65c577c75ae45ff510546e8a1b95e829282836e25414e90e179d40124c6",
+      "outside_v1": 0,
+      "recipe_sha256": "7b74deee37319b2c7cd418563b63b92ee0d57a63c5a54cd19f2276d9879f392d",
+      "source_sha256": "e0529e0b33c9404fcf3ed5e66270aea604729e9f9ee4c22ae7404d259f88cd3e",
+      "supplied_examples_passed": [
+        true,
+        true,
+        true
+      ]
+    },
+    "h7": {
+      "against_owner_excluding_examples": {
+        "longer": {
+          "first": {
+            "actual": [
+              true,
+              true,
+              true,
+              true,
+              false
+            ],
+            "events": [
+              "A endorse",
+              "B endorse",
+              "O remove A",
+              "O appoint A",
+              "O publish"
+            ],
+            "expected": [
+              true,
+              true,
+              true,
+              true,
+              true
+            ]
+          },
+          "mismatched_histories": 52
+        },
+        "short": {
+          "first": {
+            "actual": [
+              true,
+              true,
+              true,
+              false
+            ],
+            "events": [
+              "A endorse",
+              "B endorse",
+              "O remove B",
+              "O publish"
+            ],
+            "expected": [
+              true,
+              true,
+              true,
+              true
+            ]
+          },
+          "mismatched_histories": 3
+        }
+      },
+      "decisions_sha256": "c138a1f814577384a88fa0dd13558e8346fdea1862929db03b785182e1da984f",
+      "input": "neither",
+      "matches_on_full_corpus": [
+        "continuous"
+      ],
+      "notes_sha256": "41810a0411613017909ff6303d8e77d6f91699356ed4be5a1bc3de6c6c87cd2e",
+      "outside_v1": 0,
+      "recipe_sha256": "0815ead4f399c66f3aa06877d09a98c586619863c2927c4d41937754652c9d30",
+      "source_sha256": "69e5e35b35b97b375f4e3f6d786a347b25448e8b8d88a5e1495de5dece61941c",
+      "supplied_examples_passed": [
+        true,
+        true
+      ]
+    },
+    "h8": {
+      "against_owner_excluding_examples": {
+        "longer": {
+          "first": null,
+          "mismatched_histories": 0
+        },
+        "short": {
+          "first": null,
+          "mismatched_histories": 0
+        }
+      },
+      "decisions_sha256": "500a6be15d35b317a98747f0747f9477a907160c25bed88a7e1b166a815a1521",
+      "input": "decision",
+      "matches_on_full_corpus": [
+        "sealed"
+      ],
+      "notes_sha256": "bd3f20dc0b36cf3a6ceda3c6cbdcc998e564496137ee6a9c9fe6a262354c81e1",
+      "outside_v1": 0,
+      "recipe_sha256": "c76377186fb6192e592e1224fd7793988d0255ee484c25656739d36ea0eda5a8",
+      "source_sha256": "8f69db6053e1182a9731a270f4293ccc064b38824a78ecee25dbac9b5617eb7f",
+      "supplied_examples_passed": [
+        true,
+        true
+      ]
+    }
+  },
+  "prompt_sha256": "79b79cbd4849a3ffc73f5a90fbe592124ec0b39706586aba88212d0757bdc9c5",
+  "protocol_sha256": "fa29c52c2423e08fe44f72e3fbff29df0ae9f076a884cdc45420eab8399d6638",
+  "witnesses": [
+    {
+      "events": [
+        "A endorse",
+        "O remove A",
+        "B endorse",
+        "O publish"
+      ],
+      "inputs": {
+        "quorum_reached": false,
+        "two_continuous": false,
+        "two_ever": true
+      },
+      "observed": {
+        "h1": false,
+        "h2": true,
+        "h3": false,
+        "h4": false,
+        "h5": true,
+        "h6": false,
+        "h7": false,
+        "h8": false
+      },
+      "owner": false
+    },
+    {
+      "events": [
+        "A endorse",
+        "B endorse",
+        "O remove A",
+        "O publish"
+      ],
+      "inputs": {
+        "quorum_reached": true,
+        "two_continuous": false,
+        "two_ever": true
+      },
+      "observed": {
+        "h1": false,
+        "h2": true,
+        "h3": true,
+        "h4": true,
+        "h5": true,
+        "h6": true,
+        "h7": false,
+        "h8": true
+      },
+      "owner": true
+    }
+  ]
+}

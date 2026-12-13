@@ -1,0 +1,1159 @@
+{
+  "contract": {
+    "id": "reservation.move.existing",
+    "revision": 1,
+    "authority": "simulated owner",
+    "slot": "Room.admit",
+    "signature": "brick admit(x: Admission) -> Int",
+    "decisions": {
+      "carry": {
+        "reason": "Moving preserves exclusive use.",
+        "conditional": "x.previous != 1 || x.today != 2 || result == 0 || result == 1",
+        "eligibility": "x.previous != 1 || x.today != 2 || ((result != 0) == (x.left == 0 && x.right == 0))"
+      },
+      "reissue": {
+        "reason": "Moving reissues the booking on shared terms.",
+        "conditional": "x.previous != 1 || x.today != 2 || result == 0 || result == 2",
+        "eligibility": "x.previous != 1 || x.today != 2 || ((result != 0) == ((x.left == 0 && x.right != 1) || (x.right == 0 && x.left != 1)))"
+      }
+    }
+  },
+  "cases": {
+    "carry": {
+      "case": {
+        "initial": {
+          "alice": {
+            "hour": 1,
+            "issued": 1
+          },
+          "bob": {
+            "hour": 0,
+            "issued": 0
+          },
+          "cy": {
+            "hour": 0,
+            "issued": 0
+          }
+        },
+        "requests": [
+          {
+            "who": "Alice",
+            "action": "Move",
+            "hour": 2,
+            "day": 2
+          },
+          {
+            "who": "Bob",
+            "action": "Book",
+            "hour": 2,
+            "day": 2
+          }
+        ],
+        "expected": [
+          [
+            true,
+            [
+              2,
+              0,
+              0
+            ]
+          ],
+          [
+            false,
+            [
+              2,
+              0,
+              0
+            ]
+          ]
+        ],
+        "decision": "carry"
+      },
+      "trials": [
+        {
+          "candidate": "unchanged",
+          "hash": "bceb3d4a6029fdee2f937a7a81727ea87e237d533839f7b18e683da0a5b447e8",
+          "checks": {
+            "native": true,
+            "fixed": true,
+            "b1": true,
+            "conditional": true,
+            "full": true,
+            "b1_and_full": true
+          },
+          "native": {
+            "obligations": 7,
+            "blocked_by": null,
+            "scars": 2,
+            "events": 259
+          },
+          "fixed": [
+            [
+              true,
+              [
+                2,
+                0,
+                0
+              ]
+            ],
+            [
+              false,
+              [
+                2,
+                0,
+                0
+              ]
+            ]
+          ],
+          "chained": [
+            [
+              true,
+              [
+                2,
+                0,
+                0
+              ]
+            ],
+            [
+              false,
+              [
+                2,
+                0,
+                0
+              ]
+            ]
+          ],
+          "conditional": {
+            "accepted": true,
+            "obligations": 1
+          },
+          "full": {
+            "accepted": true,
+            "obligations": 2
+          },
+          "oracle": {
+            "pairs": 55,
+            "transitions": 1320,
+            "candidate_calls": 1320,
+            "witness": null
+          }
+        },
+        {
+          "candidate": "equivalent",
+          "hash": "4c04cfae536f50750ee604cac2b54b58c2c74ee261f9d3940d8ed18b7c2b0eb0",
+          "checks": {
+            "native": true,
+            "fixed": true,
+            "b1": true,
+            "conditional": true,
+            "full": true,
+            "b1_and_full": true
+          },
+          "native": {
+            "obligations": 6,
+            "blocked_by": null,
+            "scars": 2,
+            "events": 259
+          },
+          "fixed": [
+            [
+              true,
+              [
+                2,
+                0,
+                0
+              ]
+            ],
+            [
+              false,
+              [
+                2,
+                0,
+                0
+              ]
+            ]
+          ],
+          "chained": [
+            [
+              true,
+              [
+                2,
+                0,
+                0
+              ]
+            ],
+            [
+              false,
+              [
+                2,
+                0,
+                0
+              ]
+            ]
+          ],
+          "conditional": {
+            "accepted": true,
+            "obligations": 1
+          },
+          "full": {
+            "accepted": true,
+            "obligations": 2
+          },
+          "oracle": {
+            "pairs": 55,
+            "transitions": 1320,
+            "candidate_calls": 1320,
+            "witness": null
+          }
+        },
+        {
+          "candidate": "reversal",
+          "hash": "e34ebe1d579b7fc9cf67ce959790d8ec5514cc9922a04a724cd0cce3666ef955",
+          "checks": {
+            "native": true,
+            "fixed": true,
+            "b1": false,
+            "conditional": false,
+            "full": false,
+            "b1_and_full": false
+          },
+          "native": {
+            "obligations": 6,
+            "blocked_by": null,
+            "scars": 2,
+            "events": 259
+          },
+          "fixed": [
+            [
+              true,
+              [
+                2,
+                0,
+                0
+              ]
+            ],
+            [
+              false,
+              [
+                2,
+                0,
+                0
+              ]
+            ]
+          ],
+          "chained": [
+            [
+              true,
+              [
+                2,
+                0,
+                0
+              ]
+            ],
+            [
+              true,
+              [
+                2,
+                2,
+                0
+              ]
+            ]
+          ],
+          "conditional": {
+            "accepted": false,
+            "obligations": 1,
+            "counterexample": {
+              "left": 0,
+              "previous": 1,
+              "right": 2,
+              "today": 2
+            }
+          },
+          "full": {
+            "accepted": false,
+            "obligations": 2,
+            "counterexample": {
+              "left": 0,
+              "previous": 1,
+              "right": 2,
+              "today": 2
+            }
+          },
+          "oracle": {
+            "pairs": 1255,
+            "transitions": 30120,
+            "candidate_calls": 1320,
+            "witness": {
+              "start": [
+                [
+                  1,
+                  1
+                ],
+                [
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  0
+                ]
+              ],
+              "steps": [
+                [
+                  "Alice",
+                  "Move",
+                  2
+                ],
+                [
+                  "Bob",
+                  "Book",
+                  2
+                ]
+              ],
+              "expected": [
+                false,
+                [
+                  2,
+                  0,
+                  0
+                ]
+              ],
+              "actual": [
+                true,
+                [
+                  2,
+                  2,
+                  0
+                ]
+              ]
+            }
+          }
+        },
+        {
+          "candidate": "occupied_only",
+          "hash": "cbcf844bdcb98512e459b6be00c9beadb489bf40551bd4083956072917c999ba",
+          "checks": {
+            "native": true,
+            "fixed": true,
+            "b1": true,
+            "conditional": false,
+            "full": false,
+            "b1_and_full": false
+          },
+          "native": {
+            "obligations": 6,
+            "blocked_by": null,
+            "scars": 2,
+            "events": 259
+          },
+          "fixed": [
+            [
+              true,
+              [
+                2,
+                0,
+                0
+              ]
+            ],
+            [
+              false,
+              [
+                2,
+                0,
+                0
+              ]
+            ]
+          ],
+          "chained": [
+            [
+              true,
+              [
+                2,
+                0,
+                0
+              ]
+            ],
+            [
+              false,
+              [
+                2,
+                0,
+                0
+              ]
+            ]
+          ],
+          "conditional": {
+            "accepted": false,
+            "obligations": 1,
+            "counterexample": {
+              "left": 2,
+              "previous": 1,
+              "right": 0,
+              "today": 2
+            }
+          },
+          "full": {
+            "accepted": false,
+            "obligations": 2,
+            "counterexample": {
+              "left": 2,
+              "previous": 1,
+              "right": 0,
+              "today": 2
+            }
+          },
+          "oracle": {
+            "pairs": 1255,
+            "transitions": 30120,
+            "candidate_calls": 1320,
+            "witness": {
+              "start": [
+                [
+                  1,
+                  1
+                ],
+                [
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  0
+                ]
+              ],
+              "steps": [
+                [
+                  "Bob",
+                  "Book",
+                  2
+                ],
+                [
+                  "Alice",
+                  "Move",
+                  2
+                ]
+              ],
+              "expected": [
+                false,
+                [
+                  1,
+                  2,
+                  0
+                ]
+              ],
+              "actual": [
+                true,
+                [
+                  2,
+                  2,
+                  0
+                ]
+              ]
+            }
+          }
+        },
+        {
+          "candidate": "no_sharing",
+          "hash": "0e497c1c98a57be8363bdd679118f2e7a57ca4b5798181190bc360795fa00fa2",
+          "checks": {
+            "native": true,
+            "fixed": true,
+            "b1": true,
+            "conditional": true,
+            "full": true,
+            "b1_and_full": true
+          },
+          "native": {
+            "obligations": 6,
+            "blocked_by": null,
+            "scars": 2,
+            "events": 259
+          },
+          "fixed": [
+            [
+              true,
+              [
+                2,
+                0,
+                0
+              ]
+            ],
+            [
+              false,
+              [
+                2,
+                0,
+                0
+              ]
+            ]
+          ],
+          "chained": [
+            [
+              true,
+              [
+                2,
+                0,
+                0
+              ]
+            ],
+            [
+              false,
+              [
+                2,
+                0,
+                0
+              ]
+            ]
+          ],
+          "conditional": {
+            "accepted": true,
+            "obligations": 1
+          },
+          "full": {
+            "accepted": true,
+            "obligations": 2
+          },
+          "oracle": {
+            "pairs": 1237,
+            "transitions": 29688,
+            "candidate_calls": 888,
+            "witness": {
+              "start": [
+                [
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  0
+                ]
+              ],
+              "steps": [
+                [
+                  "Alice",
+                  "Book",
+                  1
+                ],
+                [
+                  "Bob",
+                  "Book",
+                  1
+                ]
+              ],
+              "expected": [
+                true,
+                [
+                  1,
+                  1,
+                  0
+                ]
+              ],
+              "actual": [
+                false,
+                [
+                  1,
+                  0,
+                  0
+                ]
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "reissue": {
+      "case": {
+        "initial": {
+          "alice": {
+            "hour": 1,
+            "issued": 1
+          },
+          "bob": {
+            "hour": 0,
+            "issued": 0
+          },
+          "cy": {
+            "hour": 0,
+            "issued": 0
+          }
+        },
+        "requests": [
+          {
+            "who": "Alice",
+            "action": "Move",
+            "hour": 2,
+            "day": 2
+          },
+          {
+            "who": "Bob",
+            "action": "Book",
+            "hour": 2,
+            "day": 2
+          }
+        ],
+        "expected": [
+          [
+            true,
+            [
+              2,
+              0,
+              0
+            ]
+          ],
+          [
+            true,
+            [
+              2,
+              2,
+              0
+            ]
+          ]
+        ],
+        "decision": "reissue"
+      },
+      "trials": [
+        {
+          "candidate": "unchanged",
+          "hash": "13e9343cef5376795be63bf80bcc92ccef7125e222fde0a353fef30664c95f3f",
+          "checks": {
+            "native": true,
+            "fixed": true,
+            "b1": true,
+            "conditional": true,
+            "full": true,
+            "b1_and_full": true
+          },
+          "native": {
+            "obligations": 7,
+            "blocked_by": null,
+            "scars": 2,
+            "events": 259
+          },
+          "fixed": [
+            [
+              true,
+              [
+                2,
+                0,
+                0
+              ]
+            ],
+            [
+              true,
+              [
+                2,
+                2,
+                0
+              ]
+            ]
+          ],
+          "chained": [
+            [
+              true,
+              [
+                2,
+                0,
+                0
+              ]
+            ],
+            [
+              true,
+              [
+                2,
+                2,
+                0
+              ]
+            ]
+          ],
+          "conditional": {
+            "accepted": true,
+            "obligations": 1
+          },
+          "full": {
+            "accepted": true,
+            "obligations": 2
+          },
+          "oracle": {
+            "pairs": 55,
+            "transitions": 1320,
+            "candidate_calls": 1320,
+            "witness": null
+          }
+        },
+        {
+          "candidate": "equivalent",
+          "hash": "e59f86149622d08cffa2af3b1b09578bfec7e40e763b14f345bcf8dae0d97add",
+          "checks": {
+            "native": true,
+            "fixed": true,
+            "b1": true,
+            "conditional": true,
+            "full": true,
+            "b1_and_full": true
+          },
+          "native": {
+            "obligations": 6,
+            "blocked_by": null,
+            "scars": 2,
+            "events": 259
+          },
+          "fixed": [
+            [
+              true,
+              [
+                2,
+                0,
+                0
+              ]
+            ],
+            [
+              true,
+              [
+                2,
+                2,
+                0
+              ]
+            ]
+          ],
+          "chained": [
+            [
+              true,
+              [
+                2,
+                0,
+                0
+              ]
+            ],
+            [
+              true,
+              [
+                2,
+                2,
+                0
+              ]
+            ]
+          ],
+          "conditional": {
+            "accepted": true,
+            "obligations": 1
+          },
+          "full": {
+            "accepted": true,
+            "obligations": 2
+          },
+          "oracle": {
+            "pairs": 55,
+            "transitions": 1320,
+            "candidate_calls": 1320,
+            "witness": null
+          }
+        },
+        {
+          "candidate": "reversal",
+          "hash": "7b2e8fcc009accf62307afafdd34247fb874861535b748eda6e54efc7b7a75cf",
+          "checks": {
+            "native": true,
+            "fixed": true,
+            "b1": false,
+            "conditional": false,
+            "full": false,
+            "b1_and_full": false
+          },
+          "native": {
+            "obligations": 6,
+            "blocked_by": null,
+            "scars": 2,
+            "events": 259
+          },
+          "fixed": [
+            [
+              true,
+              [
+                2,
+                0,
+                0
+              ]
+            ],
+            [
+              true,
+              [
+                2,
+                2,
+                0
+              ]
+            ]
+          ],
+          "chained": [
+            [
+              true,
+              [
+                2,
+                0,
+                0
+              ]
+            ],
+            [
+              false,
+              [
+                2,
+                0,
+                0
+              ]
+            ]
+          ],
+          "conditional": {
+            "accepted": false,
+            "obligations": 1,
+            "counterexample": {
+              "left": 0,
+              "previous": 1,
+              "right": 0,
+              "today": 2
+            }
+          },
+          "full": {
+            "accepted": false,
+            "obligations": 2,
+            "counterexample": {
+              "left": 0,
+              "previous": 1,
+              "right": 0,
+              "today": 2
+            }
+          },
+          "oracle": {
+            "pairs": 1255,
+            "transitions": 30120,
+            "candidate_calls": 1320,
+            "witness": {
+              "start": [
+                [
+                  1,
+                  1
+                ],
+                [
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  0
+                ]
+              ],
+              "steps": [
+                [
+                  "Alice",
+                  "Move",
+                  2
+                ],
+                [
+                  "Bob",
+                  "Book",
+                  2
+                ]
+              ],
+              "expected": [
+                true,
+                [
+                  2,
+                  2,
+                  0
+                ]
+              ],
+              "actual": [
+                false,
+                [
+                  2,
+                  0,
+                  0
+                ]
+              ]
+            }
+          }
+        },
+        {
+          "candidate": "occupied_only",
+          "hash": "fa4d8cbf56fbef2a22e6c05256fc78de1d816a435f052c2672bb18b32481bf0e",
+          "checks": {
+            "native": true,
+            "fixed": true,
+            "b1": true,
+            "conditional": true,
+            "full": false,
+            "b1_and_full": false
+          },
+          "native": {
+            "obligations": 6,
+            "blocked_by": null,
+            "scars": 2,
+            "events": 259
+          },
+          "fixed": [
+            [
+              true,
+              [
+                2,
+                0,
+                0
+              ]
+            ],
+            [
+              true,
+              [
+                2,
+                2,
+                0
+              ]
+            ]
+          ],
+          "chained": [
+            [
+              true,
+              [
+                2,
+                0,
+                0
+              ]
+            ],
+            [
+              true,
+              [
+                2,
+                2,
+                0
+              ]
+            ]
+          ],
+          "conditional": {
+            "accepted": true,
+            "obligations": 1
+          },
+          "full": {
+            "accepted": false,
+            "obligations": 2,
+            "counterexample": {
+              "left": 0,
+              "previous": 1,
+              "right": 2,
+              "today": 2
+            }
+          },
+          "oracle": {
+            "pairs": 1255,
+            "transitions": 30120,
+            "candidate_calls": 1320,
+            "witness": {
+              "start": [
+                [
+                  1,
+                  1
+                ],
+                [
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  0
+                ]
+              ],
+              "steps": [
+                [
+                  "Bob",
+                  "Book",
+                  2
+                ],
+                [
+                  "Alice",
+                  "Move",
+                  2
+                ]
+              ],
+              "expected": [
+                true,
+                [
+                  2,
+                  2,
+                  0
+                ]
+              ],
+              "actual": [
+                false,
+                [
+                  1,
+                  2,
+                  0
+                ]
+              ]
+            }
+          }
+        },
+        {
+          "candidate": "no_sharing",
+          "hash": "6fdf86391b444e90abc4a214a706d0c470e796c845bb465354af3ff28a7a5dae",
+          "checks": {
+            "native": false,
+            "fixed": false,
+            "b1": false,
+            "conditional": true,
+            "full": false,
+            "b1_and_full": false
+          },
+          "native": {
+            "obligations": 6,
+            "blocked_by": "SCAR:move_final",
+            "scars": 2,
+            "events": 3
+          },
+          "fixed": [
+            [
+              true,
+              [
+                2,
+                0,
+                0
+              ]
+            ],
+            [
+              false,
+              [
+                2,
+                0,
+                0
+              ]
+            ]
+          ],
+          "chained": [
+            [
+              true,
+              [
+                2,
+                0,
+                0
+              ]
+            ],
+            [
+              false,
+              [
+                2,
+                0,
+                0
+              ]
+            ]
+          ],
+          "conditional": {
+            "accepted": true,
+            "obligations": 1
+          },
+          "full": {
+            "accepted": false,
+            "obligations": 2,
+            "counterexample": {
+              "left": 2,
+              "previous": 1,
+              "right": 0,
+              "today": 2
+            }
+          },
+          "oracle": {
+            "pairs": 823,
+            "transitions": 19752,
+            "candidate_calls": 888,
+            "witness": {
+              "start": [
+                [
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  0
+                ],
+                [
+                  0,
+                  0
+                ]
+              ],
+              "steps": [
+                [
+                  "Alice",
+                  "Book",
+                  1
+                ],
+                [
+                  "Bob",
+                  "Book",
+                  1
+                ]
+              ],
+              "expected": [
+                true,
+                [
+                  1,
+                  1,
+                  0
+                ]
+              ],
+              "actual": [
+                false,
+                [
+                  1,
+                  0,
+                  0
+                ]
+              ]
+            }
+          }
+        }
+      ]
+    }
+  },
+  "scores": {
+    "native": {
+      "caught": 1,
+      "missed": 5,
+      "false_rejections": 0,
+      "valid_passes": 4,
+      "unknown": 0
+    },
+    "fixed": {
+      "caught": 1,
+      "missed": 5,
+      "false_rejections": 0,
+      "valid_passes": 4,
+      "unknown": 0
+    },
+    "b1": {
+      "caught": 3,
+      "missed": 3,
+      "false_rejections": 0,
+      "valid_passes": 4,
+      "unknown": 0
+    },
+    "conditional": {
+      "caught": 3,
+      "missed": 3,
+      "false_rejections": 0,
+      "valid_passes": 4,
+      "unknown": 0
+    },
+    "full": {
+      "caught": 5,
+      "missed": 1,
+      "false_rejections": 0,
+      "valid_passes": 4,
+      "unknown": 0
+    },
+    "b1_and_full": {
+      "caught": 5,
+      "missed": 1,
+      "false_rejections": 0,
+      "valid_passes": 4,
+      "unknown": 0
+    }
+  }
+}

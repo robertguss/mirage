@@ -1,0 +1,14 @@
+enum Guest { Alice, Bob, Cy }
+enum Action { Book, Move, Cancel, Available }
+
+record Ticket { hour: Int[0..=2], issued: Int[0..=2] }
+record Calendar { alice: Ticket, bob: Ticket, cy: Ticket }
+record Outcome { state: Calendar, accepted: Bool }
+
+record Request { who: Guest, action: Action, hour: Int[1..=2], day: Int[1..=2] }
+record Admission {
+    previous: Int[0..=2],
+    today: Int[1..=2],
+    left: Int[0..=2],
+    right: Int[0..=2]
+}

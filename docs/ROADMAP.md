@@ -1,10 +1,10 @@
 # Mirage Roadmap (Single Source of Truth)
 
-> **Last Updated:** 2026-12-11 (Track A Execution Locked + Formal Verification Stack Active)  
+> **Updated 13 December 2026** · [Mirage philosophy](philosophy.md) · [Current research](#learning-from-experience)
 > **Current State:** **Phase 0 (`8/8` Spikes) ✅ · Gate 0 Soundness ✅ · Gate 1 Red-Team Arsenal ✅ · Spike 09 Wave 1B (`k = 1`) ✅ · Track A Wave 1B Core + Kani + TLA+ ✅ · Track A Wave 2 (Lean 4 + Generic Organism Daemon + AX Reality + Spike 11) ✅**  
-> **Core Operating Principle:** **Build a Real, Usable Language First (Publishing as Earned Byproduct), Backed by Code-Coupled Formal Verification (`TLA+` + `Kani` + `Lean 4`) and Blind Empirical Spikes.** We execute **Track A**—formalizing runtime protocols in **TLA+** (`specs/tla/`), making `mirage` genuinely usable end-to-end (pure `IrExpr` tree DB + `mirage fuzz`/MCP + `Option`/`Str ==` + Atomic Slots `H36` + **Kani** codec proofs), verifying post-Step-2 ergonomics on Spike 09, mechanizing core membranes in **Lean 4** (`MirageCore.lean` + `Diffo`-style differential fuzzing), and proving non-financial generalization (**Spike 11**)—*before* branching into multi-syntax projectors (`H35`), Colab Local-RL (`H45`–`H46`), or the `$35` `k = 5` external red-team gate (`Wave 5`).
+> **Research direction** · [Mirage as a persistent environment](vision.md) explains what the language, runtime, data and accumulated knowledge should make possible together. Track A built the language and runtime foundation. The broader question is whether the connections between these parts help an unfamiliar agent change a real application while humans retain authority over its behavior.
 
-This roadmap consolidates the Phase-0.5 protocol ([`phase-0.5-lab-plan.md`](phase-0.5-lab-plan.md)), the completed Step 2 blueprint ([`archive/plans/step2-ergonomics-and-spike09-hygiene-plan.md`](archive/plans/step2-ergonomics-and-spike09-hygiene-plan.md)), and the aligned 6-pillar architecture manifesto ([`goat-architecture.md`](goat-architecture.md)).
+Keep experiments small, check formal claims against the implementation, and pursue publication when the results warrant it. This roadmap consolidates the [Phase-0.5 protocol](phase-0.5-lab-plan.md), the [completed Step 2 blueprint](archive/plans/step2-ergonomics-and-spike09-hygiene-plan.md) and the [earlier architecture manifesto](goat-architecture.md).
 
 ---
 
@@ -40,6 +40,68 @@ This roadmap consolidates the Phase-0.5 protocol ([`phase-0.5-lab-plan.md`](phas
 - [x] **Unified Generic Organism Daemon + TLA+ Trace Validation (`crates/mirage-world/src/organism.rs` + `crates/mirage-cli/src/serve.rs` + `specs/tla/validate_trace.py`):** Built schema-driven `mirage serve` HTTP/CAS/durable-WAL/hot-swap daemon with **Two-Sector State** (reversible Sector 1 business state + forward-only Sector 2 `revoked_creds`/`spent_budget`/`scars`), `< 1 ms` in-memory rewind (plus crash-durable fsync), surgical forward causal light-cone `POST /api/_mirage/excise`, `POST /api/_mirage/check_noninterference`, and JSONL lifecycle traces validated directly against `OrganismLifecycle.tla` via **real TLC (`validate_trace.py`)** + negative-control self-test.
 - [x] **Non-Financial Proof (`Spike 11` / `H33` Early Validation — `spikes/11-multitenant-rbac-gateway/`):** Built and verified the 3-slot Multi-Tenant RBAC + Tool-Routing Gateway (`Gateway.{can_read,read_resource,route_tool}`) on live `mirage serve` (`test_spike11.py` 7/7 pass): static rejection of `S001` prompt hijack / `S003` PII leak / Z3 RBAC escalation, **50/50 `INV_TENANT_NON_INTERFERENCE`** checks (`< 100 µs` max) + negative-control leak detection, surgical causal light-cone excision preserving benign Tenant A state, `< 1 ms` live rewind preserving revoked credentials & Sector 2 budget/Scars, and TLC trace validation of the live 13-step Rust trace.
 - [x] **AX Direct Reality Superpowers (`H37` + `H38`) & Zero-Mock Clones (`crates/mirage-z3/src/{why_not,frame_proof}.rs`, `crates/mirage-world/src/reality.rs`, CLI + 15 MCP tools):** Shipped `mirage why-not` / `mirage_why_not` (concrete causal branch slicing + Z3 Weighted MaxSMT `(assert-soft ...)` minimal counterfactual input deltas), `mirage diff-reality` / `mirage_diff_reality` (recorded `runtime_wal.jsonl` replay diffing + Z3 Frame Equivalence / Divergence Witness proofs), and `mirage clone --scrub-pii` / `mirage_world_clone` (zero-mock schema-aware deterministic PII scrubbing).
+
+### Learning from experience
+
+**Current direction · 13 December 2026.** How much of Mirage can an agent learn from a way of working? [What can an agent inherit?](research/what-agents-inherit.md) records the change of direction after the [live café trials](../spikes/cafe-knowledge/pilot/live/README.md). The existing compiler, runtime and formal work give us ways to address needs we discover.
+
+1. **Philosophy · first draft written.** Read [the standalone text](philosophy.md) as an agent arriving without the conversation. Review what it would change about a real decision. Whether the text alone helps an agent remains untested.
+2. **Primitives · open.** Discover which concepts and operations recur in real application work. Keep candidates provisional until we have evidence for what needs to be shared or enforced.
+3. **Rails investigation · proposed.** Study one capability in depth. Explore which knowledge about running and changing software survives an independent realization in another technology. Compare with the concepts that emerge from building an application.
+
+**F1 · Acquired capabilities · paused.** Preserve the [three-way comparison](research/what-agents-inherit.md#could-the-first-distribution-be-a-way-of-thinking) of an application alone, accumulated knowledge and reusable tools. The search comparison after E2.1 is also open.
+
+#### Reservations and regressions
+
+After a regression, can an application keep what it learned when its implementation changes? The [design discussion](research/what-an-application-learns.md) records the decisions, alternatives, and limits. This small investigation builds on Track A Wave 2 and informs Waves 3–6. The existing wave numbers and work remain in place. Here B refers to the reservation investigation.
+
+- [x] **Baseline.** The [reservation experiment](../spikes/reservation-promises/README.md) reproduced a policy reversal after a move. Two recorded calls passed when replay reused old intermediate state. An agent could also omit the rule governing the move.
+- [x] **B1 · H47.** [Causal replay](../spikes/reservation-promises/retention.md) caught the original reversal under both decisions. A variation in which Bob booked first escaped.
+- [x] **B2 · H48.** Rechecking the owner’s conditional rule caught one variation B1 missed. Explicit eligibility caught the other. [Both clauses](../spikes/reservation-promises/move-contracts.json) still missed the loss of sharing between two new customers under carry.
+- [x] **B2.1 · Lost capabilities.** [Compare an example, an eligibility rule and a search over histories](../spikes/reservation-promises/capabilities.md). A cancellation mistake passed all one-step comparisons. A simulated decision to end new sales left existing move rights intact.
+- [x] **B2.2 · Changing terms.** [Paired histories](../spikes/reservation-promises/lifecycle.md) exposed all three planted recurrences across a sales pause, restart, rewrite and restoration. They also missed a blanket ban and objected to an approved waiting period.
+- [ ] **B2.3 · deferred.** [Test recovery of existing bookings](../spikes/reservation-promises/lifecycle.md#what-if-the-bad-state-already-exists). Start with a database query as the baseline if we return to this question.
+- [ ] **B3 · proposed, after review.** Investigate deriving candidate properties from experience. A person decides whether a generalization is warranted. Challenge it with legitimate behavior and unseen examples before considering integration with H41.
+
+#### Can agents share behavior across languages?
+
+- [x] **C1 · Independent realizations.** [The journal recipe](../spikes/recipe-realizations/README.md) yielded identical V1 decisions across Python, JavaScript and Go. Each agent raised the same open question. A fresh Go agent given a decision, reason and example matched the simulated owner across all 54,475 histories. The [design discussion](research/what-an-application-learns.md#sharing-a-recipe) records the motivation.
+- [x] **C1.1 · What communicated the decision?** [Eight fresh Go implementations](../spikes/recipe-realizations/ablation/README.md) passed their supplied examples. The example alone exchanged mistaken refusals for mistaken approvals. All four agents given the written decision matched the simulated owner throughout. Pause the editorial investigation here.
+
+#### Project review after C1.1
+
+The [project review](research/mirage-in-practice.md) proposes three different tests on one small café pickup board.
+
+- [x] **D1 · Application continuity, H44.** [Both café handoffs](../spikes/cafe-handoff/README.md) preserved in-progress orders through a live board replacement and restart. HTTP and SQLite also sufficed. The Mirage operation explained how the pickup key was created. Both agents inferred display order.
+- [x] **D1.1 · Capability impact, H38 and H44.** [Query a change to readiness](../spikes/cafe-handoff/impact.md) across Mirage, SQLite, HTTP and four views. With manually declared connections, the prototype predicted which two customer boards would still announce a drink when the revised operation returned key zero.
+- [ ] **D2 · Agent experience, H37–38 and H49, proposed.** Add a recall for a ticket marked ready by mistake. Compare fresh agents with equivalent observations. Can they identify affected consumers and discover the queue policy question?
+- [ ] **D3 · Adaptation, H50–52, proposed.** Let two deployments with different workloads propose an improvement or choose to do nothing. Check the benefit independently and respect the owner's research switch.
+
+#### Can a new agent tell which lessons still apply?
+
+The [study plan](research/application-knowledge-experiments.md) separates five questions. D2 would test changing software and D3 would test adaptation. Both remain open. E1 used existing evidence without changing the café.
+
+- [x] **E1 · Representation.** [Both Markdown handoffs](../spikes/cafe-knowledge/README.md) preserve the observations, candidate explanations and hypothetical request. Each takes four new observations without editing earlier passages. Robert prefers B and wants all formats tested.
+- [x] **E2 · Continuity pilot.** [All three formats](../spikes/cafe-knowledge/pilot/live/README.md) supported correct forecasts in the 12 intact comparisons. The café task could not distinguish them on accuracy.
+- [x] **E2.1 · Selective context pilot.** [Scripted checks](../spikes/cafe-knowledge/pilot/README.md) underestimated actual reading. One reader recovered a missing route before forecasting and one found it afterward. Comparing a map with selective search remains open.
+- [ ] **E3 · Knowledge maintenance.** Change one dependency at a time. Count missed effects and unnecessary rechecks against full replay.
+- [ ] **E4 · Compounding experience.** Revisit reservations after policy changes. Count recurring mistakes and newly obstructed legitimate behavior separately.
+- [ ] **E5 · Architecture.** Compare storage alternatives on a measured problem with the same information and agent interface.
+
+#### Research beyond the first pair
+
+The [hypothesis register](hypotheses.md#learning-from-experience) gives each question a comparison and a way to fail. These are research options. Scheduling depends on results and human direction.
+
+| Area | Next small test | How it connects |
+| --- | --- | --- |
+| Acquired knowledge and obligations, H47–H48 | After B2.2, test which evidence is needed to distinguish an old promise from a stale ticket. | H38, H40–41 and schema changes in H42 |
+| Behavioral discovery, H49 | Give a fresh agent only the V2 image and request. See if a behavior scenario exposes a decision the agent cannot settle. | H37–38, BDD and agent experience |
+| Human-directed research, H50 | Optimize one function with a fixed budget and an independent evaluator. Require a proposal, then compare predicted and observed benefit in isolation. | H34, H43, and evaluating Mirage’s own tools |
+| Runtime specialization, H51 | Vary workloads across two deployments, then swap workloads and runtimes. Measure whether gains follow the deployment. | H43 and the changing runtime |
+| Maturity and dormancy, H52 | Disable research for one component, advance simulated time, then deliberately resume. Check cost and recoverability. | H40 and H42 |
+| Shared experience, H53, deferred | Transfer a minimized question or case to another domain. Check whether the recipient benefits while retaining independent policy. | Only after local retention and evaluation work |
+
+Humans choose which investigations can run, their scope, budget and duration. Agents may propose changes with evidence. New deployments, changes to authority, and revised obligations require human decisions. Any automatic recovery must be within an existing grant. Research may remain disabled indefinitely. These are design goals for future experiments.
 
 ### Optional Discovery Track — Multi-Syntax Wire Shootout (`H35`, Gated on Step-2 Re-Check) & Sovereign Local Mirage-RL (`Wave 1C`, `H45`–`H46`)
 *Triggered once Track A locks the core IR and hardens `rule_audit.rs` so RL rewards cannot be gamed and datasets don't churn.*

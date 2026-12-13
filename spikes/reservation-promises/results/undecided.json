@@ -1,0 +1,102 @@
+{
+  "v2": {
+    "version": 2,
+    "obligations": 2,
+    "events": 257,
+    "scars": 1
+  },
+  "day_1": {
+    "states": 13,
+    "transitions": 312
+  },
+  "capacity_only": "SCAR:exclusive_double_booking",
+  "carry": {
+    "version": 3,
+    "obligations": 6,
+    "events": 257,
+    "scars": 1
+  },
+  "reissue": {
+    "version": 3,
+    "obligations": 6,
+    "events": 257,
+    "scars": 1
+  },
+  "day_2": {
+    "exclusive": {
+      "states": 37,
+      "transitions": 888
+    },
+    "carry": {
+      "states": 55,
+      "transitions": 1320
+    },
+    "reissue": {
+      "states": 55,
+      "transitions": 1320
+    }
+  },
+  "unchanged_vs_carry": {
+    "steps": [
+      [
+        "Bob",
+        "Book",
+        2
+      ],
+      [
+        "Cy",
+        "Book",
+        2
+      ]
+    ],
+    "left": false,
+    "right": true
+  },
+  "unresolved": {
+    "steps": [
+      [
+        "Alice",
+        "Move",
+        2
+      ],
+      [
+        "Bob",
+        "Book",
+        2
+      ]
+    ],
+    "carry": false,
+    "reissue": true,
+    "question": "Does an old booking keep exclusive use when it moves to another time?"
+  },
+  "with_move_law": {
+    "carry": {
+      "carry": "accepted",
+      "reissue": {
+        "rejected": "Z020_POSTCONDITION",
+        "example": {
+          "left": 0,
+          "previous": 1,
+          "right": 2,
+          "today": 2
+        }
+      }
+    },
+    "reissue": {
+      "carry": {
+        "rejected": "Z020_POSTCONDITION",
+        "example": {
+          "left": 0,
+          "previous": 1,
+          "right": 0,
+          "today": 2
+        }
+      },
+      "reissue": "accepted"
+    }
+  },
+  "live": {
+    "version": 2,
+    "decision": "deferred"
+  }
+}

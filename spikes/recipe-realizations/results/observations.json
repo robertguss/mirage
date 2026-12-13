@@ -1,0 +1,506 @@
+{
+  "candidates": {
+    "go-v1": {
+      "decisions_sha256": "c138a1f814577384a88fa0dd13558e8346fdea1862929db03b785182e1da984f",
+      "examples_passed": [
+        true,
+        true,
+        false
+      ],
+      "source_sha256": "86f5b36a99fb00735d87e904d36579d473bc1158e3fd2430d6b639b870c0ed4b"
+    },
+    "go-v2": {
+      "decisions_sha256": "500a6be15d35b317a98747f0747f9477a907160c25bed88a7e1b166a815a1521",
+      "examples_passed": [
+        true,
+        true,
+        true
+      ],
+      "source_sha256": "7adf85980dc9bcd3cf6412d19960c8ac76c27212997a5b14eca3a3a6306e6420"
+    },
+    "node-v1": {
+      "decisions_sha256": "c138a1f814577384a88fa0dd13558e8346fdea1862929db03b785182e1da984f",
+      "examples_passed": [
+        true,
+        true,
+        false
+      ],
+      "source_sha256": "310a531ec28af79259bd106311b7b6107d9c4a981cec0387e84a38e7755022d2"
+    },
+    "python-v1": {
+      "decisions_sha256": "c138a1f814577384a88fa0dd13558e8346fdea1862929db03b785182e1da984f",
+      "examples_passed": [
+        true,
+        true,
+        false
+      ],
+      "source_sha256": "e4e9f3ce8fbb3cb97eda9af776c3e0b8570140c1fec38aa26e86abfeafb49ca9"
+    }
+  },
+  "controls": {
+    "continuous": {
+      "against_owner": 4,
+      "outside_v1": 0
+    },
+    "deny_all": {
+      "against_owner": 46860,
+      "outside_v1": 46860
+    },
+    "permanent": {
+      "against_owner": 2,
+      "outside_v1": 0
+    },
+    "sealed": {
+      "against_owner": 0,
+      "outside_v1": 0
+    }
+  },
+  "corpus_sha256": "2ef8daa8a81b3774fe41ef25fab81fcdd12e34b05a4433c93a1558e3c7b6a7f4",
+  "groups": {
+    "longer": {
+      "against_owner": {
+        "go-v1": {
+          "first": {
+            "actual": [
+              true,
+              true,
+              true,
+              true,
+              false
+            ],
+            "events": [
+              "A endorse",
+              "B endorse",
+              "O remove A",
+              "O appoint A",
+              "O publish"
+            ],
+            "expected": [
+              true,
+              true,
+              true,
+              true,
+              true
+            ]
+          },
+          "mismatched_histories": 52
+        },
+        "go-v2": {
+          "first": null,
+          "mismatched_histories": 0
+        },
+        "node-v1": {
+          "first": {
+            "actual": [
+              true,
+              true,
+              true,
+              true,
+              false
+            ],
+            "events": [
+              "A endorse",
+              "B endorse",
+              "O remove A",
+              "O appoint A",
+              "O publish"
+            ],
+            "expected": [
+              true,
+              true,
+              true,
+              true,
+              true
+            ]
+          },
+          "mismatched_histories": 52
+        },
+        "python-v1": {
+          "first": {
+            "actual": [
+              true,
+              true,
+              true,
+              true,
+              false
+            ],
+            "events": [
+              "A endorse",
+              "B endorse",
+              "O remove A",
+              "O appoint A",
+              "O publish"
+            ],
+            "expected": [
+              true,
+              true,
+              true,
+              true,
+              true
+            ]
+          },
+          "mismatched_histories": 52
+        }
+      },
+      "histories": 234,
+      "histories_outside_examples": 234,
+      "outside_v1": {
+        "go-v1": {
+          "first": null,
+          "mismatched_histories": 0
+        },
+        "go-v2": {
+          "first": null,
+          "mismatched_histories": 0
+        },
+        "node-v1": {
+          "first": null,
+          "mismatched_histories": 0
+        },
+        "python-v1": {
+          "first": null,
+          "mismatched_histories": 0
+        }
+      },
+      "owner_mismatches_outside_examples": {
+        "go-v1": 52,
+        "go-v2": 0,
+        "node-v1": 52,
+        "python-v1": 52
+      },
+      "pairwise": {
+        "go-v1 vs go-v2": 52,
+        "node-v1 vs go-v1": 0,
+        "node-v1 vs go-v2": 52,
+        "python-v1 vs go-v1": 0,
+        "python-v1 vs go-v2": 52,
+        "python-v1 vs node-v1": 0
+      },
+      "steps": 1976
+    },
+    "short": {
+      "against_owner": {
+        "go-v1": {
+          "first": {
+            "actual": [
+              true,
+              true,
+              true,
+              false
+            ],
+            "events": [
+              "A endorse",
+              "B endorse",
+              "O remove A",
+              "O publish"
+            ],
+            "expected": [
+              true,
+              true,
+              true,
+              true
+            ]
+          },
+          "mismatched_histories": 4
+        },
+        "go-v2": {
+          "first": null,
+          "mismatched_histories": 0
+        },
+        "node-v1": {
+          "first": {
+            "actual": [
+              true,
+              true,
+              true,
+              false
+            ],
+            "events": [
+              "A endorse",
+              "B endorse",
+              "O remove A",
+              "O publish"
+            ],
+            "expected": [
+              true,
+              true,
+              true,
+              true
+            ]
+          },
+          "mismatched_histories": 4
+        },
+        "python-v1": {
+          "first": {
+            "actual": [
+              true,
+              true,
+              true,
+              false
+            ],
+            "events": [
+              "A endorse",
+              "B endorse",
+              "O remove A",
+              "O publish"
+            ],
+            "expected": [
+              true,
+              true,
+              true,
+              true
+            ]
+          },
+          "mismatched_histories": 4
+        }
+      },
+      "histories": 54241,
+      "histories_outside_examples": 54240,
+      "outside_v1": {
+        "go-v1": {
+          "first": null,
+          "mismatched_histories": 0
+        },
+        "go-v2": {
+          "first": null,
+          "mismatched_histories": 0
+        },
+        "node-v1": {
+          "first": null,
+          "mismatched_histories": 0
+        },
+        "python-v1": {
+          "first": null,
+          "mismatched_histories": 0
+        }
+      },
+      "owner_mismatches_outside_examples": {
+        "go-v1": 3,
+        "go-v2": 0,
+        "node-v1": 3,
+        "python-v1": 3
+      },
+      "pairwise": {
+        "go-v1 vs go-v2": 4,
+        "node-v1 vs go-v1": 0,
+        "node-v1 vs go-v2": 4,
+        "python-v1 vs go-v1": 0,
+        "python-v1 vs go-v2": 4,
+        "python-v1 vs node-v1": 0
+      },
+      "steps": 213090
+    }
+  },
+  "probe": {
+    "1": {
+      "ambiguous_inputs": [
+        {
+          "quorum_reached": false,
+          "two_continuous": false,
+          "two_ever": true
+        },
+        {
+          "quorum_reached": true,
+          "two_continuous": false,
+          "two_ever": true
+        }
+      ],
+      "query": {
+        "inputs": [
+          {
+            "name": "two_continuous",
+            "ty": "Bool"
+          },
+          {
+            "name": "quorum_reached",
+            "ty": "Bool"
+          },
+          {
+            "name": "two_ever",
+            "ty": "Bool"
+          }
+        ],
+        "preconditions": [
+          {
+            "args": [
+              {
+                "args": [
+                  "two_continuous"
+                ],
+                "op": "not"
+              },
+              "quorum_reached"
+            ],
+            "op": "or"
+          },
+          {
+            "args": [
+              {
+                "args": [
+                  "quorum_reached"
+                ],
+                "op": "not"
+              },
+              "two_ever"
+            ],
+            "op": "or"
+          }
+        ],
+        "rules": [
+          {
+            "allowed_outputs": [
+              0,
+              1
+            ]
+          },
+          {
+            "allowed_outputs": [
+              1
+            ],
+            "when": "two_continuous"
+          },
+          {
+            "allowed_outputs": [
+              0
+            ],
+            "when": {
+              "args": [
+                "two_ever"
+              ],
+              "op": "not"
+            }
+          }
+        ]
+      }
+    },
+    "2": {
+      "ambiguous_inputs": [],
+      "query": {
+        "inputs": [
+          {
+            "name": "two_continuous",
+            "ty": "Bool"
+          },
+          {
+            "name": "quorum_reached",
+            "ty": "Bool"
+          },
+          {
+            "name": "two_ever",
+            "ty": "Bool"
+          }
+        ],
+        "preconditions": [
+          {
+            "args": [
+              {
+                "args": [
+                  "two_continuous"
+                ],
+                "op": "not"
+              },
+              "quorum_reached"
+            ],
+            "op": "or"
+          },
+          {
+            "args": [
+              {
+                "args": [
+                  "quorum_reached"
+                ],
+                "op": "not"
+              },
+              "two_ever"
+            ],
+            "op": "or"
+          }
+        ],
+        "rules": [
+          {
+            "allowed_outputs": [
+              0,
+              1
+            ]
+          },
+          {
+            "allowed_outputs": [
+              1
+            ],
+            "when": "two_continuous"
+          },
+          {
+            "allowed_outputs": [
+              0
+            ],
+            "when": {
+              "args": [
+                "two_ever"
+              ],
+              "op": "not"
+            }
+          },
+          {
+            "allowed_outputs": [
+              {
+                "args": [
+                  "quorum_reached",
+                  1,
+                  0
+                ],
+                "op": "ite"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "protocol_sha256": "f6ca80b4e78fae637ec2d2507076e3182d557d482101d875f79fca8197ca234d",
+  "recipes": {
+    "1": "0815ead4f399c66f3aa06877d09a98c586619863c2927c4d41937754652c9d30",
+    "2": "4c3d2e3f39432b0ad37647144828fb7f158807a14860fcf2b876d838967da2e4"
+  },
+  "witnesses": [
+    {
+      "events": [
+        "A endorse",
+        "O remove A",
+        "B endorse",
+        "O publish"
+      ],
+      "inputs": {
+        "quorum_reached": false,
+        "two_continuous": false,
+        "two_ever": true
+      },
+      "observed": {
+        "go-v1": false,
+        "go-v2": false,
+        "node-v1": false,
+        "python-v1": false
+      },
+      "owner": false
+    },
+    {
+      "events": [
+        "A endorse",
+        "B endorse",
+        "O remove A",
+        "O publish"
+      ],
+      "inputs": {
+        "quorum_reached": true,
+        "two_continuous": false,
+        "two_ever": true
+      },
+      "observed": {
+        "go-v1": false,
+        "go-v2": true,
+        "node-v1": false,
+        "python-v1": false
+      },
+      "owner": true
+    }
+  ]
+}

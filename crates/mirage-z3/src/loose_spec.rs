@@ -15,6 +15,7 @@ pub struct AmbiguityQuestion {
 pub struct LooseSpecProbeReport {
     pub realizable: bool,
     pub unambiguous: bool,
+    pub conflicting_input: Option<BTreeMap<String, JsonVal>>,
     pub questions: Vec<AmbiguityQuestion>,
     pub elapsed_ms: i64,
 }
@@ -36,6 +37,7 @@ impl LooseSpecProbeReport {
             ("ok", JsonVal::Bool(self.realizable)),
             ("realizable", JsonVal::Bool(self.realizable)),
             ("unambiguous", JsonVal::Bool(self.unambiguous)),
+            ("conflicting_input", self.conflicting_input.clone().map(JsonVal::Obj).unwrap_or(JsonVal::Null)),
             ("ambiguity_count", JsonVal::Int(qs.len() as i64)),
             ("questions", JsonVal::Arr(qs)),
             ("elapsed_ms", JsonVal::Int(self.elapsed_ms)),
@@ -131,13 +133,12 @@ fn is_valid_ident(name: &str) -> bool {
         && !name.as_bytes()[0].is_ascii_digit()
 }
 
-fn build_header(spec: &JsonVal) -> Result<(String, Vec<(String, String)>, BTreeSet<String>), MirageError> {
+fn build_header(spec: &JsonVal) -> Result<(String, BTreeSet<String>), MirageError> {
     let inputs = spec
         .get("inputs")
         .and_then(|v| v.as_arr())
         .ok_or_else(|| MirageError::new("LS003_INPUTS", "Loose-Spec JSON requires 'inputs' array"))?;
     let mut script = String::new();
-    let mut vars = Vec::new();
     let mut allowed = BTreeSet::new();
     for inp in inputs {
         let name = inp
@@ -158,7 +159,6 @@ fn build_header(spec: &JsonVal) -> Result<(String, Vec<(String, String)>, BTreeS
         };
         allowed.insert(name.to_string());
         script.push_str(&format!("(declare-const ls_{name} {smt_ty})\n"));
-        vars.push((name.to_string(), smt_ty.to_string()));
     }
     if let Some(pres) = spec.get("preconditions").and_then(|v| v.as_arr()) {
         for p in pres {
@@ -166,7 +166,7 @@ fn build_header(spec: &JsonVal) -> Result<(String, Vec<(String, String)>, BTreeS
             script.push_str(&format!("(assert {expr})\n"));
         }
     }
-    Ok((script, vars, allowed))
+    Ok((script, allowed))
 }
 
 pub fn merge_loose_specs(spec_a: &JsonVal, spec_b: &JsonVal) -> Result<JsonVal, MirageError> {
@@ -203,62 +203,90 @@ pub fn merge_loose_specs(spec_a: &JsonVal, spec_b: &JsonVal) -> Result<JsonVal, 
     ]))
 }
 
+fn probe_model(query: &str) -> Result<Option<BTreeMap<String, JsonVal>>, MirageError> {
+    let response = run_z3_smt2(&format!("{query}(check-sat)\n(get-model)\n"), None)?;
+    match response.status {
+        Z3Status::Sat => Ok(Some(response.model)),
+        Z3Status::Unsat => Ok(None),
+        Z3Status::Unknown => Err(MirageError::new(
+            "Z009_SOLVER_TIMEOUT",
+            "Z3 could not decide the Loose-Spec query",
+        )),
+    }
+}
+
+fn model_inputs(
+    names: &BTreeSet<String>,
+    model: &BTreeMap<String, JsonVal>,
+) -> Result<BTreeMap<String, JsonVal>, MirageError> {
+    let mut inputs = BTreeMap::new();
+    for name in names {
+        let value = model.get(&format!("ls_{name}")).ok_or_else(|| {
+            MirageError::new("Z000_Z3_MODEL", format!("Missing or unrepresentable input '{name}'"))
+        })?;
+        inputs.insert(name.clone(), value.clone());
+    }
+    Ok(inputs)
+}
+
+fn input_exclusion(inputs: &BTreeMap<String, JsonVal>) -> String {
+    assert!(!inputs.is_empty());
+    let terms: Vec<_> = inputs.iter().map(|(name, value)| {
+        let literal = match value {
+            JsonVal::Int(n) if *n < 0 => format!("(- {})", -(*n as i128)),
+            JsonVal::Int(_) | JsonVal::Bool(_) => value.to_compact_string(),
+            _ => unreachable!(),
+        };
+        format!("(not (= ls_{name} {literal}))")
+    }).collect();
+    format!("(assert (or {}))\n", terms.join(" "))
+}
+
 pub fn probe_loose_spec(spec: &JsonVal, max_questions: usize) -> Result<LooseSpecProbeReport, MirageError> {
     assert!(max_questions >= 1 && max_questions <= 16);
     let t0 = Instant::now();
-    let (header, vars, allowed) = build_header(spec)?;
-    let pred_o1 = build_spec_pred(spec, "mirage_o1", &allowed)?;
-    let pred_o2 = build_spec_pred(spec, "mirage_o2", &allowed)?;
-    let real_script = format!("{header}(declare-const mirage_o1 Int)\n(assert {pred_o1})\n(check-sat)\n");
-    let real_resp = run_z3_smt2(&real_script, None)?;
-    if real_resp.status != Z3Status::Sat {
+    let (header, names) = build_header(spec)?;
+    let pred_o1 = build_spec_pred(spec, "mirage_o1", &names)?;
+    let no_output = format!("{header}(assert (not (exists ((mirage_o1 Int)) {pred_o1})))\n");
+    let conflicting_input = probe_model(&no_output)?
+        .map(|model| model_inputs(&names, &model))
+        .transpose()?;
+    if conflicting_input.is_some() || probe_model(&header)?.is_none() {
         return Ok(LooseSpecProbeReport {
             realizable: false,
             unambiguous: false,
+            conflicting_input,
             questions: Vec::new(),
             elapsed_ms: t0.elapsed().as_millis() as i64,
         });
     }
+    let pred_o2 = build_spec_pred(spec, "mirage_o2", &names)?;
+    let mut script = format!(
+        "{header}(declare-const mirage_o1 Int)\n(declare-const mirage_o2 Int)\n(assert {pred_o1})\n(assert {pred_o2})\n(assert (not (= mirage_o1 mirage_o2)))\n"
+    );
     let mut questions = Vec::new();
-    let mut blocks = Vec::new();
     for _ in 0..max_questions {
-        let mut script = format!(
-            "{header}(declare-const mirage_o1 Int)\n(declare-const mirage_o2 Int)\n(assert {pred_o1})\n(assert {pred_o2})\n(assert (not (= mirage_o1 mirage_o2)))\n"
-        );
-        for blk in &blocks {
-            script.push_str(&format!("(assert {blk})\n"));
+        let Some(model) = probe_model(&script)? else { break; };
+        let inputs = model_inputs(&names, &model)?;
+        let output = |name: &str| model.get(name).and_then(JsonVal::as_i64).ok_or_else(|| {
+            MirageError::new("Z000_Z3_MODEL", format!("Missing or unrepresentable output '{name}'"))
+        });
+        if !inputs.is_empty() {
+            script.push_str(&input_exclusion(&inputs));
         }
-        script.push_str("(check-sat)\n(get-model)\n");
-        let resp = run_z3_smt2(&script, None)?;
-        if resp.status != Z3Status::Sat {
+        questions.push(AmbiguityQuestion {
+            inputs,
+            output_a: output("mirage_o1")?,
+            output_b: output("mirage_o2")?,
+        });
+        if names.is_empty() {
             break;
         }
-        let o1 = resp.model.get("mirage_o1").and_then(|v| v.as_i64()).unwrap_or(0);
-        let o2 = resp.model.get("mirage_o2").and_then(|v| v.as_i64()).unwrap_or(0);
-        let mut inp_map = BTreeMap::new();
-        let mut neq_terms = Vec::new();
-        for (vname, vty) in &vars {
-            let smt_name = format!("ls_{vname}");
-            let val = resp.model.get(&smt_name).cloned().unwrap_or_else(|| {
-                if vty == "Bool" { JsonVal::Bool(false) } else { JsonVal::Int(0) }
-            });
-            let smt_v = match &val {
-                JsonVal::Bool(b) => if *b { "true" } else { "false" }.to_string(),
-                JsonVal::Int(n) => if *n < 0 { format!("(- {})", -(*n as i128)) } else { n.to_string() },
-                _ => "0".to_string(),
-            };
-            neq_terms.push(format!("(not (= {smt_name} {smt_v}))"));
-            inp_map.insert(vname.clone(), val);
-        }
-        if !neq_terms.is_empty() {
-            blocks.push(format!("(or {})", neq_terms.join(" ")));
-        }
-        questions.push(AmbiguityQuestion { inputs: inp_map, output_a: o1, output_b: o2 });
     }
-    let unambiguous = questions.is_empty();
     Ok(LooseSpecProbeReport {
         realizable: true,
-        unambiguous,
+        unambiguous: questions.is_empty(),
+        conflicting_input: None,
         questions,
         elapsed_ms: t0.elapsed().as_millis() as i64,
     })

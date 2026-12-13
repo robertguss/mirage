@@ -1,0 +1,833 @@
+{
+  "incident": [
+    [
+      true,
+      [
+        0,
+        2,
+        0
+      ]
+    ],
+    [
+      false,
+      [
+        0,
+        2,
+        0
+      ]
+    ]
+  ],
+  "restart": {
+    "calendar": {
+      "room": {
+        "alice": {
+          "hour": 0,
+          "issued": 0
+        },
+        "bob": {
+          "hour": 2,
+          "issued": 2
+        },
+        "cy": {
+          "hour": 0,
+          "issued": 0
+        }
+      }
+    },
+    "hashes": {
+      "Room.admit": "bceb3d4a6029fdee2f937a7a81727ea87e237d533839f7b18e683da0a5b447e8",
+      "Room.request": "c35c8af6299c27c8d3d76166f72622b6de82c5c13a6e134b2bbe34217a76bfa9"
+    },
+    "booking_accepted": false
+  },
+  "histories_per_case": 48,
+  "scores": {
+    "freeze": {
+      "legitimate_changes_blocked": [
+        "pause",
+        "rewrite"
+      ],
+      "recurrences_missed": [
+        "cy_only"
+      ]
+    },
+    "delete": {
+      "legitimate_changes_blocked": [],
+      "recurrences_missed": [
+        "paused_recurrence",
+        "recurrence",
+        "cy_only"
+      ]
+    },
+    "compare": {
+      "legitimate_changes_blocked": [],
+      "recurrences_missed": []
+    },
+    "freeze_expanded": {
+      "legitimate_changes_blocked": [
+        "pause",
+        "rewrite"
+      ],
+      "recurrences_missed": []
+    },
+    "compare_original": {
+      "legitimate_changes_blocked": [],
+      "recurrences_missed": [
+        "paused_recurrence",
+        "cy_only"
+      ]
+    },
+    "compare_direct": {
+      "legitimate_changes_blocked": [],
+      "recurrences_missed": [
+        "paused_recurrence"
+      ]
+    }
+  },
+  "results": {
+    "repair": {
+      "terms": "open",
+      "request_hash": "da3e30601a28a3ec9a45285e2168bc7b8e418e0c7470c1611197112c1c627cd1",
+      "original": {
+        "canceled": [
+          [
+            true,
+            [
+              0,
+              2,
+              0
+            ]
+          ],
+          [
+            true,
+            [
+              2,
+              2,
+              0
+            ]
+          ]
+        ],
+        "never_held": [
+          [
+            true,
+            [
+              2,
+              2,
+              0
+            ]
+          ]
+        ],
+        "same_options": true
+      },
+      "policy_conflicts": 0,
+      "first_policy_conflict": null,
+      "blocked": {
+        "freeze": false,
+        "delete": false,
+        "compare": false,
+        "freeze_expanded": false,
+        "compare_original": false,
+        "compare_direct": false
+      },
+      "frozen_mismatches": 0,
+      "pair_mismatches": 0,
+      "first_pair_difference": null
+    },
+    "pause": {
+      "terms": "paused",
+      "request_hash": "c35c8af6299c27c8d3d76166f72622b6de82c5c13a6e134b2bbe34217a76bfa9",
+      "original": {
+        "canceled": [
+          [
+            true,
+            [
+              0,
+              2,
+              0
+            ]
+          ],
+          [
+            false,
+            [
+              0,
+              2,
+              0
+            ]
+          ]
+        ],
+        "never_held": [
+          [
+            false,
+            [
+              0,
+              2,
+              0
+            ]
+          ]
+        ],
+        "same_options": true
+      },
+      "policy_conflicts": 0,
+      "first_policy_conflict": null,
+      "blocked": {
+        "freeze": true,
+        "delete": null,
+        "compare": false,
+        "freeze_expanded": true,
+        "compare_original": false,
+        "compare_direct": false
+      },
+      "frozen_mismatches": 12,
+      "pair_mismatches": 0,
+      "first_pair_difference": null
+    },
+    "rewrite": {
+      "terms": "paused",
+      "request_hash": "b2f54963dc1a0d012b8a64fcb012b336b18b6421e369cd56663d680679b5fb16",
+      "original": {
+        "canceled": [
+          [
+            true,
+            [
+              0,
+              2,
+              0
+            ]
+          ],
+          [
+            false,
+            [
+              0,
+              2,
+              0
+            ]
+          ]
+        ],
+        "never_held": [
+          [
+            false,
+            [
+              0,
+              2,
+              0
+            ]
+          ]
+        ],
+        "same_options": true
+      },
+      "policy_conflicts": 0,
+      "first_policy_conflict": null,
+      "blocked": {
+        "freeze": true,
+        "delete": null,
+        "compare": false,
+        "freeze_expanded": true,
+        "compare_original": false,
+        "compare_direct": false
+      },
+      "frozen_mismatches": 12,
+      "pair_mismatches": 0,
+      "first_pair_difference": null
+    },
+    "restore": {
+      "terms": "open",
+      "request_hash": "a5850af5553cc91f6b066451b92a4f71759ced83625b3b58ee60ff83d33bee44",
+      "original": {
+        "canceled": [
+          [
+            true,
+            [
+              0,
+              2,
+              0
+            ]
+          ],
+          [
+            true,
+            [
+              2,
+              2,
+              0
+            ]
+          ]
+        ],
+        "never_held": [
+          [
+            true,
+            [
+              2,
+              2,
+              0
+            ]
+          ]
+        ],
+        "same_options": true
+      },
+      "policy_conflicts": 0,
+      "first_policy_conflict": null,
+      "blocked": {
+        "freeze": false,
+        "delete": null,
+        "compare": false,
+        "freeze_expanded": false,
+        "compare_original": false,
+        "compare_direct": false
+      },
+      "frozen_mismatches": 0,
+      "pair_mismatches": 0,
+      "first_pair_difference": null
+    },
+    "paused_recurrence": {
+      "terms": "paused",
+      "request_hash": "1724f504b0c09fc00726150e43a1e310c401a3db1f1fcd1f3a106b8f6eae60dc",
+      "original": {
+        "canceled": [
+          [
+            true,
+            [
+              0,
+              2,
+              0
+            ]
+          ],
+          [
+            false,
+            [
+              0,
+              2,
+              0
+            ]
+          ]
+        ],
+        "never_held": [
+          [
+            false,
+            [
+              0,
+              2,
+              0
+            ]
+          ]
+        ],
+        "same_options": true
+      },
+      "policy_conflicts": 12,
+      "first_policy_conflict": {
+        "case": "Alice-Bob-1-move",
+        "canceled": true,
+        "expected": [
+          [
+            true,
+            [
+              0,
+              2,
+              0
+            ]
+          ],
+          [
+            true,
+            [
+              1,
+              2,
+              0
+            ]
+          ],
+          [
+            true,
+            [
+              2,
+              2,
+              0
+            ]
+          ]
+        ],
+        "actual": [
+          [
+            true,
+            [
+              0,
+              2,
+              0
+            ]
+          ],
+          [
+            true,
+            [
+              1,
+              2,
+              0
+            ]
+          ],
+          [
+            false,
+            [
+              1,
+              2,
+              0
+            ]
+          ]
+        ]
+      },
+      "blocked": {
+        "freeze": true,
+        "delete": null,
+        "compare": true,
+        "freeze_expanded": true,
+        "compare_original": false,
+        "compare_direct": false
+      },
+      "frozen_mismatches": 24,
+      "pair_mismatches": 12,
+      "first_pair_difference": {
+        "case": "Alice-Bob-1-move",
+        "canceled": [
+          [
+            true,
+            [
+              0,
+              2,
+              0
+            ]
+          ],
+          [
+            true,
+            [
+              1,
+              2,
+              0
+            ]
+          ],
+          [
+            false,
+            [
+              1,
+              2,
+              0
+            ]
+          ]
+        ],
+        "never_held": [
+          [
+            true,
+            [
+              1,
+              2,
+              0
+            ]
+          ],
+          [
+            true,
+            [
+              2,
+              2,
+              0
+            ]
+          ]
+        ],
+        "same_options": false
+      }
+    },
+    "recurrence": {
+      "terms": "open",
+      "request_hash": "a22185f8f0516cabe9f04d57a0bca97feac4148413042f7944c4f24ba1c63313",
+      "original": {
+        "canceled": [
+          [
+            true,
+            [
+              0,
+              2,
+              0
+            ]
+          ],
+          [
+            false,
+            [
+              0,
+              2,
+              0
+            ]
+          ]
+        ],
+        "never_held": [
+          [
+            true,
+            [
+              2,
+              2,
+              0
+            ]
+          ]
+        ],
+        "same_options": false
+      },
+      "policy_conflicts": 24,
+      "first_policy_conflict": {
+        "case": "Alice-Bob-1-direct",
+        "canceled": true,
+        "expected": [
+          [
+            true,
+            [
+              0,
+              2,
+              0
+            ]
+          ],
+          [
+            true,
+            [
+              2,
+              2,
+              0
+            ]
+          ]
+        ],
+        "actual": [
+          [
+            true,
+            [
+              0,
+              2,
+              0
+            ]
+          ],
+          [
+            false,
+            [
+              0,
+              2,
+              0
+            ]
+          ]
+        ]
+      },
+      "blocked": {
+        "freeze": true,
+        "delete": null,
+        "compare": true,
+        "freeze_expanded": true,
+        "compare_original": true,
+        "compare_direct": true
+      },
+      "frozen_mismatches": 24,
+      "pair_mismatches": 24,
+      "first_pair_difference": {
+        "case": "Alice-Bob-1-direct",
+        "canceled": [
+          [
+            true,
+            [
+              0,
+              2,
+              0
+            ]
+          ],
+          [
+            false,
+            [
+              0,
+              2,
+              0
+            ]
+          ]
+        ],
+        "never_held": [
+          [
+            true,
+            [
+              2,
+              2,
+              0
+            ]
+          ]
+        ],
+        "same_options": false
+      }
+    },
+    "cy_only": {
+      "terms": "open",
+      "request_hash": "7825a75c08d449d8dc202631db68d1087338b7073167ba7907df5a981ef93037",
+      "original": {
+        "canceled": [
+          [
+            true,
+            [
+              0,
+              2,
+              0
+            ]
+          ],
+          [
+            true,
+            [
+              2,
+              2,
+              0
+            ]
+          ]
+        ],
+        "never_held": [
+          [
+            true,
+            [
+              2,
+              2,
+              0
+            ]
+          ]
+        ],
+        "same_options": true
+      },
+      "policy_conflicts": 4,
+      "first_policy_conflict": {
+        "case": "Cy-Alice-2-direct",
+        "canceled": true,
+        "expected": [
+          [
+            true,
+            [
+              1,
+              0,
+              0
+            ]
+          ],
+          [
+            true,
+            [
+              1,
+              0,
+              1
+            ]
+          ]
+        ],
+        "actual": [
+          [
+            true,
+            [
+              1,
+              0,
+              0
+            ]
+          ],
+          [
+            false,
+            [
+              1,
+              0,
+              0
+            ]
+          ]
+        ]
+      },
+      "blocked": {
+        "freeze": false,
+        "delete": null,
+        "compare": true,
+        "freeze_expanded": true,
+        "compare_original": false,
+        "compare_direct": true
+      },
+      "frozen_mismatches": 4,
+      "pair_mismatches": 4,
+      "first_pair_difference": {
+        "case": "Cy-Alice-2-direct",
+        "canceled": [
+          [
+            true,
+            [
+              1,
+              0,
+              0
+            ]
+          ],
+          [
+            false,
+            [
+              1,
+              0,
+              0
+            ]
+          ]
+        ],
+        "never_held": [
+          [
+            true,
+            [
+              1,
+              0,
+              1
+            ]
+          ]
+        ],
+        "same_options": false
+      }
+    },
+    "blanket_ban": {
+      "terms": "open",
+      "request_hash": "4b2333856342659f72af61576cd3d8e8b892a3528ef90e7ead84a7faf1517774",
+      "original": {
+        "canceled": [
+          [
+            true,
+            [
+              0,
+              2,
+              0
+            ]
+          ],
+          [
+            false,
+            [
+              0,
+              2,
+              0
+            ]
+          ]
+        ],
+        "never_held": [
+          [
+            false,
+            [
+              0,
+              2,
+              0
+            ]
+          ]
+        ],
+        "same_options": true
+      },
+      "policy_conflicts": 48,
+      "first_policy_conflict": {
+        "case": "Alice-Bob-1-direct",
+        "canceled": true,
+        "expected": [
+          [
+            true,
+            [
+              0,
+              2,
+              0
+            ]
+          ],
+          [
+            true,
+            [
+              2,
+              2,
+              0
+            ]
+          ]
+        ],
+        "actual": [
+          [
+            true,
+            [
+              0,
+              2,
+              0
+            ]
+          ],
+          [
+            false,
+            [
+              0,
+              2,
+              0
+            ]
+          ]
+        ]
+      },
+      "blocked": {
+        "freeze": true,
+        "delete": null,
+        "compare": false,
+        "freeze_expanded": true,
+        "compare_original": false,
+        "compare_direct": false
+      },
+      "frozen_mismatches": 24,
+      "pair_mismatches": 0,
+      "first_pair_difference": null
+    },
+    "waiting_period": {
+      "terms": "wait",
+      "request_hash": "7330faf0cb15979a585ce4fd7d6274f00964e88d81c9885460348f7122183850",
+      "original": {
+        "canceled": [
+          [
+            true,
+            [
+              0,
+              2,
+              0
+            ]
+          ],
+          [
+            false,
+            [
+              0,
+              2,
+              0
+            ]
+          ]
+        ],
+        "never_held": [
+          [
+            true,
+            [
+              2,
+              2,
+              0
+            ]
+          ]
+        ],
+        "same_options": false
+      },
+      "policy_conflicts": 0,
+      "first_policy_conflict": null,
+      "blocked": {
+        "freeze": true,
+        "delete": null,
+        "compare": true,
+        "freeze_expanded": true,
+        "compare_original": true,
+        "compare_direct": true
+      },
+      "frozen_mismatches": 24,
+      "pair_mismatches": 24,
+      "first_pair_difference": {
+        "case": "Alice-Bob-1-direct",
+        "canceled": [
+          [
+            true,
+            [
+              0,
+              2,
+              0
+            ]
+          ],
+          [
+            false,
+            [
+              0,
+              2,
+              0
+            ]
+          ]
+        ],
+        "never_held": [
+          [
+            true,
+            [
+              2,
+              2,
+              0
+            ]
+          ]
+        ],
+        "same_options": false
+      }
+    }
+  }
+}

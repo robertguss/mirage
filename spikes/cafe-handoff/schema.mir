@@ -1,0 +1,3 @@
+enum Phase { New, Waiting, Ready, Collected }
+enum Action { Place, Prepare, Collect }
+record Decision { accepted: Bool, phase: Phase, pickup_key: Int }

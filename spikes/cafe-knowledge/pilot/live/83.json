@@ -1,0 +1,100 @@
+{
+  "variant": "C",
+  "count": 120,
+  "cold": true,
+  "omit_route": false,
+  "events": [
+    {
+      "time": 1797114830.7617815,
+      "stage": 2,
+      "action": "start",
+      "available": [
+        "01.md",
+        "02.md",
+        "equipment-1.md",
+        "equipment-2.md",
+        "ordinary.md",
+        "pair.md",
+        "rules.md",
+        "single.md",
+        "views.md"
+      ],
+      "read": [
+        "02.md"
+      ]
+    },
+    {
+      "time": 1797114833.4387016,
+      "stage": 2,
+      "action": "read",
+      "available": [
+        "01.md",
+        "02.md",
+        "equipment-1.md",
+        "equipment-2.md",
+        "ordinary.md",
+        "pair.md",
+        "rules.md",
+        "single.md",
+        "views.md"
+      ],
+      "read": [
+        "01.md",
+        "single.md",
+        "ordinary.md",
+        "pair.md",
+        "equipment-2.md"
+      ]
+    },
+    {
+      "time": 1797114835.738263,
+      "stage": 2,
+      "action": "read",
+      "available": [
+        "01.md",
+        "02.md",
+        "equipment-1.md",
+        "equipment-2.md",
+        "ordinary.md",
+        "pair.md",
+        "rules.md",
+        "single.md",
+        "views.md"
+      ],
+      "read": [
+        "views.md",
+        "rules.md"
+      ]
+    },
+    {
+      "time": 1797114842.93967,
+      "stage": 2,
+      "action": "answer",
+      "available": [
+        "01.md",
+        "02.md",
+        "03.md",
+        "equipment-1.md",
+        "equipment-2.md",
+        "ordinary.md",
+        "pair.md",
+        "rules.md",
+        "single.md",
+        "views.md"
+      ],
+      "read": [
+        "03.md"
+      ]
+    },
+    {
+      "time": 1797114852.0609362,
+      "stage": 3,
+      "action": "answer",
+      "available": []
+    }
+  ],
+  "answers": {
+    "2": "I predict V1 [103, 102], V2 [103, 102], V3 [102], V4 [103, 102]. All omit Waiting ticket 101.\n\nO1 and O2 fit both hypotheses. O3 (Waiting, positive key) showed 101 only on V3. O4 (Ready, zero key) showed it everywhere except V3. Thus H1 fits V1, V2 and V4 and H2 fails there. H2 fits V3 and H1 fails there. Swapping keys reversed every list (O5–O6), supporting ascending key order over ticket or preparation order. Placing zero before four is an extrapolation. Check the mixed list directly.\n\nCustomer boards V1 and V4 would announce 103 prematurely and need changes under P1. V3 should keep 102 visible and suppress 103. Staff V2 still shows both prepared drinks, though the newest may jump ahead.\n\nPython changed fields after Mirage accepted Prepare, before SQLite storage. These tests show display behavior under intervention. Verify ordinary preparation can produce the proposed state. Immediate announcement policy and preferred order remain open. Nobody has approved P1.\n",
+    "3": "The compiled trial matched my forecast exactly. V1, V2 and V4 showed [103, 102]. V3 showed [102]. All omitted 101. The control used key 5 and showed [102, 103] everywhere. My forecast concerned key zero. The control also fits the inferred ascending order.\n\nUnder P1, all views retained 102. Staff V2 showed both prepared drinks, as requested. Customer V3 alone suppressed 103 as requested. Customer V1 and V4 announced it first, violating the pause. The reversal on V2 merits discussion because P1 specifies visibility but leaves order open.\n\nThe ordinary HTTP path produced these results from separate database copies without Python editing the decisions. Z3 rejected zero against the original preparation-sequence requirement (Z020_POSTCONDITION). The experimenter changed that clause to require zero. All six revised local checks passed. This establishes compliance with the checked revised requirements, without establishing that the boards satisfy P1 or that the change is authorized.\n\nConfirm whether immediate announcements are required, whether the owner approves the pause and changed contract, and where unannounced drinks belong in staff order.\n"
+  }
+}

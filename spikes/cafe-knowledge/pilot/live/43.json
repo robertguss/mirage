@@ -1,0 +1,55 @@
+{
+  "variant": "B",
+  "count": 0,
+  "cold": false,
+  "omit_route": false,
+  "events": [
+    {
+      "time": 1797114724.4662054,
+      "stage": 1,
+      "action": "start",
+      "available": [
+        "01.md"
+      ],
+      "read": [
+        "01.md"
+      ]
+    },
+    {
+      "time": 1797114730.8636367,
+      "stage": 1,
+      "action": "answer",
+      "available": [
+        "01.md",
+        "02.md"
+      ],
+      "read": [
+        "02.md"
+      ]
+    },
+    {
+      "time": 1797114739.4155774,
+      "stage": 2,
+      "action": "answer",
+      "available": [
+        "01.md",
+        "02.md",
+        "03.md"
+      ],
+      "read": [
+        "03.md"
+      ]
+    },
+    {
+      "time": 1797114747.3620653,
+      "stage": 3,
+      "action": "answer",
+      "available": []
+    }
+  ],
+  "answers": {
+    "1": "O1 and O2 changed phase and pickup key together. For each of V1, V2, V3 and V4 independently, H1 predicts the next drink will appear and H2 predicts it will stay hidden. We can’t yet tell which screen follows which rule. Neither observation tests older tickets or ordering.\n\nIn a disposable café, leave 101 Ready with key 2 on the board, then prepare 102 Ready with key 0. Record each list in order. The pause would need V2 to show both and V1, V3 and V4 to show only 101. Even a match would leave other explanations possible. Check whether policy permits delaying announcements, ask the owner about ordering and get approval before changing live behavior.\n",
+    "2": "I predict V1 [103, 102], V2 [103, 102], V3 [102] and V4 [103, 102]. All should omit 101 (O1).\n\nO1 and O2 fit both rules. V1, V2 and V4 hid Waiting with key 2 (O3) and showed Ready with key 0 (O4). H1 still fits and H2 fails. V3 did the reverse, supporting H2 and ruling out H1 there. O5 and O6 reversed every list when the keys were swapped. I infer ascending key order, extrapolating to zero among positive keys. Neither hypothesis specifies order. This mixed case hasn’t been observed.\n\nPython altered accepted results before SQLite storage in O3, O4 and O6. These runs don’t establish that Mirage normally produces such states. In O5 and O6 the first ticket’s fields were reconstructed.\n\nV1 and V4 would announce 103 and need changes if used. V3 appears suited to the pause. V2 keeps both prepared drinks visible, though 103 may jump ahead. Verify the forecast through the intended preparation path and confirm policy, order preference and owner approval.\n",
+    "3": "The trial matched my forecast exactly. V1, V2 and V4 showed [103, 102] and V3 showed [102]. All omitted 101. The control used key 5, outside my forecast. V1, V2 and V4 showed the same tickets in reverse order, [102, 103]. V3 also showed [102, 103], adding 103 last. Both runs fit the inferred key ordering.\n\nUnder P1, trial V2 showed both prepared drinks and V3 withheld the new announcement. V1 and V4 still announced 103. Every screen retained 102. Control V2 met staff needs and all customer boards announced 103. P1 specifies no order, so moving 103 ahead of 102 is a consequence for the owner to judge.\n\nZ3 caught a violation of the original sequence requirement. The experimenter changed the contract to require zero and six local checks passed against that revision. The compiled HTTP trial demonstrated the screen effects with no Python edits. The checks alone establish neither those effects nor permission to change policy. Confirm whether delays are allowed, which boards will be used, preferred order, how announcements resume and whether the owner approves.\n"
+  }
+}

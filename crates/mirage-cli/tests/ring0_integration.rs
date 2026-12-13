@@ -156,6 +156,61 @@ brick leaky_split(old_bal: Int) -> Int
 }
 
 #[test]
+fn spec_probe_finds_inputs_with_no_legal_output() {
+    let partial = r#"{
+        "inputs": [{"name":"owed","ty":"Bool"}],
+        "rules": [{"allowed_outputs":[0]}, {"when":"owed","allowed_outputs":[1]}]
+    }"#;
+    let result = cmd_spec_probe(partial, None).expect("probe one inconsistent case");
+    assert_eq!(result.get("ok"), Some(&JsonVal::Bool(false)));
+    assert_eq!(result.get("realizable"), Some(&JsonVal::Bool(false)));
+    assert_eq!(result.get("unambiguous"), Some(&JsonVal::Bool(false)));
+    let conflict = result.get("conflicting_input").expect("witness");
+    assert_eq!(conflict.get("owed"), Some(&JsonVal::Bool(true)));
+
+    let restricted = r#"{
+        "inputs": [{"name":"owed","ty":"Bool"}],
+        "preconditions": [{"op":"not","args":["owed"]}],
+        "rules": [{"allowed_outputs":[0]}, {"when":"owed","allowed_outputs":[1]}]
+    }"#;
+    let legal = cmd_spec_probe(restricted, None).expect("exclude the conflict");
+    assert_eq!(legal.get("ok"), Some(&JsonVal::Bool(true)));
+    assert_eq!(legal.get("unambiguous"), Some(&JsonVal::Bool(true)));
+    assert_eq!(legal.get("conflicting_input"), Some(&JsonVal::Null));
+
+    let pairwise_overlap = r#"{
+        "inputs": [{"name":"x","ty":"Int"}],
+        "rules": [
+            {"allowed_outputs":[0,1]},
+            {"when":{"op":"=","args":["x",-4]},"allowed_outputs":[1,2]},
+            {"when":{"op":"=","args":["x",-4]},"allowed_outputs":[2,0]}
+        ]
+    }"#;
+    let result = cmd_spec_probe(pairwise_overlap, None).expect("overlapping output sets");
+    let conflict = result.get("conflicting_input").expect("three-way conflict");
+    assert_eq!(conflict.get("x"), Some(&JsonVal::Int(-4)));
+}
+
+#[test]
+fn spec_probe_distinguishes_empty_domains_conflicts_and_multiple_outputs() {
+    let empty = r#"{"inputs":[],"preconditions":[false],"rules":[{"allowed_outputs":[1]}]}"#;
+    let none = cmd_spec_probe(empty, None).expect("empty domain");
+    assert_eq!(none.get("realizable"), Some(&JsonVal::Bool(false)));
+    assert_eq!(none.get("conflicting_input"), Some(&JsonVal::Null));
+
+    let conflict = r#"{"inputs":[],"rules":[{"allowed_outputs":[1]},{"allowed_outputs":[0]}]}"#;
+    let impossible = cmd_spec_probe(conflict, None).expect("no legal constant");
+    assert_eq!(impossible.get("realizable"), Some(&JsonVal::Bool(false)));
+    assert_eq!(impossible.get("conflicting_input"), Some(&JsonVal::obj(vec![])));
+
+    let choice = r#"{"inputs":[],"rules":[{"allowed_outputs":[1,2]}]}"#;
+    let ambiguous = cmd_spec_probe(choice, None).expect("two legal constants");
+    assert_eq!(ambiguous.get("realizable"), Some(&JsonVal::Bool(true)));
+    assert_eq!(ambiguous.get("unambiguous"), Some(&JsonVal::Bool(false)));
+    assert_eq!(ambiguous.get("ambiguity_count"), Some(&JsonVal::Int(1)));
+}
+
+#[test]
 fn test_loose_spec_z3_prober_and_dual_compact_union() {
     let spec_a = r#"{
       "inputs": [{"name": "is_member", "ty": "Bool"}, {"name": "is_heavy", "ty": "Bool"}, {"name": "is_express", "ty": "Bool"}],

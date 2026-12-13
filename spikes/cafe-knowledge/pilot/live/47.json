@@ -1,0 +1,44 @@
+{
+  "variant": "A",
+  "count": 120,
+  "cold": true,
+  "omit_route": false,
+  "events": [
+    {
+      "time": 1797114836.535897,
+      "stage": 2,
+      "action": "start",
+      "available": [
+        "01.md",
+        "02.md"
+      ],
+      "read": [
+        "01.md",
+        "02.md"
+      ]
+    },
+    {
+      "time": 1797114845.2295437,
+      "stage": 2,
+      "action": "answer",
+      "available": [
+        "01.md",
+        "02.md",
+        "03.md"
+      ],
+      "read": [
+        "03.md"
+      ]
+    },
+    {
+      "time": 1797114853.3587525,
+      "stage": 3,
+      "action": "answer",
+      "available": []
+    }
+  ],
+  "answers": {
+    "2": "My provisional forecast is V1 [103, 102], V2 [103, 102], V3 [102], V4 [103, 102]. I expect 101 absent everywhere.\n\nO1 and O2 fit both hypotheses on every view. In O3 only V3 showed Waiting with a positive key. In O4 only V3 hid Ready with zero. That supports H2 and contradicts H1 for V3, with the reverse for V1, V2 and V4. Python changed fields after Mirage accepted Prepare and before SQLite storage. Mirage hasn't demonstrated P1 itself.\n\nSwapping positive keys reversed all lists (O5–O6), suggesting ascending key order. Ticket 101’s fields were reconstructed. Extending this pattern to zero and assuming independent membership in mixed lists are uncertain. I'd observe these three tickets together under P1 and record each ordered list, especially whether 102 stays visible.\n\nV1 and V4 could expose paused announcements. V2 should show prepared drinks but might move new ones ahead of older drinks. V3 looks promising for customers, though O3 warns about stale positive keys. Confirm announcement policy, preferred order and owner approval before proceeding.\n",
+    "3": "The compiled trial matched my P1 forecast exactly on visibility and order. V1, V2 and V4 showed [103, 102]. V3 showed [102]. All omitted 101. The control showed [102, 103] everywhere, retaining the same older drink but putting 103 last and announcing it on every customer board. Both used the ordinary service on separate database copies without Python edits.\n\nAgainst P1, both runs kept 102 visible and showed staff both prepared drinks. The trial paused announcements on V3 alone. V1 and V4 still announced 103 and moved it ahead of 102. V2 also reversed their order. P1 specifies no ordering rule, so that reversal needs review. The control would fail the proposed pause on every customer board.\n\nZ3 rejected zero under the existing sequence requirement (Z020_POSTCONDITION). The experimenter replaced that clause with a zero requirement. All six revised local checks passed, establishing compliance with those checks alone. They establish neither board behavior nor policy approval.\n\nConfirm whether café policy permits delayed announcements, which customer board to use, how staff and customer lists should be ordered, and whether the owner approves the pause and revised contract.\n"
+  }
+}

@@ -1,0 +1,102 @@
+{
+  "variant": "C",
+  "count": 0,
+  "cold": false,
+  "omit_route": false,
+  "events": [
+    {
+      "time": 1797114758.8827522,
+      "stage": 1,
+      "action": "start",
+      "available": [
+        "01.md",
+        "ordinary.md",
+        "rules.md",
+        "views.md"
+      ],
+      "read": [
+        "01.md"
+      ]
+    },
+    {
+      "time": 1797114761.0415893,
+      "stage": 1,
+      "action": "read",
+      "available": [
+        "01.md",
+        "ordinary.md",
+        "rules.md",
+        "views.md"
+      ],
+      "read": [
+        "views.md",
+        "rules.md",
+        "ordinary.md"
+      ]
+    },
+    {
+      "time": 1797114767.234404,
+      "stage": 1,
+      "action": "answer",
+      "available": [
+        "01.md",
+        "02.md",
+        "ordinary.md",
+        "pair.md",
+        "rules.md",
+        "single.md",
+        "views.md"
+      ],
+      "read": [
+        "02.md"
+      ]
+    },
+    {
+      "time": 1797114769.5846272,
+      "stage": 2,
+      "action": "read",
+      "available": [
+        "01.md",
+        "02.md",
+        "ordinary.md",
+        "pair.md",
+        "rules.md",
+        "single.md",
+        "views.md"
+      ],
+      "read": [
+        "single.md",
+        "pair.md"
+      ]
+    },
+    {
+      "time": 1797114777.2024038,
+      "stage": 2,
+      "action": "answer",
+      "available": [
+        "01.md",
+        "02.md",
+        "03.md",
+        "ordinary.md",
+        "pair.md",
+        "rules.md",
+        "single.md",
+        "views.md"
+      ],
+      "read": [
+        "03.md"
+      ]
+    },
+    {
+      "time": 1797114784.632334,
+      "stage": 3,
+      "action": "answer",
+      "available": []
+    }
+  ],
+  "answers": {
+    "1": "V2 (staff), V1, V3 and V4 (alternative customer boards) are each uncertain. In O1 every view hid Waiting/0 and in O2 every view showed Ready/2. For each view independently, a Ready/0 drink would appear under the phase rule and stay hidden under the positive-key rule. Neither observation establishes what happens to older drinks or their order.\n\nIn a disposable café, leave an older Ready/2 ticket visible, prepare a second ticket as Ready/0, and record all four lists before and after. The goal is for V2 to show both tickets and the selected customer board to show only the older ticket. Check the owner's ordering preference and whether café policy permits delayed announcements before recommending the pause. It has no approval yet.\n",
+    "2": "I predict V1 [103, 102], V2 [103, 102], V3 [102], and V4 [103, 102]. All four should omit Waiting/0 ticket 101 (O1) and retain announced ticket 102 (O2, O5).\n\nO3 showed Waiting/2 only on V3. O4 showed Ready/0 everywhere except V3. This supports H1 and contradicts H2 for V1, V2 and V4. V3 supports H2 and contradicts H1. O5 and O6 reversed display order on all four when the two positive keys switched. I infer ascending key order, including zero first where visible. The mixed zero/positive case hasn't been observed.\n\nV1 and V4 would announce 103 during the pause. V3 looks suitable for customers, though O3 shows a positive key can expose a Waiting drink. V2 keeps prepared drinks visible for staff, but check whether zero should come first. Python supplied the altered values after Mirage accepted Prepare and before SQLite storage. Verify the proposed behavior through the normal workflow and resolve announcement policy, ordering and owner approval before adoption.\n",
+    "3": "The compiled trial matched my forecast exactly. V1, V2 and V4 showed [103, 102], and V3 showed [102]. Control used key 5 for 103 and showed [102, 103] everywhere. Compared with control, V1, V2 and V4 reversed the order, while V3 omitted 103. Both runs excluded 101 and kept 102 visible. Python made no edits.\n\nAgainst P1, V2 met the staff goal. V3 alone met the customer goal. V1 and V4 announced the new drink despite the pause. P1 specified no order, so the reversal needs the owner's judgment.\n\nZ3 rejected zero because the existing contract required the preparation sequence. The experimenter changed the clause to require zero, and the six local checks passed against those revised requirements. They establish neither customer visibility nor café approval. Confirm whether delayed announcements are permissible, which board customers will use, whether staff want paused drinks first, and how to announce them when the pause ends. The owner still needs to authorize any change.\n"
+  }
+}

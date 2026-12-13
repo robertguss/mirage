@@ -1,0 +1,61 @@
+{
+  "control": {
+    "decision": {
+      "phase": "Ready",
+      "pickup_key": 5
+    },
+    "number": 103,
+    "operation_hash": "71f46970e12a84351caf12bb85226448bbe357854964af77a14759f5cc9470b0",
+    "views": {
+      "barista": [
+        102,
+        103
+      ],
+      "mirage": [
+        102,
+        103
+      ],
+      "original": [
+        102,
+        103
+      ],
+      "plain": [
+        102,
+        103
+      ]
+    }
+  },
+  "evidence_sha256": "b9b4cd8b1faf43e47eb74adf89c02b0acc65f21232dd605f08ea998db2db7690",
+  "paused": {
+    "decision": {
+      "phase": "Ready",
+      "pickup_key": 0
+    },
+    "number": 103,
+    "operation_hash": "b21e66cc1d4e34e38ff913b7873aae47a3add2f46124e987a3a04d0dfb6050c3",
+    "revised_contract_obligations": 6,
+    "unchanged_contract": "Z020_POSTCONDITION",
+    "views": {
+      "barista": [
+        103,
+        102
+      ],
+      "mirage": [
+        103,
+        102
+      ],
+      "original": [
+        102
+      ],
+      "plain": [
+        103,
+        102
+      ]
+    }
+  },
+  "prediction_errors": [],
+  "proposal_conflicts": [
+    "mirage",
+    "plain"
+  ]
+}

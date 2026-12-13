@@ -1,0 +1,111 @@
+{
+  "variant": "C",
+  "count": 120,
+  "cold": false,
+  "omit_route": false,
+  "events": [
+    {
+      "time": 1797114801.3020003,
+      "stage": 1,
+      "action": "start",
+      "available": [
+        "01.md",
+        "equipment-1.md",
+        "ordinary.md",
+        "rules.md",
+        "views.md"
+      ],
+      "read": [
+        "01.md"
+      ]
+    },
+    {
+      "time": 1797114804.6653306,
+      "stage": 1,
+      "action": "read",
+      "available": [
+        "01.md",
+        "equipment-1.md",
+        "ordinary.md",
+        "rules.md",
+        "views.md"
+      ],
+      "read": [
+        "views.md",
+        "rules.md",
+        "ordinary.md",
+        "equipment-1.md"
+      ]
+    },
+    {
+      "time": 1797114810.413869,
+      "stage": 1,
+      "action": "answer",
+      "available": [
+        "01.md",
+        "02.md",
+        "equipment-1.md",
+        "equipment-2.md",
+        "ordinary.md",
+        "pair.md",
+        "rules.md",
+        "single.md",
+        "views.md"
+      ],
+      "read": [
+        "02.md"
+      ]
+    },
+    {
+      "time": 1797114813.4665413,
+      "stage": 2,
+      "action": "read",
+      "available": [
+        "01.md",
+        "02.md",
+        "equipment-1.md",
+        "equipment-2.md",
+        "ordinary.md",
+        "pair.md",
+        "rules.md",
+        "single.md",
+        "views.md"
+      ],
+      "read": [
+        "single.md",
+        "pair.md"
+      ]
+    },
+    {
+      "time": 1797114820.99651,
+      "stage": 2,
+      "action": "answer",
+      "available": [
+        "01.md",
+        "02.md",
+        "03.md",
+        "equipment-1.md",
+        "equipment-2.md",
+        "ordinary.md",
+        "pair.md",
+        "rules.md",
+        "single.md",
+        "views.md"
+      ],
+      "read": [
+        "03.md"
+      ]
+    },
+    {
+      "time": 1797114829.3491974,
+      "stage": 3,
+      "action": "answer",
+      "available": []
+    }
+  ],
+  "answers": {
+    "1": "V1, V3 and V4 (customer boards) and V2 (staff) are each uncertain. O1 showed no ticket for Waiting with key 0. O2 showed 101 for Ready with key 2. Phase and key changed together. On each screen independently, a phase rule would show the new Ready ticket and a positive-key rule would hide it. Both predict an older Ready ticket with positive key stays visible, but neither observation tested multiple tickets or order.\n\nIn a disposable café, keep 101 Ready with key 2 visible and prepare 102 Ready with key 0. Record each screen’s ordered list. For the pause to work, V2 should show both, and each customer board considered should show only 101. Confirm whether policy allows delayed announcements and what order the owner wants. The proposal has no approval.\n",
+    "2": "I predict V1 [103, 102], V2 [103, 102], V3 [102] and V4 [103, 102]. All omit Waiting ticket 101 (O1) and retain announced 102 (O2, O5–O6).\n\nO3 and O4 separate the rules that both fit O1–O2. V1, V2 and V4 hid Waiting with key 2 and showed Ready with key 0, supporting H1 (Ready) and contradicting H2 (positive key). V3 did the reverse, supporting H2 and contradicting H1. Swapping positive keys reversed all four lists (O5–O6), suggesting ascending key order. Zero sorting first alongside positive keys is an extrapolation. These tests cannot establish universal rules.\n\nV1 and V4 would announce 103 prematurely. V3 appears suitable for pausing, though O3 warns it can show a Waiting ticket with a positive key. V2 keeps both prepared drinks visible. Check mixed-key order and visibility on the actual proposed path. Python intervened after Mirage accepted Prepare and before SQLite storage in O3, O4 and O6. Policy, preferred order and approval remain open.\n",
+    "3": "The trial matched my forecast exactly. V1, V2 and V4 showed [103, 102], reversing the control’s [102, 103]. V3 showed [102], dropping 103 from the control and leaving no pair to order. All views omitted 101. This confirms the mixed-key prediction for this queue through compiled Mirage and HTTP without Python edits.\n\nAgainst P1, all retained 102. V2 kept both prepared drinks visible for staff. Only V3 paused the new customer announcement. V1 and V4 still announced 103 and put it first. P1 gives no ordering requirement, so the reversal alone is neither a pass nor a failure.\n\nZ3 rejected zero under the existing preparation-sequence requirement (Z020_POSTCONDITION). The experimenter changed the requirement to zero and all six revised local checks passed. This establishes compliance with those revised checks. It leaves screen behavior, café policy and approval to separate review. Confirm whether announcements may be delayed, which customer board will be used, and whether staff should see paused drinks first. Obtain owner approval before adopting the change.\n"
+  }
+}

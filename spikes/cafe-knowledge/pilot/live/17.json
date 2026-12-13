@@ -1,0 +1,55 @@
+{
+  "variant": "A",
+  "count": 0,
+  "cold": false,
+  "omit_route": false,
+  "events": [
+    {
+      "time": 1797114717.410149,
+      "stage": 1,
+      "action": "start",
+      "available": [
+        "01.md"
+      ],
+      "read": [
+        "01.md"
+      ]
+    },
+    {
+      "time": 1797114724.9162533,
+      "stage": 1,
+      "action": "answer",
+      "available": [
+        "01.md",
+        "02.md"
+      ],
+      "read": [
+        "02.md"
+      ]
+    },
+    {
+      "time": 1797114732.340571,
+      "stage": 2,
+      "action": "answer",
+      "available": [
+        "01.md",
+        "02.md",
+        "03.md"
+      ],
+      "read": [
+        "03.md"
+      ]
+    },
+    {
+      "time": 1797114740.8129063,
+      "stage": 3,
+      "action": "answer",
+      "available": []
+    }
+  ],
+  "answers": {
+    "1": "O1 and O2 leave V2 (staff) and V1, V3 and V4 (each alternative customer board) individually undecided. For each view, H1 predicts the new drink appears and H2 predicts it stays hidden. Both fit because readiness and positive key changed together. No observation establishes how several tickets are ordered or whether older entries persist during a pause.\n\nIn a disposable café, keep two older Ready tickets with positive keys visible, prepare a new Ready ticket with key zero, and record each ordered list before and after. Seeing the new ticket on V2 alone, with all older entries retained, would support the requested behavior on all three alternatives in this case. Check that P1 actually creates and maintains this state, and that resuming works. Confirm the immediate-announcement policy, preferred order and owner approval before adopting any pause.\n",
+    "2": "I forecast V1 [103, 102], V2 [103, 102], V3 [102], and V4 [103, 102]. All omit Waiting 101 with key zero (O1). All should retain Ready 102 with a positive key (O2, O5).\n\nO3 and O4 separate the fields. V1, V2 and V4 included Ready/zero and excluded Waiting/positive, supporting H1 and contradicting H2. V3 did the reverse, supporting H2 and contradicting H1. Swapping keys reversed all four lists in O5–O6, suggesting ascending key order. Putting zero before four is an extrapolation. No observed list mixed zero and positive keys. The first ticket’s fields were reconstructed in O5–O6.\n\nV1 and V4 would disclose the paused drink and need attention if used. V3 looks suitable. V2 should keep serving staff, though its order merits checking. Python altered fields after Mirage accepted Prepare and before SQLite storage. These tests did not demonstrate P1 running. Verify the mixed list under P1 and confirm policy, ordering preferences and approval with the owner.\n",
+    "3": "The compiled trial matched my forecast on membership and order for every view. V1, V2 and V4 showed [103, 102], and V3 showed [102]. The control showed [102, 103] everywhere. Compared with my pause forecast, the control reversed the first three lists and added 103 after 102 on V3, consistent with key 5 instead of zero. Both runs excluded 101 and retained 102. No Python edits were needed.\n\nAgainst P1, V2 kept prepared drinks visible. V3 alone withheld the new customer announcement. V1 and V4 failed that requirement and put 103 ahead of 102. The control met staff visibility and retention but announced 103 on every customer alternative. P1 specifies no preferred order, so the reversal alone is no violation.\n\nZ3 found that zero violated the original sequence-key postcondition (Z020_POSTCONDITION). The experimenter changed the required key to zero and all six revised local checks passed. This establishes local compliance under changed terms. It gives no guarantee of customer visibility or authorization. Confirm whether delaying announcements is permitted, which board will be used, preferred ordering, how announcements resume, and whether the owner approves changing the contract and adopting P1.\n"
+  }
+}

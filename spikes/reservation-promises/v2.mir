@@ -1,0 +1,6 @@
+brick admit(x: Admission) -> Int
+    ensures result >= 0 && result <= 2
+    ensures (result != 0) == (x.left == 0 && x.right == 0)
+{
+    if (x.left == 0 && x.right == 0) { x.today } else { 0 }
+}

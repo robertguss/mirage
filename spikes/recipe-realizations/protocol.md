@@ -1,0 +1,13 @@
+# C1 · One recipe, independent implementations
+
+*Plan written before asking any agent for an implementation. Versions are local to this study.*
+
+Can a lesson from one realization be carried by a recipe into an implementation that has never seen its predecessors?
+
+- Give three separate agents only the [V1 recipe](recipes/v1.json), the same work instructions and a target language (Python, JavaScript on Node, Go). No inherited conversation, cross-reading, evaluator access or third-party dependencies. Ask for assumptions. Agents share a machine and model family. Separation is by prompt and directory, without a filesystem sandbox.
+- This is a toy decision service for an editorial board with known identities. A history starts afresh. Score the public yes/no responses, including refusal and successful completion. No credentials, network or deployment.
+- Keep a simulated editorial decision out of V1. Removing a reviewer before the second distinct endorsement invalidates that person's partial vote. Restoring the appointment does not restore the vote. Once two endorsements have been given together the revision is approved. Later departures cannot undo that approval. A revision always starts over. This is a fixture for scoring, with no claim that it is the only reasonable policy.
+- Check both published examples. Enumerate every history up to length four over nine reviewer-specific actions, owner revision and publication, and four representative wrong-actor actions. Include empty history. Add targeted longer histories with rotated identities, changes of appointment, revisions and terminal calls. Keep the two sets separate. Score whole histories, preserve shortest differences and distinguish disagreements from violations of stated rules.
+- Use a separate Python policy model. For V1, allow consistent choices about whether a departed reviewer's endorsement counts. Compare against the withheld decision separately. Use Mirage's spec probe on a small projection of the publication decision. Keep the projection separate from implementers. No claim that it proves the external programs.
+- Freeze all three candidates before sharing any results. Update the recipe with the decision, its rationale and a small regression example. Give a fresh Go agent only V2 and the same instructions. Score all four against identical inputs. Comparing Go across revisions reduces the language confound. Report even a null result if agents already anticipated the policy. Do not repair scored implementations.
+- Check the evaluator against simple alternatives for the missing policy and against an implementation that refuses everything. Repeat the run. Record evidence and limitations. No production changes.
