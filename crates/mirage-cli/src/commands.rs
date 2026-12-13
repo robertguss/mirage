@@ -189,6 +189,7 @@ pub fn cmd_world_init(
         fuzz_passed_scars: Some(Vec::new()),
         fuzz_passed_obligations: None,
         prev_active_hashes: None,
+        owner_token_hash: None,
     };
     store.init(&manifest, &JsonVal::obj(vec![]))?;
     Ok(JsonVal::obj(vec![
@@ -209,9 +210,14 @@ pub fn cmd_world_status(dir: &Path) -> Result<JsonVal, MirageError> {
         .iter()
         .filter(|o| o.status == ObligationStatus::Authorized)
         .count();
+    let prov_count = obligations
+        .iter()
+        .filter(|o| o.status == ObligationStatus::Provisional)
+        .count();
     Ok(JsonVal::obj(vec![
         ("ok", JsonVal::Bool(true)),
         ("version", JsonVal::Int(m.version)),
+        ("owner_locked", JsonVal::Bool(m.owner_token_hash.is_some())),
         ("scars_count", JsonVal::Int(scars.len() as i64)),
         (
             "scar_ids",
@@ -221,6 +227,10 @@ pub fn cmd_world_status(dir: &Path) -> Result<JsonVal, MirageError> {
         (
             "authorized_obligations_count",
             JsonVal::Int(auth_count as i64),
+        ),
+        (
+            "provisional_obligations_count",
+            JsonVal::Int(prov_count as i64),
         ),
         ("manifest", m.to_json()),
     ]))

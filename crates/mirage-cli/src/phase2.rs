@@ -16,10 +16,18 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 pub fn cmd_world_obligate_add(dir: &Path, raw_json: &str) -> Result<JsonVal, MirageError> {
+    cmd_world_obligate_add_with_auth(dir, raw_json, None)
+}
+
+pub fn cmd_world_obligate_add_with_auth(
+    dir: &Path,
+    raw_json: &str,
+    owner_token: Option<&str>,
+) -> Result<JsonVal, MirageError> {
     let parsed = parse_json(raw_json)?;
     let record = ObligationRecord::from_json(&parsed)?;
     let store = WorldStore::open(dir);
-    let (saved, total) = store.upsert_obligation(record)?;
+    let (saved, total) = store.upsert_obligation_with_auth(record, owner_token)?;
     Ok(JsonVal::obj(vec![
         ("ok", JsonVal::Bool(true)),
         ("obligation", saved.to_json()),
@@ -58,13 +66,48 @@ pub fn cmd_world_obligate_status(
     rationale: &str,
     superseded_by: Option<&str>,
 ) -> Result<JsonVal, MirageError> {
+    cmd_world_obligate_status_with_auth(dir, id, status_raw, rationale, superseded_by, None)
+}
+
+pub fn cmd_world_obligate_status_with_auth(
+    dir: &Path,
+    id: &str,
+    status_raw: &str,
+    rationale: &str,
+    superseded_by: Option<&str>,
+    owner_token: Option<&str>,
+) -> Result<JsonVal, MirageError> {
     let status = ObligationStatus::parse(status_raw)?;
     let store = WorldStore::open(dir);
-    let updated =
-        store.update_obligation_status(id, status, rationale, superseded_by.map(String::from))?;
+    let updated = store.update_obligation_status_with_auth(
+        id,
+        status,
+        rationale,
+        superseded_by.map(String::from),
+        owner_token,
+    )?;
     Ok(JsonVal::obj(vec![
         ("ok", JsonVal::Bool(true)),
         ("obligation", updated.to_json()),
+    ]))
+}
+
+pub fn cmd_world_obligate_lock_owner(
+    dir: &Path,
+    new_token: &str,
+    current_token: Option<&str>,
+) -> Result<JsonVal, MirageError> {
+    let store = WorldStore::open(dir);
+    let m = store.lock_owner(new_token, current_token)?;
+    Ok(JsonVal::obj(vec![
+        ("ok", JsonVal::Bool(true)),
+        ("owner_locked", JsonVal::Bool(m.owner_token_hash.is_some())),
+        (
+            "owner_token_hash",
+            m.owner_token_hash
+                .map(JsonVal::Str)
+                .unwrap_or(JsonVal::Null),
+        ),
     ]))
 }
 
@@ -268,7 +311,15 @@ pub fn cmd_world_impact(
         &all_bricks,
         &schema,
     );
-    let report = evaluate_impact_manifest(&mut manifest, &path, dir, record_hashes, z3, ob_report)?;
+    let report = evaluate_impact_manifest(
+        &mut manifest,
+        &path,
+        dir,
+        record_hashes,
+        z3,
+        ob_report,
+        m.owner_token_hash.is_some(),
+    )?;
     Ok(report.to_json())
 }
 

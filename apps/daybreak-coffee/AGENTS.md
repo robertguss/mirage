@@ -18,6 +18,7 @@ This application uses **Mirage** (`mirage` CLI) to verify decision rules, enforc
 4. Inspect multi-step behavioral differences across active vs. candidate or two candidate proposals without mutating `.mirage/`:
    - `mirage diff-histories . --spec <explore.json> [--slot Coffee.step] [--alt-a <a.mir>] [--alt-b <b.mir>]`
    - Record new durable promises with `mirage obligate add . --stdin` and transition status via `mirage obligate status . <id> authorized|superseded --rationale "..."`.
+   - If `mirage status .` shows `owner_locked: true`, you cannot set `authorized` or `superseded` directly without the owner token (`W020_OWNER_REQUIRED`): add new obligations as `"status": "provisional"`, and when `mirage impact` reports `pending_owner_approval: true` (or when an existing `Authorized` obligation must be superseded), send the provisional obligations and any rationale to the shop owner for authorization before committing.
 5. Update `server.py`, `views/`, and `.mirage/impact.json` / `scripts/probe_consumers.py` so downstream views match the updated behavior.
 6. Verify before committing:
    - `mirage fuzz . --seeds 16`

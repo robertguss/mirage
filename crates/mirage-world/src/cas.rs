@@ -32,6 +32,62 @@ pub struct WorldManifest {
     pub fuzz_passed_scars: Option<Vec<String>>,
     pub fuzz_passed_obligations: Option<String>,
     pub prev_active_hashes: Option<BTreeMap<String, String>>,
+    pub owner_token_hash: Option<String>,
+}
+
+fn opt_str_json(v: &Option<String>) -> JsonVal {
+    match v {
+        Some(s) => JsonVal::Str(s.clone()),
+        None => JsonVal::Null,
+    }
+}
+
+fn parse_opt_str_field(jv: &JsonVal, key: &str) -> Result<Option<String>, MirageError> {
+    match jv.get(key) {
+        Some(JsonVal::Null) | None => Ok(None),
+        Some(v) => v
+            .as_str()
+            .map(|s| Some(s.to_string()))
+            .ok_or_else(|| MirageError::new("W001_MANIFEST", format!("Manifest invalid '{key}'"))),
+    }
+}
+
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+pub fn hash_owner_token(token: &str) -> String {
+    domain_hash_hex("mirage.owner.v1", token.as_bytes())
+}
+
+fn require_owner_auth(expected: Option<&str>, supplied: Option<&str>) -> Result<(), MirageError> {
+    let Some(expected_hash) = expected else {
+        return Ok(());
+    };
+    if let Some(tok) = supplied
+        && !tok.is_empty()
+        && constant_time_eq(hash_owner_token(tok).as_bytes(), expected_hash.as_bytes())
+    {
+        return Ok(());
+    }
+    Err(MirageError::new(
+        "W020_OWNER_REQUIRED",
+        "Owner token required to authorize, supersede, or modify authorized obligations; submit as 'provisional' for owner review",
+    ))
+}
+
+fn requires_owner_status(status: ObligationStatus) -> bool {
+    matches!(
+        status,
+        ObligationStatus::Authorized | ObligationStatus::Superseded
+    )
 }
 
 fn restore_checkpoint<H: Clone, S>(
@@ -67,18 +123,9 @@ impl WorldManifest {
             ("schema_hash", JsonVal::Str(self.schema_hash.clone())),
             (
                 "candidate_schema_hash",
-                match &self.candidate_schema_hash {
-                    Some(h) => JsonVal::Str(h.clone()),
-                    None => JsonVal::Null,
-                },
+                opt_str_json(&self.candidate_schema_hash),
             ),
-            (
-                "prev_schema_hash",
-                match &self.prev_schema_hash {
-                    Some(h) => JsonVal::Str(h.clone()),
-                    None => JsonVal::Null,
-                },
-            ),
+            ("prev_schema_hash", opt_str_json(&self.prev_schema_hash)),
             ("cells", cells_to_json(&self.cells)),
             ("active_hashes", map_to_json(&self.active_hashes)),
             ("candidate_hashes", map_to_json(&self.candidate_hashes)),
@@ -98,10 +145,7 @@ impl WorldManifest {
             ),
             (
                 "fuzz_passed_obligations",
-                match &self.fuzz_passed_obligations {
-                    Some(d) => JsonVal::Str(d.clone()),
-                    None => JsonVal::Null,
-                },
+                opt_str_json(&self.fuzz_passed_obligations),
             ),
             (
                 "prev_active_hashes",
@@ -110,6 +154,7 @@ impl WorldManifest {
                     None => JsonVal::Null,
                 },
             ),
+            ("owner_token_hash", opt_str_json(&self.owner_token_hash)),
         ])
     }
 
@@ -122,22 +167,8 @@ impl WorldManifest {
                 .and_then(|v| v.as_str())
                 .ok_or_else(|| err("schema_hash"))?
                 .to_string(),
-            candidate_schema_hash: match jv.get("candidate_schema_hash") {
-                Some(JsonVal::Null) | None => None,
-                Some(v) => Some(
-                    v.as_str()
-                        .ok_or_else(|| err("candidate_schema_hash"))?
-                        .to_string(),
-                ),
-            },
-            prev_schema_hash: match jv.get("prev_schema_hash") {
-                Some(JsonVal::Null) | None => None,
-                Some(v) => Some(
-                    v.as_str()
-                        .ok_or_else(|| err("prev_schema_hash"))?
-                        .to_string(),
-                ),
-            },
+            candidate_schema_hash: parse_opt_str_field(jv, "candidate_schema_hash")?,
+            prev_schema_hash: parse_opt_str_field(jv, "prev_schema_hash")?,
             cells: match jv.get("cells") {
                 Some(v) => json_to_cells(v)?,
                 None => BTreeMap::new(),
@@ -158,18 +189,12 @@ impl WorldManifest {
                 Some(JsonVal::Null) | None => None,
                 Some(v) => Some(json_to_str_vec(v)?),
             },
-            fuzz_passed_obligations: match jv.get("fuzz_passed_obligations") {
-                Some(JsonVal::Null) | None => None,
-                Some(v) => Some(
-                    v.as_str()
-                        .ok_or_else(|| err("fuzz_passed_obligations"))?
-                        .to_string(),
-                ),
-            },
+            fuzz_passed_obligations: parse_opt_str_field(jv, "fuzz_passed_obligations")?,
             prev_active_hashes: match jv.get("prev_active_hashes") {
                 Some(JsonVal::Null) | None => None,
                 Some(v) => Some(json_to_map(v)?),
             },
+            owner_token_hash: parse_opt_str_field(jv, "owner_token_hash")?,
         })
     }
 
@@ -544,15 +569,51 @@ impl WorldStore {
         Ok(())
     }
 
+    pub fn lock_owner(
+        &self,
+        new_token: &str,
+        current_token: Option<&str>,
+    ) -> Result<WorldManifest, MirageError> {
+        if new_token.trim().is_empty() {
+            return Err(MirageError::new(
+                "W020_OWNER_REQUIRED",
+                "Owner token cannot be empty",
+            ));
+        }
+        let _guard = self.lock()?;
+        let mut m = self.load_manifest()?;
+        require_owner_auth(m.owner_token_hash.as_deref(), current_token)?;
+        m.owner_token_hash = Some(hash_owner_token(new_token));
+        self.save_manifest(&m)?;
+        let scars = self.current_scar_ids()?;
+        self.append_wal("LOCK_OWNER", &m, &scars)?;
+        Ok(m)
+    }
+
     pub fn upsert_obligation(
         &self,
+        record: ObligationRecord,
+    ) -> Result<(ObligationRecord, usize), MirageError> {
+        self.upsert_obligation_with_auth(record, None)
+    }
+
+    pub fn upsert_obligation_with_auth(
+        &self,
         mut record: ObligationRecord,
+        owner_token: Option<&str>,
     ) -> Result<(ObligationRecord, usize), MirageError> {
         let _guard = self.lock()?;
-        let mut records = self.load_obligations()?;
+        let m = self.load_manifest()?;
+        let mut records = self.read_obligations_raw()?;
+        let existing_pos = records.iter().position(|r| r.id == record.id);
+        let touches_owner = requires_owner_status(record.status)
+            || existing_pos.is_some_and(|i| requires_owner_status(records[i].status));
+        if touches_owner {
+            require_owner_auth(m.owner_token_hash.as_deref(), owner_token)?;
+        }
         let prev_digest = authorized_obligations_digest(&records);
         let now = now_unix_ms();
-        if let Some(pos) = records.iter().position(|r| r.id == record.id) {
+        if let Some(pos) = existing_pos {
             record.created_ms = records[pos].created_ms;
             record.updated_ms = now;
             records[pos] = record.clone();
@@ -574,22 +635,33 @@ impl WorldStore {
         rationale: &str,
         superseded_by: Option<String>,
     ) -> Result<ObligationRecord, MirageError> {
-        if matches!(
-            status,
-            ObligationStatus::Authorized | ObligationStatus::Superseded
-        ) && rationale.trim().is_empty()
-        {
+        self.update_obligation_status_with_auth(id, status, rationale, superseded_by, None)
+    }
+
+    pub fn update_obligation_status_with_auth(
+        &self,
+        id: &str,
+        status: ObligationStatus,
+        rationale: &str,
+        superseded_by: Option<String>,
+        owner_token: Option<&str>,
+    ) -> Result<ObligationRecord, MirageError> {
+        if requires_owner_status(status) && rationale.trim().is_empty() {
             return Err(MirageError::new(
                 "W016_OBLIGATION",
                 "Transitioning to authorized or superseded requires non-empty rationale",
             ));
         }
         let _guard = self.lock()?;
-        let mut records = self.load_obligations()?;
+        let m = self.load_manifest()?;
+        let mut records = self.read_obligations_raw()?;
         let prev_digest = authorized_obligations_digest(&records);
         let pos = records.iter().position(|r| r.id == id).ok_or_else(|| {
             MirageError::new("W016_OBLIGATION", format!("Unknown obligation '{id}'"))
         })?;
+        if requires_owner_status(status) || requires_owner_status(records[pos].status) {
+            require_owner_auth(m.owner_token_hash.as_deref(), owner_token)?;
+        }
         records[pos].status = status;
         if !rationale.trim().is_empty() {
             records[pos].rationale = rationale.to_string();

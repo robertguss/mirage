@@ -4,9 +4,9 @@ use crate::commands::{
     cmd_world_scope, cmd_world_status, cmd_world_swap, cmd_world_why_not,
 };
 use crate::phase2::{
-    cmd_world_diff_histories_with_alts, cmd_world_impact, cmd_world_obligate_add,
-    cmd_world_obligate_list, cmd_world_obligate_migrate, cmd_world_obligate_status,
-    cmd_world_obligate_verify, cmd_world_schema,
+    cmd_world_diff_histories_with_alts, cmd_world_impact, cmd_world_obligate_add_with_auth,
+    cmd_world_obligate_list, cmd_world_obligate_lock_owner, cmd_world_obligate_migrate,
+    cmd_world_obligate_status_with_auth, cmd_world_obligate_verify, cmd_world_schema,
 };
 use mirage_core::error::MirageError;
 use mirage_core::json::{JsonVal, parse_json};
@@ -290,6 +290,10 @@ fn obligation_tool_defs() -> Vec<JsonVal> {
                         "obligation_json",
                         prop("string", "Obligation JSON object string"),
                     ),
+                    (
+                        "owner_token",
+                        prop("string", "Optional owner token when world is owner-locked"),
+                    ),
                 ],
                 &["world_dir", "obligation_json"],
             ),
@@ -319,6 +323,10 @@ fn obligation_tool_defs() -> Vec<JsonVal> {
                         "superseded_by",
                         prop("string", "Optional replacement obligation id"),
                     ),
+                    (
+                        "owner_token",
+                        prop("string", "Optional owner token when world is owner-locked"),
+                    ),
                 ],
                 &["world_dir", "id", "status", "rationale"],
             ),
@@ -336,7 +344,32 @@ fn obligation_tool_defs() -> Vec<JsonVal> {
             ),
         ),
         obligate_migrate_tool_def(),
+        obligate_lock_owner_tool_def(),
     ]
+}
+
+fn obligate_lock_owner_tool_def() -> JsonVal {
+    tool_def(
+        "mirage_obligate_lock_owner",
+        "Enable or rotate SHA-256 hashed owner authorization for Authorized/Superseded obligations in .mirage/world.json",
+        schema_obj(
+            vec![
+                ("world_dir", prop("string", "World directory path")),
+                (
+                    "owner_token",
+                    prop("string", "New owner token to hash and lock"),
+                ),
+                (
+                    "current_token",
+                    prop(
+                        "string",
+                        "Current owner token (required only when rotating an existing lock)",
+                    ),
+                ),
+            ],
+            &["world_dir", "owner_token"],
+        ),
+    )
 }
 
 fn obligate_migrate_tool_def() -> JsonVal {
@@ -553,11 +586,15 @@ fn dispatch_reality_tool(name: &str, args: &JsonVal) -> Option<Result<JsonVal, M
     }
 }
 
-fn dispatch_phase2_tool(name: &str, args: &JsonVal) -> Option<Result<JsonVal, MirageError>> {
+fn dispatch_obligate_tool(name: &str, args: &JsonVal) -> Option<Result<JsonVal, MirageError>> {
     let dir = || arg_str(args, "world_dir").map(Path::new);
     match name {
         "mirage_obligate_add" => Some((|| {
-            cmd_world_obligate_add(dir()?, arg_str(args, "obligation_json")?)
+            cmd_world_obligate_add_with_auth(
+                dir()?,
+                arg_str(args, "obligation_json")?,
+                args.get("owner_token").and_then(JsonVal::as_str),
+            )
         })()),
         "mirage_obligate_list" => Some((|| {
             cmd_world_obligate_list(
@@ -567,12 +604,13 @@ fn dispatch_phase2_tool(name: &str, args: &JsonVal) -> Option<Result<JsonVal, Mi
             )
         })()),
         "mirage_obligate_status" => Some((|| {
-            cmd_world_obligate_status(
+            cmd_world_obligate_status_with_auth(
                 dir()?,
                 arg_str(args, "id")?,
                 arg_str(args, "status")?,
                 arg_str(args, "rationale")?,
                 args.get("superseded_by").and_then(JsonVal::as_str),
+                args.get("owner_token").and_then(JsonVal::as_str),
             )
         })()),
         "mirage_obligate_verify" => Some((|| {
@@ -583,6 +621,23 @@ fn dispatch_phase2_tool(name: &str, args: &JsonVal) -> Option<Result<JsonVal, Mi
             )
         })()),
         "mirage_obligate_migrate" => Some(dispatch_obligate_migrate(args)),
+        "mirage_obligate_lock_owner" => Some((|| {
+            cmd_world_obligate_lock_owner(
+                dir()?,
+                arg_str(args, "owner_token")?,
+                args.get("current_token").and_then(JsonVal::as_str),
+            )
+        })()),
+        _ => None,
+    }
+}
+
+fn dispatch_phase2_tool(name: &str, args: &JsonVal) -> Option<Result<JsonVal, MirageError>> {
+    if let Some(res) = dispatch_obligate_tool(name, args) {
+        return Some(res);
+    }
+    let dir = || arg_str(args, "world_dir").map(Path::new);
+    match name {
         "mirage_diff_histories" => Some((|| {
             let visible: Vec<String> = args
                 .get("visible_paths")

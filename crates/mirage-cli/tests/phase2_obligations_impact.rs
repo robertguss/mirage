@@ -1,12 +1,13 @@
 use mirage_cli::commands::{
-    cmd_world_admit_scar, cmd_world_clone, cmd_world_commit, cmd_world_fuzz, cmd_world_init,
-    cmd_world_rewind, cmd_world_status, cmd_world_swap,
+    cmd_spec_probe, cmd_world_admit_scar, cmd_world_clone, cmd_world_commit, cmd_world_fuzz,
+    cmd_world_init, cmd_world_rewind, cmd_world_status, cmd_world_swap,
 };
 use mirage_cli::mcp::handle_mcp_request;
 use mirage_cli::phase2::{
     cmd_world_diff_histories, cmd_world_diff_histories_with_alts, cmd_world_impact,
-    cmd_world_obligate_add, cmd_world_obligate_list, cmd_world_obligate_migrate,
-    cmd_world_obligate_status, cmd_world_obligate_verify, cmd_world_schema,
+    cmd_world_obligate_add, cmd_world_obligate_add_with_auth, cmd_world_obligate_list,
+    cmd_world_obligate_lock_owner, cmd_world_obligate_migrate, cmd_world_obligate_status,
+    cmd_world_obligate_status_with_auth, cmd_world_obligate_verify, cmd_world_schema,
 };
 use mirage_core::json::{JsonVal, parse_json};
 use mirage_world::organism::{CallRequest, OrganismRuntime, StateInput};
@@ -1805,6 +1806,185 @@ brick step(order: OrderState, action: Action, seq: Int) -> Decision
     assert_eq!(
         fs::read(dir.join(".mirage/world.json")).unwrap(),
         world_before
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn spec_probe_union_merges_distinct_inputs_and_surfaces_recall_priority_ambiguity() {
+    let spec_a = r#"{
+        "inputs": [
+            {"name": "seq", "ty": "Int"},
+            {"name": "was_recalled", "ty": "Bool"}
+        ],
+        "preconditions": [
+            {"op": ">", "args": ["seq", 0]}
+        ],
+        "rules": [
+            {"when": true, "allowed_outputs": ["seq"]}
+        ]
+    }"#;
+    let spec_b = r#"{
+        "inputs": [
+            {"name": "seq", "ty": "Int"},
+            {"name": "first_ready_key", "ty": "Int"},
+            {"name": "was_recalled", "ty": "Bool"}
+        ],
+        "preconditions": [
+            {"op": ">", "args": ["first_ready_key", 0]},
+            {"op": ">", "args": ["seq", "first_ready_key"]}
+        ],
+        "rules": [
+            {"when": "was_recalled", "allowed_outputs": ["first_ready_key"]},
+            {"when": {"op": "not", "args": ["was_recalled"]}, "allowed_outputs": ["seq"]}
+        ]
+    }"#;
+    let probed = cmd_spec_probe(spec_a, Some(spec_b)).unwrap();
+    assert_eq!(
+        probed.get("realizable").and_then(JsonVal::as_bool),
+        Some(true)
+    );
+    assert_eq!(
+        probed.get("unambiguous").and_then(JsonVal::as_bool),
+        Some(false)
+    );
+    let questions = probed.get("questions").and_then(JsonVal::as_arr).unwrap();
+    assert!(!questions.is_empty());
+    let q0 = &questions[0];
+    assert_eq!(
+        q0.get("inputs")
+            .and_then(|i| i.get("was_recalled"))
+            .and_then(JsonVal::as_bool),
+        Some(true)
+    );
+    assert_ne!(
+        q0.get("output_a").and_then(JsonVal::as_i64),
+        q0.get("output_b").and_then(JsonVal::as_i64)
+    );
+
+    let bad_ty = r#"{
+        "inputs": [{"name": "seq", "ty": "Bool"}],
+        "rules": [{"when": true, "allowed_outputs": [1]}]
+    }"#;
+    let err = cmd_spec_probe(spec_a, Some(bad_ty)).unwrap_err();
+    assert_eq!(err.code, "LS003_INPUTS");
+}
+
+#[test]
+fn owner_lock_blocks_agent_self_authorization_and_gates_impact_until_owner_approves() {
+    let dir = temp_world_dir("owner_lock");
+    cmd_world_init(
+        &dir,
+        CAFE_SCHEMA,
+        &[("Coffee.prepare".to_string(), CAFE_PAUSED_BRICK.to_string())],
+    )
+    .unwrap();
+
+    let secret = "daybreak-owner-secret-phase5";
+    let locked = cmd_world_obligate_lock_owner(&dir, secret, None).unwrap();
+    assert_eq!(
+        locked.get("owner_locked").and_then(JsonVal::as_bool),
+        Some(true)
+    );
+    let raw_manifest = fs::read_to_string(dir.join(".mirage/world.json")).unwrap();
+    assert!(!raw_manifest.contains(secret));
+
+    let auth_ob = r#"{
+        "id": "ob_place",
+        "title": "Place moves New to Waiting",
+        "status": "authorized",
+        "rationale": "Agent trying to self-authorize",
+        "scope": {"slots": ["Coffee.prepare"]},
+        "kind": "capability",
+        "trajectory": {
+            "steps": [{"box": "Coffee.prepare", "args": ["New", "Place", 1]}]
+        },
+        "expected_assertion": {"step": 0, "json_path_eq": {"path": "phase", "value": "Waiting"}}
+    }"#;
+    let err = cmd_world_obligate_add_with_auth(&dir, auth_ob, None).unwrap_err();
+    assert_eq!(err.code, "W020_OWNER_REQUIRED");
+
+    let prov_ob = auth_ob.replace("\"authorized\"", "\"provisional\"");
+    let added = cmd_world_obligate_add_with_auth(&dir, &prov_ob, None).unwrap();
+    assert_eq!(added.get("ok").and_then(JsonVal::as_bool), Some(true));
+
+    let err_status = cmd_world_obligate_status_with_auth(
+        &dir,
+        "ob_place",
+        "authorized",
+        "Agent trying to promote",
+        None,
+        Some("wrong-token"),
+    )
+    .unwrap_err();
+    assert_eq!(err_status.code, "W020_OWNER_REQUIRED");
+
+    let manifest = JsonVal::obj(vec![
+        ("capability", JsonVal::Str("coffee.flow".to_string())),
+        ("slot", JsonVal::Str("Coffee.prepare".to_string())),
+        (
+            "proposal",
+            JsonVal::Str("Check owner approval gate".to_string()),
+        ),
+        ("watched_files", JsonVal::Arr(vec![])),
+        ("consumers", JsonVal::Arr(vec![])),
+    ]);
+    fs::write(dir.join(".mirage/impact.json"), manifest.to_pretty_string()).unwrap();
+
+    let blocked = cmd_world_impact(&dir, None, false, true).unwrap();
+    assert_eq!(
+        blocked.get("owner_locked").and_then(JsonVal::as_bool),
+        Some(true)
+    );
+    assert_eq!(
+        blocked
+            .get("pending_owner_approval")
+            .and_then(JsonVal::as_bool),
+        Some(true)
+    );
+    assert_eq!(
+        blocked.get("ship_ready").and_then(JsonVal::as_bool),
+        Some(false)
+    );
+    assert!(
+        blocked
+            .get("summary")
+            .and_then(JsonVal::as_str)
+            .unwrap()
+            .contains("1 provisional obligations awaiting owner approval")
+    );
+
+    let approved = cmd_world_obligate_status_with_auth(
+        &dir,
+        "ob_place",
+        "authorized",
+        "Owner approved",
+        None,
+        Some(secret),
+    )
+    .unwrap();
+    assert_eq!(
+        approved
+            .get("obligation")
+            .and_then(|o| o.get("status"))
+            .and_then(JsonVal::as_str),
+        Some("authorized")
+    );
+
+    let overwrite_err = cmd_world_obligate_add_with_auth(&dir, &prov_ob, None).unwrap_err();
+    assert_eq!(overwrite_err.code, "W020_OWNER_REQUIRED");
+
+    let green = cmd_world_impact(&dir, None, false, true).unwrap();
+    assert_eq!(
+        green
+            .get("pending_owner_approval")
+            .and_then(JsonVal::as_bool),
+        Some(false)
+    );
+    assert_eq!(
+        green.get("ship_ready").and_then(JsonVal::as_bool),
+        Some(true)
     );
 
     let _ = fs::remove_dir_all(&dir);

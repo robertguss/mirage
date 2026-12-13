@@ -211,15 +211,56 @@ fn build_header(spec: &JsonVal) -> Result<(String, BTreeSet<String>), MirageErro
     Ok((script, allowed))
 }
 
+fn merge_input_decls(spec_a: &JsonVal, spec_b: &JsonVal) -> Result<Vec<JsonVal>, MirageError> {
+    let mut merged = Vec::new();
+    let mut seen: BTreeMap<String, String> = BTreeMap::new();
+    for (label, spec) in [("spec_a", spec_a), ("spec_b", spec_b)] {
+        let arr = spec
+            .get("inputs")
+            .and_then(JsonVal::as_arr)
+            .ok_or_else(|| MirageError::new("LS003_INPUTS", format!("{label} missing 'inputs'")))?;
+        for item in arr {
+            let name = item
+                .get("name")
+                .and_then(JsonVal::as_str)
+                .ok_or_else(|| MirageError::new("LS003_INPUTS", "Input missing 'name'"))?;
+            let ty = item
+                .get("ty")
+                .and_then(JsonVal::as_str)
+                .ok_or_else(|| MirageError::new("LS003_INPUTS", "Input missing 'ty'"))?;
+            if let Some(prev_ty) = seen.get(name) {
+                if prev_ty != ty {
+                    return Err(MirageError::new(
+                        "LS003_INPUTS",
+                        format!("Conflicting types for input '{name}': '{prev_ty}' vs '{ty}'"),
+                    ));
+                }
+            } else {
+                seen.insert(name.to_string(), ty.to_string());
+                merged.push(item.clone());
+            }
+        }
+    }
+    Ok(merged)
+}
+
+fn merge_preconditions(spec_a: &JsonVal, spec_b: &JsonVal) -> Vec<JsonVal> {
+    let mut out = Vec::new();
+    for spec in [spec_a, spec_b] {
+        if let Some(arr) = spec.get("preconditions").and_then(JsonVal::as_arr) {
+            for p in arr {
+                if !out.contains(p) {
+                    out.push(p.clone());
+                }
+            }
+        }
+    }
+    out
+}
+
 pub fn merge_loose_specs(spec_a: &JsonVal, spec_b: &JsonVal) -> Result<JsonVal, MirageError> {
-    let inputs = spec_a
-        .get("inputs")
-        .ok_or_else(|| MirageError::new("LS003_INPUTS", "spec_a missing 'inputs'"))?
-        .clone();
-    let preconditions = spec_a
-        .get("preconditions")
-        .cloned()
-        .unwrap_or(JsonVal::Arr(Vec::new()));
+    let inputs = JsonVal::Arr(merge_input_decls(spec_a, spec_b)?);
+    let preconditions = JsonVal::Arr(merge_preconditions(spec_a, spec_b));
     let mut rules = Vec::new();
     let ra = spec_a
         .get("rules")

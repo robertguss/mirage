@@ -405,6 +405,8 @@ pub struct ObligationReport {
     pub authorized_checked: usize,
     pub authorized_failed: usize,
     pub advisory_failed: usize,
+    pub provisional_count: usize,
+    pub provisional_ids: Vec<String>,
     pub superseded_skipped: usize,
     pub blocking_failures: Vec<ObligationCheckResult>,
     pub advisory_failures: Vec<ObligationCheckResult>,
@@ -425,6 +427,20 @@ impl ObligationReport {
                 JsonVal::Int(self.authorized_failed as i64),
             ),
             ("advisory_failed", JsonVal::Int(self.advisory_failed as i64)),
+            (
+                "provisional_count",
+                JsonVal::Int(self.provisional_count as i64),
+            ),
+            (
+                "provisional_ids",
+                JsonVal::Arr(
+                    self.provisional_ids
+                        .iter()
+                        .cloned()
+                        .map(JsonVal::Str)
+                        .collect(),
+                ),
+            ),
             (
                 "superseded_skipped",
                 JsonVal::Int(self.superseded_skipped as i64),
@@ -663,6 +679,7 @@ pub fn evaluate_obligations(
     let mut checked = 0usize;
     let mut authorized_checked = 0usize;
     let mut superseded_skipped = 0usize;
+    let mut provisional_ids = Vec::new();
     let mut blocking_failures = Vec::new();
     let mut advisory_failures = Vec::new();
     let mut results = Vec::new();
@@ -677,6 +694,9 @@ pub fn evaluate_obligations(
         checked += 1;
         if rec.status.blocks_commit() {
             authorized_checked += 1;
+        }
+        if rec.status == ObligationStatus::Provisional {
+            provisional_ids.push(rec.id.clone());
         }
         let res = evaluate_one_obligation(rec, slot_bricks, all_bricks, schema);
         if !res.passed {
@@ -694,6 +714,8 @@ pub fn evaluate_obligations(
         authorized_checked,
         authorized_failed: blocking_failures.len(),
         advisory_failed: advisory_failures.len(),
+        provisional_count: provisional_ids.len(),
+        provisional_ids,
         superseded_skipped,
         blocking_failures,
         advisory_failures,

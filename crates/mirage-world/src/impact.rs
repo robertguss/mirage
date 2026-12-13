@@ -403,6 +403,8 @@ pub struct ImpactReport {
     pub slot: String,
     pub proposal: String,
     pub ship_ready: bool,
+    pub owner_locked: bool,
+    pub pending_owner_approval: bool,
     pub summary: String,
     pub z3_checked: bool,
     pub z3_ok: bool,
@@ -417,6 +419,11 @@ impl ImpactReport {
         JsonVal::obj(vec![
             ("ok", JsonVal::Bool(self.ship_ready)),
             ("ship_ready", JsonVal::Bool(self.ship_ready)),
+            ("owner_locked", JsonVal::Bool(self.owner_locked)),
+            (
+                "pending_owner_approval",
+                JsonVal::Bool(self.pending_owner_approval),
+            ),
             ("capability", JsonVal::Str(self.capability.clone())),
             ("slot", JsonVal::Str(self.slot.clone())),
             ("proposal", JsonVal::Str(self.proposal.clone())),
@@ -749,6 +756,7 @@ fn format_summary(
     z3_checked: bool,
     z3_ok: bool,
     obligations: &ObligationReport,
+    pending_owner_approval: bool,
     stale: &[StaleFile],
     consumers: &[ConsumerResult],
 ) -> String {
@@ -766,6 +774,14 @@ fn format_summary(
             "{} authorized obligations failed",
             obligations.authorized_failed
         )
+    };
+    let owner_part = if pending_owner_approval {
+        format!(
+            ", {} provisional obligations awaiting owner approval",
+            obligations.provisional_count
+        )
+    } else {
+        String::new()
     };
     let stale_part = if stale.is_empty() {
         String::new()
@@ -795,7 +811,7 @@ fn format_summary(
     } else {
         format!(", {passed}/{} consumers pass", consumers.len())
     };
-    format!("{z3_part}, {ob_part}{stale_part}{consumer_part}")
+    format!("{z3_part}, {ob_part}{owner_part}{stale_part}{consumer_part}")
 }
 
 #[derive(Debug, Clone)]
@@ -812,6 +828,7 @@ pub fn evaluate_impact_manifest(
     record_hashes: bool,
     z3: Z3CheckOutcome,
     obligations: ObligationReport,
+    owner_locked: bool,
 ) -> Result<ImpactReport, MirageError> {
     let base_dir = resolve_base_dir(world_dir, manifest_path);
     let stale_files =
@@ -822,13 +839,27 @@ pub fn evaluate_impact_manifest(
         .map(|c| evaluate_consumer(c, &base_dir))
         .collect();
     let all_consumers_pass = consumers.iter().all(|c| c.status == ConsumerStatus::Pass);
-    let ship_ready = z3.ok && obligations.ok && stale_files.is_empty() && all_consumers_pass;
-    let summary = format_summary(z3.checked, z3.ok, &obligations, &stale_files, &consumers);
+    let pending_owner_approval = owner_locked && obligations.provisional_count > 0;
+    let ship_ready = z3.ok
+        && obligations.ok
+        && !pending_owner_approval
+        && stale_files.is_empty()
+        && all_consumers_pass;
+    let summary = format_summary(
+        z3.checked,
+        z3.ok,
+        &obligations,
+        pending_owner_approval,
+        &stale_files,
+        &consumers,
+    );
     Ok(ImpactReport {
         capability: manifest.capability.clone(),
         slot: manifest.slot.clone(),
         proposal: manifest.proposal.clone(),
         ship_ready,
+        owner_locked,
+        pending_owner_approval,
         summary,
         z3_checked: z3.checked,
         z3_ok: z3.ok,

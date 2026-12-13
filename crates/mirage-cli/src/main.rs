@@ -7,9 +7,9 @@ use mirage_cli::commands::{
 use mirage_cli::help::try_handle_help;
 use mirage_cli::mcp::run_mcp_stdio;
 use mirage_cli::phase2::{
-    cmd_world_diff_histories_with_alts, cmd_world_impact, cmd_world_obligate_add,
-    cmd_world_obligate_list, cmd_world_obligate_migrate, cmd_world_obligate_status,
-    cmd_world_obligate_verify, cmd_world_schema,
+    cmd_world_diff_histories_with_alts, cmd_world_impact, cmd_world_obligate_add_with_auth,
+    cmd_world_obligate_list, cmd_world_obligate_lock_owner, cmd_world_obligate_migrate,
+    cmd_world_obligate_status_with_auth, cmd_world_obligate_verify, cmd_world_schema,
 };
 use mirage_cli::serve::run_serve_with_auth;
 use mirage_core::error::MirageError;
@@ -228,18 +228,30 @@ fn dispatch_serve(args: &[String]) -> Result<(), MirageError> {
     )
 }
 
+fn resolve_owner_token(args: &[String]) -> Option<String> {
+    flag_val(args, "--owner-token")
+        .map(String::from)
+        .or_else(|| std::env::var("MIRAGE_OWNER_TOKEN").ok())
+        .filter(|t| !t.is_empty())
+}
+
 fn dispatch_obligate(args: &[String]) -> Result<JsonVal, MirageError> {
     let sub = args.get(1).map(String::as_str).ok_or_else(|| {
         MirageError::new(
             "CLI001_USAGE",
-            "Usage: mirage obligate <add|list|status|verify|migrate> <dir> ...",
+            "Usage: mirage obligate <add|list|status|verify|migrate|lock-owner> <dir> ...",
         )
     })?;
     let dir = args.get(2).ok_or_else(|| {
         MirageError::new("CLI001_USAGE", format!("mirage obligate {sub} <dir> ..."))
     })?;
+    let owner_token = resolve_owner_token(args);
     match sub {
-        "add" => cmd_world_obligate_add(Path::new(dir), &read_source_arg(args)?),
+        "add" => cmd_world_obligate_add_with_auth(
+            Path::new(dir),
+            &read_source_arg(args)?,
+            owner_token.as_deref(),
+        ),
         "list" => cmd_world_obligate_list(
             Path::new(dir),
             flag_val(args, "--status"),
@@ -254,7 +266,14 @@ fn dispatch_obligate(args: &[String]) -> Result<JsonVal, MirageError> {
                 .ok_or_else(|| MirageError::new("CLI001_USAGE", "Missing target status"))?;
             let rationale = flag_val(args, "--rationale").unwrap_or("");
             let sup = flag_val(args, "--superseded-by");
-            cmd_world_obligate_status(Path::new(dir), id, st, rationale, sup)
+            cmd_world_obligate_status_with_auth(
+                Path::new(dir),
+                id,
+                st,
+                rationale,
+                sup,
+                owner_token.as_deref(),
+            )
         }
         "verify" => cmd_world_obligate_verify(
             Path::new(dir),
@@ -265,6 +284,16 @@ fn dispatch_obligate(args: &[String]) -> Result<JsonVal, MirageError> {
             let fills = flag_vals(args, "--fill")?;
             let dry_run = args.iter().any(|a| a == "--dry-run");
             cmd_world_obligate_migrate(Path::new(dir), &fills, dry_run)
+        }
+        "lock-owner" => {
+            let new_tok = owner_token.ok_or_else(|| {
+                MirageError::new(
+                    "CLI001_USAGE",
+                    "Need --owner-token <tok> or MIRAGE_OWNER_TOKEN",
+                )
+            })?;
+            let cur_tok = flag_val(args, "--current-token");
+            cmd_world_obligate_lock_owner(Path::new(dir), &new_tok, cur_tok)
         }
         _ => Err(MirageError::new(
             "CLI001_USAGE",
