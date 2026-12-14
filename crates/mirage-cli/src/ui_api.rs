@@ -1,4 +1,5 @@
 use crate::commands::cmd_world_status;
+use crate::compare::safe_compare_name;
 use crate::http::{HttpRequest, HttpResponse, query_param};
 use crate::memory::{
     cmd_memory_context, cmd_memory_drift, cmd_memory_put, cmd_memory_reopen, cmd_memory_resolve,
@@ -8,9 +9,10 @@ use crate::phase2::{
     cmd_world_obligate_approve, cmd_world_obligate_review, cmd_world_obligate_verify,
 };
 use mirage_core::error::MirageError;
+use mirage_core::fs_lock::atomic_write_json;
 use mirage_core::json::{JsonVal, parse_json};
 use mirage_memory::log::MemoryStore;
-use mirage_memory::model::{FactEvent, FactOp, mem_err};
+use mirage_memory::model::{Authority, FactEvent, FactOp, NodeKind, mem_err};
 use mirage_memory::query::ContextOptions;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -94,6 +96,37 @@ fn list_staged_proposals(dir: &Path) -> Vec<JsonVal> {
         .collect()
 }
 
+fn list_comparisons(dir: &Path) -> Vec<JsonVal> {
+    let cdir = dir.join(".mirage").join("comparisons");
+    let Ok(entries) = fs::read_dir(&cdir) else {
+        return Vec::new();
+    };
+    let mut names = Vec::new();
+    for entry in entries.flatten() {
+        if let Some(name) = entry.file_name().to_str()
+            && name.ends_with(".json")
+            && !name.starts_with('.')
+        {
+            names.push(name.to_string());
+        }
+    }
+    names.sort();
+    names
+        .into_iter()
+        .filter_map(|fname| {
+            let raw = fs::read_to_string(cdir.join(&fname)).ok()?;
+            let mut jv = parse_json(&raw).ok()?;
+            let stem = fname.trim_end_matches(".json").to_string();
+            if let JsonVal::Obj(map) = &mut jv
+                && map.get("name").and_then(JsonVal::as_str).is_none()
+            {
+                map.insert("name".to_string(), JsonVal::Str(stem));
+            }
+            Some(jv)
+        })
+        .collect()
+}
+
 fn load_world_overlay(dir: &Path) -> JsonVal {
     if !dir.join(".mirage").join("world.json").exists() {
         return JsonVal::Null;
@@ -163,6 +196,7 @@ fn handle_snapshot(dir: &Path, req: &HttpRequest) -> HttpResponse {
         Err(e) => return api_err(e),
     };
     let proposals = list_staged_proposals(dir);
+    let comparisons = list_comparisons(dir);
     let world = load_world_overlay(dir);
     json_resp(
         200,
@@ -173,6 +207,7 @@ fn handle_snapshot(dir: &Path, req: &HttpRequest) -> HttpResponse {
             ("context", ctx),
             ("drift", drift),
             ("proposals", JsonVal::Arr(proposals)),
+            ("comparisons", JsonVal::Arr(comparisons)),
             ("world", world),
         ]),
     )
@@ -347,6 +382,128 @@ fn handle_approve_obligations(dir: &Path, req: &HttpRequest) -> HttpResponse {
     }
 }
 
+fn comparison_decision_op(safe: &str, title: String, choice: String, rationale: &str) -> FactOp {
+    FactOp::AssertNode {
+        id: format!("dec_cmp_{safe}"),
+        kind: NodeKind::Decision,
+        authority: Authority::Authorized,
+        payload: JsonVal::obj(vec![
+            ("title", JsonVal::Str(title)),
+            ("choice", JsonVal::Str(choice)),
+            ("rationale", JsonVal::Str(rationale.to_string())),
+            ("comparison", JsonVal::Str(safe.to_string())),
+        ]),
+    }
+}
+
+fn build_comparison_event(
+    safe: &str,
+    verdict: &str,
+    rationale: &str,
+    report: &JsonVal,
+) -> Result<(FactEvent, &'static str), MirageError> {
+    let cand = report
+        .get("candidate")
+        .and_then(JsonVal::as_str)
+        .unwrap_or("candidate");
+    let matched = report
+        .get("matched_cases")
+        .and_then(JsonVal::as_i64)
+        .unwrap_or(0);
+    let total = report
+        .get("total_cases")
+        .and_then(JsonVal::as_i64)
+        .unwrap_or(0);
+    let (op, next_status) = match verdict {
+        "approve_swap" => (
+            comparison_decision_op(
+                safe,
+                format!("Approved swap for comparison '{safe}'"),
+                format!("Promote {cand} ({matched}/{total} matched)"),
+                rationale,
+            ),
+            "approved",
+        ),
+        "accept_change" => (
+            comparison_decision_op(
+                safe,
+                format!("Accepted behavioral change in '{safe}'"),
+                format!("Accept {cand} behavior over baseline"),
+                rationale,
+            ),
+            "accepted",
+        ),
+        "flag_bug" => (
+            FactOp::AssertNode {
+                id: format!("obs_cmp_{safe}"),
+                kind: NodeKind::Observation,
+                authority: Authority::Observed,
+                payload: JsonVal::obj(vec![
+                    (
+                        "title",
+                        JsonVal::Str(format!("Shadow mismatch flagged in '{safe}'")),
+                    ),
+                    ("evidence", JsonVal::Str(rationale.to_string())),
+                    ("comparison", JsonVal::Str(safe.to_string())),
+                ]),
+            },
+            "flagged_bug",
+        ),
+        _ => return Err(mem_err(format!("Unknown comparison verdict '{verdict}'"))),
+    };
+    Ok((
+        FactEvent {
+            tx: 0,
+            recorded_at_ms: 0,
+            valid_from_ms: 0,
+            valid_to_ms: None,
+            actor: "owner".to_string(),
+            op,
+        },
+        next_status,
+    ))
+}
+
+fn handle_comparison_decide(dir: &Path, req: &HttpRequest) -> HttpResponse {
+    let res = (|| -> Result<JsonVal, MirageError> {
+        let jv = parse_body(req)?;
+        let safe = safe_compare_name(req_str(&jv, "name")?)?;
+        let verdict = req_str(&jv, "verdict")?;
+        let rationale = req_str(&jv, "rationale")?;
+        let path = dir
+            .join(".mirage")
+            .join("comparisons")
+            .join(format!("{safe}.json"));
+        let raw = fs::read_to_string(&path)
+            .map_err(|_| mem_err(format!("Comparison '{safe}' not found")))?;
+        let mut report = parse_json(&raw)?;
+        let (ev, next_status) = build_comparison_event(&safe, verdict, rationale, &report)?;
+        let committed = MemoryStore::open(dir).append_events(vec![ev], owner_token(req))?;
+        if let JsonVal::Obj(map) = &mut report {
+            map.insert(
+                "review_status".to_string(),
+                JsonVal::Str(next_status.to_string()),
+            );
+            map.insert(
+                "review_rationale".to_string(),
+                JsonVal::Str(rationale.to_string()),
+            );
+        }
+        atomic_write_json(&path, &report)?;
+        let tx = committed.last().map(|e| e.tx).unwrap_or(0);
+        Ok(JsonVal::obj(vec![
+            ("ok", JsonVal::Bool(true)),
+            ("name", JsonVal::Str(safe)),
+            ("review_status", JsonVal::Str(next_status.to_string())),
+            ("latest_tx", JsonVal::Int(tx)),
+        ]))
+    })();
+    match res {
+        Ok(v) => json_resp(200, v),
+        Err(e) => api_err(e),
+    }
+}
+
 pub fn dispatch_api(dir: &Path, req: &HttpRequest) -> Option<HttpResponse> {
     match (req.method.as_str(), req.path.as_str()) {
         ("GET", "/api/health") => Some(handle_health(dir)),
@@ -358,6 +515,7 @@ pub fn dispatch_api(dir: &Path, req: &HttpRequest) -> Option<HttpResponse> {
         ("POST", "/api/proposals/apply") => Some(handle_apply_proposal(dir, req)),
         ("POST", "/api/proposals/discard") => Some(handle_discard_proposal(dir, req)),
         ("POST", "/api/obligations/approve") => Some(handle_approve_obligations(dir, req)),
+        ("POST", "/api/comparisons/decide") => Some(handle_comparison_decide(dir, req)),
         _ => None,
     }
 }

@@ -1,4 +1,6 @@
 pub mod commands;
+pub mod compare;
+pub mod compare_diff;
 pub mod help;
 pub mod http;
 pub mod mcp;

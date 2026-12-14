@@ -4,6 +4,7 @@ use mirage_cli::commands::{
     cmd_world_fuzz, cmd_world_init, cmd_world_rewind, cmd_world_rollback, cmd_world_scope,
     cmd_world_status, cmd_world_swap, cmd_world_why_not, read_text_file,
 };
+use mirage_cli::compare::{CompareOptions, CompareTarget, cmd_compare, split_cmd_line};
 use mirage_cli::help::try_handle_help;
 use mirage_cli::mcp::run_mcp_stdio;
 use mirage_cli::memory::{
@@ -451,6 +452,51 @@ fn dispatch_memory(args: &[String]) -> Result<JsonVal, MirageError> {
     }
 }
 
+fn dispatch_compare(args: &[String]) -> Result<JsonVal, MirageError> {
+    let dir = args.get(1).ok_or_else(|| {
+        MirageError::new(
+            "CLI001_USAGE",
+            "mirage compare <dir> --corpus <file.jsonl> (--baseline-url <u1> | --baseline-cmd <c1> | --recorded-baseline) (--candidate-url <u2> | --candidate-cmd <c2>) [--ignore-path <p>...] [--save <name>]",
+        )
+    })?;
+    let corpus = flag_val(args, "--corpus")
+        .ok_or_else(|| MirageError::new("CLI001_USAGE", "Missing --corpus <requests.jsonl>"))?;
+    let baseline = if args.iter().any(|a| a == "--recorded-baseline") {
+        CompareTarget::Recorded
+    } else if let Some(u) = flag_val(args, "--baseline-url") {
+        CompareTarget::Http(u.to_string())
+    } else if let Some(c) = flag_val(args, "--baseline-cmd") {
+        CompareTarget::Command(split_cmd_line(c)?)
+    } else {
+        return Err(MirageError::new(
+            "CLI001_USAGE",
+            "Need --baseline-url, --baseline-cmd, or --recorded-baseline",
+        ));
+    };
+    let candidate = if let Some(u) = flag_val(args, "--candidate-url") {
+        CompareTarget::Http(u.to_string())
+    } else if let Some(c) = flag_val(args, "--candidate-cmd") {
+        CompareTarget::Command(split_cmd_line(c)?)
+    } else {
+        return Err(MirageError::new(
+            "CLI001_USAGE",
+            "Need --candidate-url or --candidate-cmd",
+        ));
+    };
+    let timeout_ms = flag_val(args, "--timeout-ms")
+        .and_then(|s| s.parse::<u64>().ok())
+        .unwrap_or(5000);
+    let opts = CompareOptions {
+        corpus_path: PathBuf::from(corpus),
+        baseline,
+        candidate,
+        ignore_paths: flag_vals(args, "--ignore-path")?,
+        timeout_ms,
+        save_name: flag_val(args, "--save").map(String::from),
+    };
+    cmd_compare(Some(Path::new(dir)), &opts)
+}
+
 fn dispatch_spec_probe(args: &[String]) -> Result<JsonVal, MirageError> {
     if args.get(1).map(String::as_str) == Some("--emit-signature") {
         let dir = args.get(2).ok_or_else(|| {
@@ -520,6 +566,7 @@ fn dispatch(args: &[String]) -> Result<JsonVal, MirageError> {
         "diff-oracle" => cmd_diff_oracle(&read_stdin()?),
         "obligate" => dispatch_obligate(args),
         "memory" => dispatch_memory(args),
+        "compare" => dispatch_compare(args),
         "init" => dispatch_init(args),
         "status" | "schema" | "scope" | "swap" | "fuzz" | "commit" | "rollback" | "rewind"
         | "admit-scar" | "why-not" | "diff-reality" | "diff-histories" | "impact" | "clone" => {

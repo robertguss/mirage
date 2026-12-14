@@ -49,6 +49,7 @@ fn root_help() -> &'static str {
         "  admit-scar     Admit a permanent Sector 2 Scar JSON\n\n",
         "Obligations, Memory, Diffing & Cross-Stack Impact:\n",
         "  memory         Manage Living App Memory (init|status|put|resolve|context|drift|speculate|lock-owner)\n",
+        "  compare        Replay HTTP/CLI requests side-by-side against baseline vs candidate\n",
         "  obligate       Manage Scoped Obligations (add|list|status|verify|migrate|lock-owner|review|approve)\n",
         "  diff-histories Find minimal visible disagreement (WAL, BFS, or --alt-a/--alt-b)\n",
         "  impact         Run Z3 + obligations + watched-file hashes + consumer probes\n",
@@ -58,7 +59,7 @@ fn root_help() -> &'static str {
         "Runtime, UI & MCP:\n",
         "  ui             Start local editorial Browser Dashboard (reads SQLite WAL concurrently)\n",
         "  serve          Start Two-Sector HTTP daemon (POST /api/step, /api/_mirage/*)\n",
-        "  mcp            Start stdio MCP JSON-RPC server (31 tools)\n"
+        "  mcp            Start stdio MCP JSON-RPC server (32 tools)\n"
     )
 }
 
@@ -120,6 +121,15 @@ fn obligate_help(sub: Option<&str>) -> &'static str {
 
 fn analysis_help(cmd: &str) -> Option<&'static str> {
     match cmd {
+        "compare" => Some(concat!(
+            "Usage:\n",
+            "  mirage compare <dir> --corpus <requests.jsonl> (--baseline-url <http://...> | --baseline-cmd \"<cmd>\" | --recorded-baseline)\n",
+            "                       (--candidate-url <http://...> | --candidate-cmd \"<cmd>\") [--ignore-path <dot.path>...] [--timeout-ms 5000] [--save <name>]\n\n",
+            "Replays recorded HTTP or CLI requests side-by-side (running CLI commands with <dir> as working directory),\n",
+            "applies shape-preserving masking to --ignore-path fields, groups mismatches by (endpoint, path, kind),\n",
+            "counts candidate JSON {\"mode\":\"reliquefy\",\"reason\":\"...\"} responses as explicit fallback_count (separate from mismatches),\n",
+            "measures median latency, and optionally saves .mirage/comparisons/<name>.json for 'mirage ui'.\n"
+        )),
         "diff-histories" => Some(concat!(
             "Usage:\n",
             "  mirage diff-histories <dir> [--slot <box>] [--visible path1,path2]\n",
@@ -194,7 +204,7 @@ fn subcommand_help(cmd: &str, sub: Option<&str>) -> &'static str {
             "Usage: mirage serve <dir> [--host 127.0.0.1] [--port 18901] [--max-budget 100000] [--trace <file>] [--admin-token <tok>]\n"
         }
         "mcp" => {
-            "Usage: mirage mcp\n\nStarts JSON-RPC stdio MCP server exposing 31 Mirage tools.\n"
+            "Usage: mirage mcp\n\nStarts JSON-RPC stdio MCP server exposing 32 Mirage tools.\n"
         }
         _ => root_help(),
     }
@@ -214,6 +224,8 @@ fn memory_help(sub: Option<&str>) -> &'static str {
             "Fields tx, recorded_at_ms, valid_from_ms, edge_id, and impl_link payload.sha256 are auto-populated when omitted.\n",
             "Valid kinds: entity, capability, decision, promise, observation, question, impl_link.\n",
             "Valid authorities: observed, inferred, provisional, authorized, superseded.\n",
+            "Valid edge rels: relates_to, reads, writes, justified_by, constrained_by, verified_by, evidenced_by, supersedes, raises, implemented_by.\n",
+            "Valid edge origins: explicit, inferred, observed.\n",
             "Examples (one per line):\n",
             "  {\"op\":\"assert_node\",\"id\":\"impl_app\",\"kind\":\"impl_link\",\"authority\":\"observed\",\"actor\":\"agent\",\"payload\":{\"path\":\"app.py\",\"role\":\"module\",\"symbol\":\"App\"}}\n",
             "  {\"op\":\"assert_edge\",\"from_id\":\"cap_checkout\",\"to_id\":\"impl_app\",\"rel\":\"implemented_by\",\"origin\":\"explicit\",\"actor\":\"agent\"}\n",

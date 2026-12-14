@@ -407,6 +407,9 @@
     );
     const drifted = (snap.drift && snap.drift.drifted_impl_links) || [];
     const staged = snap.proposals || [];
+    const pendingCmp = (snap.comparisons || []).filter(
+      (c) => (c.review_status || "pending") === "pending",
+    );
     const pendingWorld =
       snap.world && snap.world.review && Array.isArray(snap.world.review.items)
         ? snap.world.review.items
@@ -419,6 +422,9 @@
       plural(drifted.length, "drifted file", "drifted files"),
     ];
     if (staged.length > 0) summaryParts.push(plural(staged.length, "staged proposal", "staged proposals"));
+    if (pendingCmp.length > 0) {
+      summaryParts.push(plural(pendingCmp.length, "shadow comparison", "shadow comparisons"));
+    }
     if (pendingWorld.length > 0) {
       summaryParts.push(plural(pendingWorld.length, "pending obligation", "pending obligations"));
     }
@@ -448,11 +454,33 @@
     }
     root.appendChild(qSec);
 
-    if (drifted.length > 0 || staged.length > 0 || pendingWorld.length > 0) {
+    if (drifted.length > 0 || staged.length > 0 || pendingCmp.length > 0 || pendingWorld.length > 0) {
       const attn = el("section", { class: "section-block" }, [
         el("h2", { text: "Needs attention" }),
       ]);
       const items = el("div", { class: "ruled-list" });
+      pendingCmp.forEach((c) => {
+        const diffMsg = c.mismatched_cases === 0
+          ? `${c.matched_cases}/${c.total_cases} matched, ready to approve swap`
+          : `${plural(c.mismatched_cases, "mismatch", "mismatches")} across ${plural(c.bucket_count || 0, "diff group", "diff groups")}`;
+        items.appendChild(
+          el("div", { class: "ruled-item" }, [
+            el("div", { class: "item-top" }, [
+              el("h3", { text: `Shadow comparison ${c.name || "report"}: ${diffMsg}` }),
+              el("button", {
+                type: "button",
+                class: "link-action",
+                text: "Review in Proposals",
+                onClick: () => setView("proposals"),
+              }),
+            ]),
+            el("p", {
+              class: "item-sub",
+              text: `${c.baseline || "baseline"} vs ${c.candidate || "candidate"}`,
+            }),
+          ]),
+        );
+      });
       drifted.forEach((d) => {
         items.appendChild(
           el("div", { class: "ruled-item" }, [
@@ -1154,9 +1182,158 @@
     return container;
   }
 
+  async function decideComparison(name, verdict, rationale) {
+    await apiFetch("/api/comparisons/decide", {
+      method: "POST",
+      body: { name, verdict, rationale },
+    });
+    await loadSnapshot(true);
+    setNotice("ok", `Recorded decision (${verdict}) for comparison ${name}.`);
+  }
+
+  function formatCompactVal(v) {
+    if (typeof v === "string") return v;
+    return JSON.stringify(v);
+  }
+
+  function renderComparisonCard(cmp) {
+    const status = cmp.review_status || "pending";
+    const buckets = Array.isArray(cmp.buckets) ? cmp.buckets : [];
+    const parts = [
+      `${cmp.matched_cases}/${cmp.total_cases} matched`,
+      plural(cmp.mismatched_cases || 0, "mismatch", "mismatches"),
+    ];
+    if ((cmp.fallback_count || 0) > 0) {
+      parts.push(`${cmp.fallback_count} deferred to fallback`);
+    }
+    if ((cmp.baseline_median_ms || 0) > 0 || (cmp.candidate_median_ms || 0) > 0) {
+      parts.push(`median latency ${cmp.baseline_median_ms} ms to ${cmp.candidate_median_ms} ms`);
+    }
+
+    const statusCls = status === "approved" || status === "accepted"
+      ? "status-ok"
+      : status === "flagged_bug"
+      ? "status-warn"
+      : "status-muted";
+    const statusLabel = status === "approved"
+      ? "Swap approved"
+      : status === "accepted"
+      ? "Change accepted"
+      : status === "flagged_bug"
+      ? "Flagged as bug"
+      : "Pending review";
+
+    const card = el("article", { class: "sheet" }, [
+      el("div", { class: "item-top" }, [
+        el("div", null, [
+          el("h3", { text: cmp.name || "Shadow comparison" }),
+          el("p", { class: "item-sub", text: parts.join(" · ") }),
+        ]),
+        el("span", { class: statusCls, text: statusLabel }),
+      ]),
+      el("p", {
+        class: "item-sub",
+        text: `Baseline: ${cmp.baseline || ""} · Candidate: ${cmp.candidate || ""}`,
+      }),
+    ]);
+
+    buckets.forEach((b) => {
+      card.appendChild(
+        el("div", { class: "section-block" }, [
+          el("div", { class: "item-top" }, [
+            el("h3", { text: `${b.endpoint} · ${b.path} (${b.kind})` }),
+            el("span", { class: "item-sub", text: plural(b.count, "request", "requests") }),
+          ]),
+          b.example_request
+            ? el("div", { class: "inset-band" }, [
+                el("span", { class: "inset-label", text: "Example request" }),
+                el("p", { text: b.example_request }),
+              ])
+            : null,
+          el("div", { class: "diff-grid" }, [
+            el("div", { class: "diff-col" }, [
+              el("span", { class: "inset-label", text: "Baseline" }),
+              el("p", { text: formatCompactVal(b.baseline_value) }),
+            ]),
+            el("div", { class: "diff-col" }, [
+              el("span", { class: "inset-label", text: "Candidate" }),
+              el("p", { text: formatCompactVal(b.candidate_value) }),
+            ]),
+          ]),
+        ]),
+      );
+    });
+
+    if (cmp.review_rationale) {
+      card.appendChild(el("p", { class: "item-sub", text: `Recorded note: ${cmp.review_rationale}` }));
+    }
+
+    if (status === "pending") {
+      const rInput = el("input", {
+        type: "text",
+        placeholder:
+          (cmp.mismatched_cases || 0) === 0
+            ? "Why this rewrite is ready to switch over"
+            : "Explain why this difference is intentional or a bug",
+      });
+      const primaryVerdict = (cmp.mismatched_cases || 0) === 0 ? "approve_swap" : "accept_change";
+      const primaryLabel = (cmp.mismatched_cases || 0) === 0
+        ? "Approve swap"
+        : "Accept difference as decision";
+      const primaryBtn = el("button", {
+        type: "button",
+        class: "btn-primary",
+        text: primaryLabel,
+        onClick: async () => {
+          const rationale = rInput.value.trim();
+          if (!rationale) {
+            setNotice("warn", "Add a brief rationale before recording this verdict.");
+            rInput.focus();
+            return;
+          }
+          primaryBtn.disabled = true;
+          try {
+            await decideComparison(cmp.name, primaryVerdict, rationale);
+          } catch (err) {
+            setNotice("warn", err.message);
+          } finally {
+            primaryBtn.disabled = false;
+          }
+        },
+      });
+      const flagBtn = (cmp.mismatched_cases || 0) > 0
+        ? el("button", {
+            type: "button",
+            class: "link-action is-warn",
+            text: "Flag as bug",
+            onClick: async () => {
+              const rationale = rInput.value.trim() || "Candidate diverged from baseline";
+              try {
+                await decideComparison(cmp.name, "flag_bug", rationale);
+              } catch (err) {
+                setNotice("warn", err.message);
+              }
+            },
+          })
+        : null;
+      card.appendChild(
+        el("div", { class: "form-row" }, [
+          el("label", { class: "field-label" }, [
+            el("span", { text: "Decision rationale" }),
+            rInput,
+          ]),
+          primaryBtn,
+          flagBtn,
+        ]),
+      );
+    }
+    return card;
+  }
+
   function renderProposals(root) {
     const snap = state.snapshot;
     const staged = snap.proposals || [];
+    const comparisons = snap.comparisons || [];
     const pendingWorld =
       snap.world && snap.world.review && Array.isArray(snap.world.review.items)
         ? snap.world.review.items
@@ -1168,11 +1345,21 @@
           el("h1", { text: "Proposal review" }),
           el("p", {
             class: "page-summary",
-            text: "Preview candidate changes in an isolated read-only SQLite savepoint before anything touches disk.",
+            text: "Inspect shadow comparisons and preview candidate memory changes in an isolated read-only savepoint before anything switches over.",
           }),
         ]),
       ]),
     );
+
+    if (comparisons.length > 0) {
+      const cmpSec = el("section", { class: "section-block" }, [
+        el("h2", { text: "Shadow copy-and-compare results" }),
+      ]);
+      const list = el("div", { class: "sheet-list" });
+      comparisons.forEach((c) => list.appendChild(renderComparisonCard(c)));
+      cmpSec.appendChild(list);
+      root.appendChild(cmpSec);
+    }
 
     const formSheet = el("section", { class: "sheet" });
     if (staged.length > 0) {

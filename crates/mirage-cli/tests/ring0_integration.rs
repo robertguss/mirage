@@ -613,7 +613,7 @@ brick policy(amount: Int, is_vip: Bool) -> Result<Int, ErrKind>
         .unwrap()
         .as_arr()
         .unwrap();
-    assert_eq!(tarr.len(), 31);
+    assert_eq!(tarr.len(), 32);
 
     let _ = fs::remove_dir_all(&dir);
     let _ = fs::remove_dir_all(&clone_dir);
