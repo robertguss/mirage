@@ -31,11 +31,11 @@ mirage impact my-desk
 mirage spec-probe --emit-signature my-desk Triage.decide
 ```
 
-**Or initialize standalone Living App Memory on any repo (no `.mir` or `z3` required):**
+**Or initialize standalone Living App Memory and open the Browser Dashboard on any repo (no `.mir` or `z3` required):**
 ```sh
 mirage memory init my-app
-mirage memory status my-app
-mirage memory context my-app --focus checkout
+mirage memory context my-app --focus checkout --compact
+mirage ui my-app
 ```
 
 **Or inspect an existing dogfood world in this repo:**
@@ -54,7 +54,7 @@ mirage help
   - `mirage-ir`: Canonical binary `.mirb`/`.mirs` IR with de Bruijn alpha-equivalent SHA-256 Merkle hashing.
   - `mirage-z3`: Modular-contract Z3 verifier, `o1 != o2` Loose-Spec ambiguity prober (`spec-probe`), MaxSMT counterfactual diagnostics (`why-not`), `frame_proof`, and `rule_audit` (including unwrapped `Trusted<T>` returns).
   - `mirage-memory`: Standalone Living App Memory using Git-tracked append-only `.mirage/facts.jsonl` + disposable local `.mirage/index.sqlite` (bundled `rusqlite`, WAL + FTS5 + recursive graph queries), 6 durable buckets (`entity`, `capability`, `decision`, `promise`, `observation`, `question`) + disposable `impl_link` SHA-256 drift detection, bitemporal `--as-of` queries, read-only `SAVEPOINT` `speculate` blast-radius diffing, and `W020_OWNER_REQUIRED` owner-lock parity.
-  - `mirage-world` & `mirage-cli`: Crash-safe content-addressed store, candidate schema evolution (`mirage schema`), Two-Sector `mirage serve` HTTP daemon (`--admin-token` / `MIRAGE_ADMIN_TOKEN`), 31-tool MCP server (27 world/obligation tools + 4 App Memory tools), CLI `--help`/`--version`, VOPR fuzzer, stateful causal trajectory replay, Scoped Obligations (`mirage obligate` + `migrate` + opt-in `lock-owner` + `review` + atomic `approve`), signature-bound `spec-probe --emit-signature`/`--signature`, distinguishing-history escalation (`mirage diff-histories` + `--alt-a`/`--alt-b`), cross-stack consumer impact manifests (`mirage impact`), and `mirage memory`.
+  - `mirage-world` & `mirage-cli`: Crash-safe content-addressed store, candidate schema evolution (`mirage schema`), Two-Sector `mirage serve` HTTP daemon (`--admin-token` / `MIRAGE_ADMIN_TOKEN`), local calm editorial Browser Dashboard (`mirage ui <dir>`, iPhone-responsive, reading SQLite WAL concurrently), 31-tool MCP server (27 world/obligation tools + 4 App Memory tools), CLI `--help`/`--version`, VOPR fuzzer, stateful causal trajectory replay, Scoped Obligations (`mirage obligate` + `migrate` + opt-in `lock-owner` + `review` + atomic `approve`), signature-bound `spec-probe --emit-signature`/`--signature`, distinguishing-history escalation (`mirage diff-histories` + `--alt-a`/`--alt-b`), cross-stack consumer impact manifests (`mirage impact`), and `mirage memory` (with `--compact` context, subcommand JSONL help, and append-only Undo).
   - *(Existing code/CLI identifiers currently retain `brick`, `box`, and `world`; see [`docs/glossary.md`](docs/glossary.md) for the exact code-to-concept map.)*
 - **Formal artifacts ([`specs/`](specs/)):** Zero-`sorry` `MirageCore` Lean 4 proofs (`2,526` verified theorems, `1,449` decoded call checks across `41/41` builtins, `1,514`-case differential oracle + `120` Z3 contract checks against Rust), `OrganismLifecycle.tla` + crash/recovery/admission TLC models (`6` positive + `17` negative configs + Rust daemon trace validator), and `32` verified Kani harnesses (`12` in `mirage-ir`, `20` in `mirage-world`).
 - **Quick local verification (requires Rust toolchain + `z3` on `PATH`):**
@@ -79,8 +79,8 @@ mirage help
 7. **Phase 6 — Owner-Review Ergonomics & Signature-Bound `spec-probe --union` (Complete):** Added compiler-emitted `spec-probe --emit-signature`/`--signature` + `LS005_VOCAB_MISMATCH` divergent-vocabulary guard, live causal-trace `mirage obligate review`, and atomic batch `mirage obligate approve` (27 MCP tools).
 8. **Phase 7 — Security, Privacy & Budget `flash` Trial (`Beacon Desk`, Complete):** Built [`apps/beacon-desk/`](apps/beacon-desk/) + [`apps/beacon-desk-eval/`](apps/beacon-desk-eval/) exercising CaMeL, `Pii<T>`, linear `Budget`, and Phase 6 tooling; published candid 8-session A/B + 4-mutation False-Green ablation (`4/4` blocked by Mirage vs. `4/4` `13/13` False Greens on Plain) in [`docs/research/phase7-security-separation-report.md`](docs/research/phase7-security-separation-report.md), then shipped `v0.1.0` + Homebrew tap + `mirage init --template`.
 9. **Phase 8 — Living App Memory (`facts.jsonl` + SQLite WAL) & Cold-Agent Experiment (Complete):** Built standalone [`crates/mirage-memory/`](crates/mirage-memory/), `mirage memory` CLI, and 4 MCP tools (31 total), and published the candid cold-agent rewrite A/B report in [`docs/research/phase8-app-memory-experiment.md`](docs/research/phase8-app-memory-experiment.md).
-10. **Phase 9 — Human Browser Dashboard (`mirage ui`, Next):** Local calm editorial web UI reading `.mirage/index.sqlite` WAL concurrently so humans steer open questions, data models, decisions, and speculative proposals without reading code diffs.
-11. **Phase 10 — Polyglot Copy-and-Compare & AI-First, Code-Later (Later):** Side-by-side HTTP/CLI shadow comparison for ordinary polyglot apps plus an empirical "AI first, fast verified code later" (`Crystallization`) experiment.
+10. **Phase 9 — Human Browser Dashboard (`mirage ui`, Complete):** Built the embedded zero-dependency editorial web UI (`mirage ui <dir>`, desktop + iPhone responsive) reading `.mirage/index.sqlite` WAL concurrently across Overview/Open Questions (Decide + append-only Undo), interactive SVG Data Model & Drift, Decisions & Promises timeline (`as-of` history), and side-by-side `SAVEPOINT` Proposal Review — plus Phase 8 CLI DX fixes (`--compact`, subcommand JSONL `--help`, drift authority metadata).
+11. **Phase 10 — Polyglot Copy-and-Compare & AI-First, Code-Later (Next):** Side-by-side HTTP/CLI shadow comparison for ordinary polyglot apps plus an empirical "AI first, fast verified code later" (`Crystallization`) experiment.
 
 ---
 

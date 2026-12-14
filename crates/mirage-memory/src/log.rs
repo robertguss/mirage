@@ -391,6 +391,66 @@ impl MemoryStore {
         ];
         self.append_events(evs, owner_token)
     }
+
+    pub fn reopen_question(
+        &self,
+        question_id: &str,
+        decision_id: Option<&str>,
+        rationale: &str,
+        owner_token: Option<&str>,
+    ) -> Result<(String, Vec<FactEvent>), MirageError> {
+        let (events, _, _) = self.read_facts()?;
+        let q_payload = find_active_question(&events, question_id)?;
+        if q_payload.get("status").and_then(JsonVal::as_str) != Some("resolved") {
+            return Err(mem_err(format!("Question '{question_id}' is not resolved")));
+        }
+        let dec_id = match decision_id.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(id) => id.to_string(),
+            None => q_payload
+                .get("resolved_by")
+                .and_then(JsonVal::as_str)
+                .map(String::from)
+                .ok_or_else(|| {
+                    mem_err(format!("Question '{question_id}' has no resolved_by id"))
+                })?,
+        };
+        let mut reopened_q = q_payload.clone();
+        if let JsonVal::Obj(map) = &mut reopened_q {
+            map.insert("status".to_string(), JsonVal::Str("open".to_string()));
+            map.remove("resolved_by");
+        }
+        let reason = if rationale.trim().is_empty() {
+            "Reopened by owner".to_string()
+        } else {
+            rationale.trim().to_string()
+        };
+        let edge_id = crate::model::default_edge_id(
+            question_id,
+            EdgeRel::JustifiedBy,
+            &dec_id,
+            "resolved_by",
+        );
+        let evs = vec![
+            owner_event(FactOp::Retract {
+                target_kind: "node".to_string(),
+                target_id: dec_id.clone(),
+                reason: reason.clone(),
+            }),
+            owner_event(FactOp::Retract {
+                target_kind: "edge".to_string(),
+                target_id: edge_id,
+                reason,
+            }),
+            owner_event(FactOp::AssertNode {
+                id: question_id.to_string(),
+                kind: NodeKind::Question,
+                authority: Authority::Provisional,
+                payload: reopened_q,
+            }),
+        ];
+        let committed = self.append_events(evs, owner_token)?;
+        Ok((dec_id, committed))
+    }
 }
 
 fn owner_event(op: FactOp) -> FactEvent {

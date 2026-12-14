@@ -18,6 +18,7 @@ use mirage_cli::phase2::{
 };
 use mirage_cli::serve::run_serve_with_auth;
 use mirage_cli::templates::cmd_world_init_template;
+use mirage_cli::ui::run_ui;
 use mirage_core::error::MirageError;
 use mirage_core::json::JsonVal;
 use mirage_memory::query::ContextOptions;
@@ -269,6 +270,21 @@ fn dispatch_serve(args: &[String]) -> Result<(), MirageError> {
     )
 }
 
+fn dispatch_ui(args: &[String]) -> Result<(), MirageError> {
+    let dir = args
+        .get(1)
+        .ok_or_else(|| MirageError::new("CLI001_USAGE", "mirage ui <dir> [--port N]"))?;
+    let host = flag_val(args, "--host").unwrap_or("127.0.0.1");
+    let port: u16 = flag_val(args, "--port")
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(18902);
+    let admin_token = flag_val(args, "--admin-token")
+        .map(String::from)
+        .or_else(|| std::env::var("MIRAGE_ADMIN_TOKEN").ok())
+        .filter(|t| !t.is_empty());
+    run_ui(Path::new(dir), host, port, admin_token)
+}
+
 fn resolve_owner_token(args: &[String]) -> Option<String> {
     flag_val(args, "--owner-token")
         .map(String::from)
@@ -424,6 +440,7 @@ fn dispatch_memory(args: &[String]) -> Result<JsonVal, MirageError> {
                 as_of: flag_val(args, "--as-of").and_then(|s| s.parse::<i64>().ok()),
                 valid_at: flag_val(args, "--valid-at").and_then(|s| s.parse::<i64>().ok()),
                 include_superseded: args.iter().any(|a| a == "--include-superseded"),
+                compact: args.iter().any(|a| a == "--compact"),
             };
             cmd_memory_context(Path::new(dir), &opts)
         }
@@ -526,6 +543,15 @@ fn main() -> ExitCode {
     }
     if args.first().map(String::as_str) == Some("serve") {
         return match dispatch_serve(&args) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("{}", e.to_json().to_compact_string());
+                ExitCode::from(1)
+            }
+        };
+    }
+    if args.first().map(String::as_str) == Some("ui") {
+        return match dispatch_ui(&args) {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
                 eprintln!("{}", e.to_json().to_compact_string());

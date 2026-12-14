@@ -40,13 +40,17 @@ pub struct ContextOptions {
     pub as_of: Option<i64>,
     pub valid_at: Option<i64>,
     pub include_superseded: bool,
+    pub compact: bool,
 }
 
 fn latest_tx(conn: &Connection) -> Result<i64, MirageError> {
     let n: i64 = conn
         .query_row(
             "SELECT COALESCE(MAX(tx), 0) FROM (
-               SELECT tx FROM nodes UNION ALL SELECT tx FROM edges
+               SELECT tx FROM nodes
+               UNION ALL SELECT tx FROM edges
+               UNION ALL SELECT retracted_tx AS tx FROM nodes WHERE retracted_tx IS NOT NULL
+               UNION ALL SELECT retracted_tx AS tx FROM edges WHERE retracted_tx IS NOT NULL
              )",
             [],
             |r| r.get(0),
@@ -234,6 +238,33 @@ fn edge_to_json(e: &EdgeRow) -> JsonVal {
     ])
 }
 
+fn node_to_compact_json(root: &Path, n: &NodeRow) -> JsonVal {
+    let mut fields = vec![
+        ("id", JsonVal::Str(n.id.clone())),
+        ("kind", JsonVal::Str(n.kind.as_str().to_string())),
+        ("authority", JsonVal::Str(n.authority.clone())),
+        ("payload", n.payload.clone()),
+    ];
+    if let Some((status, _)) = impl_drift_status(root, n)
+        && status != "fresh"
+    {
+        fields.push(("drift_status", JsonVal::Str(status.to_string())));
+    }
+    JsonVal::obj(fields)
+}
+
+fn edge_to_compact_json(e: &EdgeRow) -> JsonVal {
+    let mut items = vec![
+        JsonVal::Str(e.from_id.clone()),
+        JsonVal::Str(e.rel.clone()),
+        JsonVal::Str(e.to_id.clone()),
+    ];
+    if !e.label.is_empty() {
+        items.push(JsonVal::Str(e.label.clone()));
+    }
+    JsonVal::Arr(items)
+}
+
 fn sanitize_fts_query(raw: &str) -> String {
     let tokens: Vec<String> = raw
         .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
@@ -369,6 +400,45 @@ pub fn memory_status(store: &MemoryStore) -> Result<JsonVal, MirageError> {
     ]))
 }
 
+fn serialize_context_graph(
+    root: &Path,
+    picked: &[&NodeRow],
+    all_edges: &[EdgeRow],
+    compact: bool,
+) -> (Vec<JsonVal>, Vec<JsonVal>, Vec<JsonVal>) {
+    let picked_ids: BTreeSet<&str> = picked.iter().map(|n| n.id.as_str()).collect();
+    let mut drifted_ids = Vec::new();
+    let nodes_json = picked
+        .iter()
+        .map(|n| {
+            if let Some((st, _)) = impl_drift_status(root, n)
+                && st != "fresh"
+            {
+                drifted_ids.push(JsonVal::Str(n.id.clone()));
+            }
+            if compact {
+                node_to_compact_json(root, n)
+            } else {
+                node_to_json(root, n)
+            }
+        })
+        .collect();
+    let edges_json = all_edges
+        .iter()
+        .filter(|e| {
+            picked_ids.contains(e.from_id.as_str()) && picked_ids.contains(e.to_id.as_str())
+        })
+        .map(|e| {
+            if compact {
+                edge_to_compact_json(e)
+            } else {
+                edge_to_json(e)
+            }
+        })
+        .collect();
+    (nodes_json, edges_json, drifted_ids)
+}
+
 pub fn memory_context(store: &MemoryStore, opts: &ContextOptions) -> Result<JsonVal, MirageError> {
     let conn = sync_index(store)?;
     let as_of = match opts.as_of {
@@ -397,26 +467,8 @@ pub fn memory_context(store: &MemoryStore, opts: &ContextOptions) -> Result<Json
             .cmp(&b.kind.sort_rank())
             .then_with(|| a.id.cmp(&b.id))
     });
-    let picked_ids: BTreeSet<&str> = picked.iter().map(|n| n.id.as_str()).collect();
-    let mut drifted_ids = Vec::new();
-    let nodes_json: Vec<JsonVal> = picked
-        .iter()
-        .map(|n| {
-            if let Some((st, _)) = impl_drift_status(store.root(), n)
-                && st != "fresh"
-            {
-                drifted_ids.push(JsonVal::Str(n.id.clone()));
-            }
-            node_to_json(store.root(), n)
-        })
-        .collect();
-    let edges_json: Vec<JsonVal> = all_edges
-        .iter()
-        .filter(|e| {
-            picked_ids.contains(e.from_id.as_str()) && picked_ids.contains(e.to_id.as_str())
-        })
-        .map(edge_to_json)
-        .collect();
+    let (nodes_json, edges_json, drifted_ids) =
+        serialize_context_graph(store.root(), &picked, &all_edges, opts.compact);
     Ok(JsonVal::obj(vec![
         ("ok", JsonVal::Bool(true)),
         ("as_of_tx", JsonVal::Int(as_of)),
@@ -437,6 +489,45 @@ pub fn memory_context(store: &MemoryStore, opts: &ContextOptions) -> Result<Json
     ]))
 }
 
+fn drift_link_json(n: &NodeRow, status: &str, current_sha: Option<String>) -> JsonVal {
+    JsonVal::obj(vec![
+        ("id", JsonVal::Str(n.id.clone())),
+        (
+            "path",
+            JsonVal::Str(
+                n.payload
+                    .get("path")
+                    .and_then(JsonVal::as_str)
+                    .unwrap_or("")
+                    .to_string(),
+            ),
+        ),
+        ("status", JsonVal::Str(status.to_string())),
+        ("authority", JsonVal::Str(n.authority.clone())),
+        (
+            "requires_owner_to_retire",
+            JsonVal::Bool(n.authority == "authorized" || n.authority == "superseded"),
+        ),
+        (
+            "recorded_sha256",
+            JsonVal::Str(
+                n.payload
+                    .get("sha256")
+                    .and_then(JsonVal::as_str)
+                    .unwrap_or("")
+                    .to_string(),
+            ),
+        ),
+        (
+            "current_sha256",
+            match current_sha {
+                Some(s) => JsonVal::Str(s),
+                None => JsonVal::Null,
+            },
+        ),
+    ])
+}
+
 pub fn memory_drift(store: &MemoryStore) -> Result<JsonVal, MirageError> {
     let conn = sync_index(store)?;
     let tx = latest_tx(&conn)?;
@@ -448,37 +539,7 @@ pub fn memory_drift(store: &MemoryStore) -> Result<JsonVal, MirageError> {
             && status != "fresh"
         {
             drifted_seeds.push(n.id.clone());
-            drifted_links.push(JsonVal::obj(vec![
-                ("id", JsonVal::Str(n.id.clone())),
-                (
-                    "path",
-                    JsonVal::Str(
-                        n.payload
-                            .get("path")
-                            .and_then(JsonVal::as_str)
-                            .unwrap_or("")
-                            .to_string(),
-                    ),
-                ),
-                ("status", JsonVal::Str(status.to_string())),
-                (
-                    "recorded_sha256",
-                    JsonVal::Str(
-                        n.payload
-                            .get("sha256")
-                            .and_then(JsonVal::as_str)
-                            .unwrap_or("")
-                            .to_string(),
-                    ),
-                ),
-                (
-                    "current_sha256",
-                    match current_sha {
-                        Some(s) => JsonVal::Str(s),
-                        None => JsonVal::Null,
-                    },
-                ),
-            ]));
+            drifted_links.push(drift_link_json(n, status, current_sha));
         }
     }
     let reach = traverse_hops(&conn, &drifted_seeds, tx, 2)?;
@@ -508,7 +569,6 @@ pub fn memory_speculate(
     let conn = sync_index(store)?;
     let base_tx = latest_tx(&conn)?;
     let before_nodes = load_active_nodes(&conn, base_tx, None, false)?;
-    let before_ids: BTreeSet<String> = before_nodes.iter().map(|n| n.id.clone()).collect();
     let now = now_unix_ms();
     conn.execute_batch("SAVEPOINT mirage_speculate")
         .map_err(sql_err)?;
@@ -529,40 +589,86 @@ pub fn memory_speculate(
         }
         rebuild_fts(&conn)?;
         let after_nodes = load_active_nodes(&conn, cur_tx, None, false)?;
-        let after_ids: BTreeSet<String> = after_nodes.iter().map(|n| n.id.clone()).collect();
-        let added: Vec<JsonVal> = after_ids
-            .difference(&before_ids)
-            .cloned()
-            .map(JsonVal::Str)
-            .collect();
-        let removed: Vec<JsonVal> = before_ids
-            .difference(&after_ids)
-            .cloned()
-            .map(JsonVal::Str)
-            .collect();
-        let seed_vec: Vec<String> = touched.iter().cloned().collect();
+        let seed_vec: Vec<String> = touched.into_iter().collect();
         let blast = traverse_hops(&conn, &seed_vec, cur_tx, 3)?;
-        let affected: Vec<JsonVal> = after_nodes
-            .iter()
-            .filter(|n| blast.contains(&n.id))
-            .map(|n| node_to_json(store.root(), n))
-            .collect();
-        Ok(JsonVal::obj(vec![
-            ("ok", JsonVal::Bool(true)),
-            ("speculative_only", JsonVal::Bool(true)),
-            ("base_tx", JsonVal::Int(base_tx)),
-            ("simulated_tx", JsonVal::Int(cur_tx)),
-            ("added_nodes", JsonVal::Arr(added)),
-            ("removed_or_superseded_nodes", JsonVal::Arr(removed)),
-            (
-                "touched_ids",
-                JsonVal::Arr(seed_vec.into_iter().map(JsonVal::Str).collect()),
-            ),
-            ("blast_radius_nodes", JsonVal::Arr(affected)),
-        ]))
+        Ok(build_speculate_response(
+            store.root(),
+            base_tx,
+            cur_tx,
+            &before_nodes,
+            &after_nodes,
+            &seed_vec,
+            &blast,
+        ))
     })();
     let _ = conn.execute_batch("ROLLBACK TO mirage_speculate; RELEASE mirage_speculate;");
     result
+}
+
+fn build_speculate_response(
+    root: &Path,
+    base_tx: i64,
+    cur_tx: i64,
+    before_nodes: &[NodeRow],
+    after_nodes: &[NodeRow],
+    seeds: &[String],
+    blast: &BTreeSet<String>,
+) -> JsonVal {
+    let before_map: BTreeMap<&str, &NodeRow> =
+        before_nodes.iter().map(|n| (n.id.as_str(), n)).collect();
+    let after_map: BTreeMap<&str, &NodeRow> =
+        after_nodes.iter().map(|n| (n.id.as_str(), n)).collect();
+    let mut added_ids = Vec::new();
+    let mut added_details = Vec::new();
+    let mut modified_details = Vec::new();
+    for (id, after) in &after_map {
+        match before_map.get(id) {
+            None => {
+                added_ids.push(JsonVal::Str((*id).to_string()));
+                added_details.push(node_to_json(root, after));
+            }
+            Some(before)
+                if before.authority != after.authority
+                    || before.payload.to_compact_string() != after.payload.to_compact_string() =>
+            {
+                modified_details.push(JsonVal::obj(vec![
+                    ("id", JsonVal::Str((*id).to_string())),
+                    ("before", node_to_json(root, before)),
+                    ("after", node_to_json(root, after)),
+                ]));
+            }
+            Some(_) => {}
+        }
+    }
+    let mut removed_ids = Vec::new();
+    let mut removed_details = Vec::new();
+    for (id, before) in &before_map {
+        if !after_map.contains_key(id) {
+            removed_ids.push(JsonVal::Str((*id).to_string()));
+            removed_details.push(node_to_json(root, before));
+        }
+    }
+    let affected: Vec<JsonVal> = after_nodes
+        .iter()
+        .filter(|n| blast.contains(&n.id))
+        .map(|n| node_to_json(root, n))
+        .collect();
+    JsonVal::obj(vec![
+        ("ok", JsonVal::Bool(true)),
+        ("speculative_only", JsonVal::Bool(true)),
+        ("base_tx", JsonVal::Int(base_tx)),
+        ("simulated_tx", JsonVal::Int(cur_tx)),
+        ("added_nodes", JsonVal::Arr(added_ids)),
+        ("added_node_details", JsonVal::Arr(added_details)),
+        ("removed_or_superseded_nodes", JsonVal::Arr(removed_ids)),
+        ("removed_node_details", JsonVal::Arr(removed_details)),
+        ("modified_nodes", JsonVal::Arr(modified_details)),
+        (
+            "touched_ids",
+            JsonVal::Arr(seeds.iter().cloned().map(JsonVal::Str).collect()),
+        ),
+        ("blast_radius_nodes", JsonVal::Arr(affected)),
+    ])
 }
 
 fn collect_touched(op: &FactOp, out: &mut BTreeSet<String>) {

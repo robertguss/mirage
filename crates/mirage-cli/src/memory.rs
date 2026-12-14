@@ -100,6 +100,31 @@ pub fn cmd_memory_resolve(
         ("question_id", JsonVal::Str(question_id.to_string())),
         ("decision_id", JsonVal::Str(dec_id)),
         ("appended_count", JsonVal::Int(committed.len() as i64)),
+        (
+            "latest_tx",
+            JsonVal::Int(committed.last().map(|e| e.tx).unwrap_or(0)),
+        ),
+    ]))
+}
+
+pub fn cmd_memory_reopen(
+    dir: &Path,
+    question_id: &str,
+    decision_id: Option<&str>,
+    rationale: &str,
+    owner_token: Option<&str>,
+) -> Result<JsonVal, MirageError> {
+    let (retracted_dec, committed) =
+        MemoryStore::open(dir).reopen_question(question_id, decision_id, rationale, owner_token)?;
+    Ok(JsonVal::obj(vec![
+        ("ok", JsonVal::Bool(true)),
+        ("question_id", JsonVal::Str(question_id.to_string())),
+        ("retracted_decision_id", JsonVal::Str(retracted_dec)),
+        ("appended_count", JsonVal::Int(committed.len() as i64)),
+        (
+            "latest_tx",
+            JsonVal::Int(committed.last().map(|e| e.tx).unwrap_or(0)),
+        ),
     ]))
 }
 
@@ -217,6 +242,13 @@ fn context_def() -> JsonVal {
                     "include_superseded",
                     prop("boolean", "Include superseded nodes (default false)"),
                 ),
+                (
+                    "compact",
+                    prop(
+                        "boolean",
+                        "Omit verbose timestamps/actor metadata and emit compact edge tuples (default false)",
+                    ),
+                ),
             ],
             &["world_dir"],
         ),
@@ -299,6 +331,10 @@ pub fn dispatch_memory_tool(name: &str, args: &JsonVal) -> Option<Result<JsonVal
                 valid_at: args.get("valid_at").and_then(JsonVal::as_i64),
                 include_superseded: args
                     .get("include_superseded")
+                    .and_then(JsonVal::as_bool)
+                    .unwrap_or(false),
+                compact: args
+                    .get("compact")
                     .and_then(JsonVal::as_bool)
                     .unwrap_or(false),
             };

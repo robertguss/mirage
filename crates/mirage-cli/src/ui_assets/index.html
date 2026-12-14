@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mirage</title>
+  <link rel="icon" href="/favicon.ico" type="image/svg+xml">
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <header class="topbar" id="topbar">
+    <div class="topbar-inner">
+      <div class="brand-group">
+        <a href="#overview" class="brand" id="brand-link">Mirage</a>
+        <span class="project-name" id="project-name"></span>
+      </div>
+      <nav class="nav-tabs" role="tablist" aria-label="Workspace views">
+        <button type="button" class="nav-tab is-active" role="tab" aria-selected="true" data-view="overview">Overview</button>
+        <button type="button" class="nav-tab" role="tab" aria-selected="false" data-view="model">Data model</button>
+        <button type="button" class="nav-tab" role="tab" aria-selected="false" data-view="decisions">Decisions</button>
+        <button type="button" class="nav-tab" role="tab" aria-selected="false" data-view="proposals">Proposals</button>
+      </nav>
+      <div class="topbar-meta">
+        <span class="tx-counter" id="tx-counter"></span>
+        <button type="button" class="link-action" id="key-toggle" hidden>Owner key</button>
+      </div>
+    </div>
+  </header>
+
+  <section class="banner-bar" id="update-banner" hidden>
+    <div class="container banner-inner">
+      <span id="update-banner-text">New updates recorded by an agent.</span>
+      <button type="button" class="link-action" id="apply-refresh-btn">Load latest</button>
+    </div>
+  </section>
+
+  <section class="auth-drawer" id="auth-drawer" hidden>
+    <div class="container auth-inner">
+      <div class="auth-copy">
+        <h2 id="auth-title">Unlock owner actions</h2>
+        <p id="auth-desc">Tokens stay only in this browser tab session and are sent via request headers.</p>
+      </div>
+      <form class="auth-form" id="auth-form">
+        <label class="field-label" id="admin-token-wrap" hidden>
+          <span>Access token</span>
+          <input type="password" id="admin-token-input" autocomplete="off" placeholder="Admin token for remote bind">
+        </label>
+        <label class="field-label" id="owner-token-wrap">
+          <span>Owner token</span>
+          <input type="password" id="owner-token-input" autocomplete="off" placeholder="Owner token for authorized decisions">
+        </label>
+        <div class="auth-actions">
+          <button type="submit" class="btn-primary">Save for session</button>
+          <button type="button" class="link-action" id="auth-clear-btn">Clear</button>
+          <button type="button" class="link-action" id="auth-close-btn">Close</button>
+        </div>
+      </form>
+    </div>
+  </section>
+
+  <div class="container notice-wrap" id="notice-wrap" aria-live="polite"></div>
+
+  <main class="container workspace" id="app">
+    <p class="loading-note">Loading application memory...</p>
+  </main>
+
+  <script src="/app.js" defer></script>
+</body>
+</html>

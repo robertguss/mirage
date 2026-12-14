@@ -81,6 +81,15 @@ fn cli_and_mcp_memory_lifecycle_standalone_without_mir_files() {
     assert!(help.status.success());
     assert!(String::from_utf8_lossy(&help.stdout).contains("mirage memory"));
 
+    let put_help = Command::new(bin)
+        .args(["memory", "put", "--help"])
+        .output()
+        .unwrap();
+    assert!(put_help.status.success());
+    let put_help_str = String::from_utf8_lossy(&put_help.stdout);
+    assert!(put_help_str.contains("assert_node"));
+    assert!(put_help_str.contains("supersede"));
+
     let init = Command::new(bin)
         .args(["memory", "init", dstr])
         .output()
@@ -171,6 +180,14 @@ fn cli_and_mcp_memory_lifecycle_standalone_without_mir_files() {
         ]),
     );
     assert_eq!(mcp_put.get("ok"), Some(&JsonVal::Bool(true)));
+
+    let compact_cli = Command::new(bin)
+        .args(["memory", "context", dstr, "--focus", "recall", "--compact"])
+        .output()
+        .unwrap();
+    assert!(compact_cli.status.success());
+    let compact_stdout = String::from_utf8_lossy(&compact_cli.stdout);
+    assert!(!compact_stdout.contains("recorded_at_ms"));
 
     let _ = fs::remove_dir_all(&dir);
 }

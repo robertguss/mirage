@@ -7,10 +7,7 @@ use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 
 fn json_resp(status: u16, body: JsonVal) -> HttpResponse {
-    HttpResponse {
-        status,
-        body: body.to_compact_string(),
-    }
+    HttpResponse::json(status, body.to_compact_string())
 }
 
 fn err_resp(err: MirageError) -> HttpResponse {

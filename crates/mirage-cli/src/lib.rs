@@ -6,3 +6,5 @@ pub mod memory;
 pub mod phase2;
 pub mod serve;
 pub mod templates;
+pub mod ui;
+pub mod ui_api;

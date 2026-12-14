@@ -106,6 +106,28 @@ fn bitemporal_context_rebuild_drift_and_savepoint_speculation() {
     assert!(!ids.contains(&"ent_unrelated"));
     assert_eq!(ids[0], "q_renewal_loan");
 
+    let compact_ctx = memory_context(
+        &store,
+        &ContextOptions {
+            focus: Some("renewal".to_string()),
+            depth: 2,
+            compact: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let full_str = ctx.to_compact_string();
+    let compact_str = compact_ctx.to_compact_string();
+    assert!(compact_str.len() < full_str.len());
+    assert!(!compact_str.contains("recorded_at_ms"));
+    let first_edge = compact_ctx
+        .get("edges")
+        .and_then(JsonVal::as_arr)
+        .and_then(|a| a.first())
+        .and_then(JsonVal::as_arr)
+        .unwrap();
+    assert!(first_edge.len() >= 3);
+
     let tx_before_supersede = st.get("latest_tx").and_then(JsonVal::as_i64).unwrap();
     store
         .append_events(
@@ -156,6 +178,19 @@ fn bitemporal_context_rebuild_drift_and_savepoint_speculation() {
     let drift = memory_drift(&store).unwrap();
     assert_eq!(drift.get("ok"), Some(&JsonVal::Bool(false)));
     assert_eq!(drift.get("drifted_count"), Some(&JsonVal::Int(1)));
+    let first_drift = drift
+        .get("drifted_impl_links")
+        .and_then(JsonVal::as_arr)
+        .and_then(|a| a.first())
+        .unwrap();
+    assert_eq!(
+        first_drift.get("authority"),
+        Some(&JsonVal::Str("observed".to_string()))
+    );
+    assert_eq!(
+        first_drift.get("requires_owner_to_retire"),
+        Some(&JsonVal::Bool(false))
+    );
     let affected: Vec<&str> = drift
         .get("affected_nodes")
         .and_then(JsonVal::as_arr)
@@ -178,6 +213,12 @@ fn bitemporal_context_rebuild_drift_and_savepoint_speculation() {
         .and_then(JsonVal::as_arr)
         .unwrap();
     assert_eq!(removed, &[JsonVal::Str("prom_never_shorten".to_string())]);
+    assert_eq!(
+        spec.get("removed_node_details")
+            .and_then(JsonVal::as_arr)
+            .map(<[_]>::len),
+        Some(1)
+    );
     assert_eq!(store.read_facts().unwrap().1, sha_before);
     let still_present = memory_context(&store, &ContextOptions::default()).unwrap();
     assert!(
@@ -232,6 +273,41 @@ fn owner_lock_and_concurrent_wal_readers_and_writer() {
     assert_eq!(
         memory_status(&store).unwrap().get("open_questions"),
         Some(&JsonVal::Int(0))
+    );
+    let tx_after_resolve = memory_status(&store)
+        .unwrap()
+        .get("latest_tx")
+        .and_then(JsonVal::as_i64)
+        .unwrap();
+    let unauth_reopen = store.reopen_question("q_renewal_loan", None, "Undo without key", None);
+    assert_eq!(unauth_reopen.unwrap_err().code, "W020_OWNER_REQUIRED");
+    let (retracted_dec, _) = store
+        .reopen_question(
+            "q_renewal_loan",
+            None,
+            "Reconsidering option B",
+            Some(secret),
+        )
+        .unwrap();
+    assert_eq!(retracted_dec, "dec_renewal_ok");
+    assert_eq!(
+        memory_status(&store).unwrap().get("open_questions"),
+        Some(&JsonVal::Int(1))
+    );
+    let past = memory_context(
+        &store,
+        &ContextOptions {
+            as_of: Some(tx_after_resolve),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert!(
+        past.get("nodes")
+            .and_then(JsonVal::as_arr)
+            .unwrap()
+            .iter()
+            .any(|n| n.get("id").and_then(JsonVal::as_str) == Some("dec_renewal_ok"))
     );
 
     let shared_dir = Arc::new(dir.clone());
