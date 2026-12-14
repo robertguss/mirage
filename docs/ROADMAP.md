@@ -1,8 +1,8 @@
 # Mirage Roadmap (Single Source of Truth)
 
-> **Updated:** 2026-12-14 · **Version Bar:** `0.1.0` (early experimental research prototype — pre-1.0)
-> **Locked Direction:** **Direction A — Executable Obligation & Decision Kernel for Polyglot Applications**
-> **Execution Rule:** This document locks the macro roadmap (`Phase 0` – `Phase 3`). **Each phase receives its own deep-dive `/plan` before implementation.**
+> **Updated:** 2026-12-14 · **Version Bar:** `0.1.0` shipped → **`0.2.0` experimental** (pre-1.0)
+> **Locked Direction:** **Unified Living Application Environment** (re-centering Phases 8–10 on [`docs/philosophy.md`](philosophy.md) + [`docs/vision.md`](vision.md), powered underneath by the verified `v0.1.0` kernel from Phases 0–7)
+> **Execution Rule:** This document locks the macro roadmap (`Phase 0` – `Phase 10`). **Each phase receives its own deep-dive `/plan` before implementation, and every phase is treated as an empirical experiment whose findings refine the model.**
 
 ---
 
@@ -28,7 +28,7 @@ To eliminate scope sprawl, the following remain **frozen after the Phase 3 re-ev
 
 ---
 
-## 2. Active Phased Roadmap (`Phase 0` – `Phase 3`)
+## 2. Active Phased Roadmap (`Phase 0` – `Phase 10`)
 
 Each phase below is locked at the macro level and will be broken into a dedicated `/plan` before execution.
 
@@ -89,6 +89,34 @@ Each phase below is locked at the macro level and will be broken into a dedicate
 - [x] **Build `Beacon Desk` dogfood app & adversarial oracle:** Created [`apps/beacon-desk/`](../apps/beacon-desk/) (SQLite + Python stdlib HTTP + HTML + `mirage serve` + `Untrusted<T>`/`Pii<T>`/linear `Budget` slot `Desk.triage`) and [`apps/beacon-desk-eval/`](../apps/beacon-desk-eval/) (symmetric plain Python twin + independent functional & exploit `oracle.py` + CI baseline tests).
 - [x] **8-session `flash` A/B trial + 4-mutation False-Green ablation:** Published candid findings in [`docs/research/phase7-security-separation-report.md`](research/phase7-security-separation-report.md) & [`phase7_security_ab_summary.json`](../apps/beacon-desk-eval/results/phase7_security_ab_summary.json): both arms tied `9/9` on the pre-registered oracle (`2.58×` coder time on Mirage); Mirage intercepted `flash` **15 times at compile time** (`10` CaMeL, `3` PII, `2` rule-audit), Phase 6 `spec-probe --signature` caught `S3` in `246 ms` with `0` vocab drift, Phase 6 `obligate review`/`approve` handled 3 gates atomically (`0` on `S4`), and Mirage blocked **`4/4` realistic security/PII/budget mutations** where Plain's `13/13` unit tests produced **`4/4` False Greens** — while exposing two small Ring-0 ergonomic gaps (validating `Option<Trusted<T>>` sanitizers and `rule_audit` on `Trusted<Int>`). Keeps [`docs/archive/horizon.md`](archive/horizon.md) frozen.
 - [x] **`v0.1.0` Ring-0 gap closure & release packaging:** Closed both Phase 7 Ring-0 gaps with full Rust + Z3 + Lean 4 (`2,526` theorems, `41/41` builtins, `1,514`-case oracle) + TLA+ + Kani (`32/32`) parity (`validate_alnum`, `validate_int_range`, and `Trusted<T>` unwrapping in `rule_audit`), added `mirage --version` / `-V`, added automated pre-1.0 GitHub Release packaging (`.github/workflows/release.yml` for Apple Silicon macOS and `x86_64` Linux) + `robertguss/homebrew-tap` (`brew install robertguss/tap/mirage`), and added `mirage init --template <policy|triage> <dir>` (CLI + `mirage_world_init` MCP) scaffolding `mirage/schema.mir`, `mirage/<slot>.mir`, `AGENTS.md`, starter `Authorized` obligations, and `.mirage/impact.json`.
+
+---
+
+## 2B. Re-Centered Unified Direction (`v0.2.0`+ · Phases 8–10)
+
+*Re-aligned on 14 December 2026 after shipping `v0.1.0`. The `v0.1.0` formal engine (`.mir`, Z3, CaMeL/PII/Budget membranes, CAS, obligations) proved strong underneath, but sitting it out front made Mirage feel like a strict compliance linter instead of a living environment where code is disposable and humans steer without reading diffs. Phases 8–10 flip the pyramid right-side up: **App Memory + Browser Dashboard** become the front door for any polyglot app, with the verified engine underneath on demand.*
+
+### Core Architectural Decisions (Phases 8–10)
+1. **Six-bucket starting hypothesis for App Memory (treated as an experiment, not dogma):** (1) **Canonical Data Model** (entities, fields, relationships, constraints independent of language/DB), (2) **Capabilities & Flows**, (3) **Decisions & Rationale** (superseded, never overwritten, including rejected alternatives), (4) **Executable Promises** (linked to runnable checks / `obligate`), (5) **Observations & Open Questions** (kept strictly separate from approved authority), and (6) **Disposable Implementation Map** (links to today's files, tables, routes, and screens with SHA-256 drift hashes). Every bucket must earn its keep empirically; anything that creates noise gets cut.
+2. **Git-tracked append-only fact log + swappable SQLite WAL index:** Durable source of truth lives in `.mirage/facts.jsonl` (append-only canonical facts with valid time, recorded time, authority level, and typed edges—clean Git diffs, zero binary merge conflicts). A dedicated crate `crates/mirage-memory` maintains a disposable local `.mirage/index.sqlite` (bundled `rusqlite`, WAL mode + FTS5 + recursive graph queries + `SAVEPOINT` speculative overlays) for concurrent multi-process access (CLI + MCP + Browser UI). The five core kernel crates (`mirage-core`, `mirage-ir`, `mirage-lang`, `mirage-z3`, `mirage-world`) remain 100% zero-dependency so Lean 4, TLA+, and Kani stay untouched.
+3. **Optional physics, not mandatory `.mir` rewrite:** App Memory and the Browser Dashboard work on *any* repository (Python, Go, TypeScript, Rust, SQLite, PostgreSQL) without requiring `.mir` source files or `z3` up front. Formal `.mir` proofs, Z3 ambiguity probing, and CaMeL/PII/Budget membranes remain opt-in verification engines underneath whenever a component needs them.
+4. **Swappable future backends (no premature DB lock-in):** DuckDB (analytical trace rollups), SurrealDB/SurrealKV (live subscriptions/vectors), or Minigraf (Datalog) remain explicitly deferred behind the `.mirage/facts.jsonl` boundary and are only introduced if real experiments expose a measured SQLite WAL bottleneck.
+
+### Phase 8 — Living App Memory (`facts.jsonl` + SQLite WAL) & Cold-Agent Experiment
+*Build the 6-bucket App Memory engine and run an honest empirical test measuring whether a cold AI agent can rebuild or evolve an app from Mirage's memory alone.*
+- [ ] **Dedicated `crates/mirage-memory` crate (`facts.jsonl` + bundled `rusqlite` WAL):** Append-only bitemporal fact log (`assert` / `retract` / `supersede`), deterministic rebuildable `.mirage/index.sqlite` with recursive graph traversal, FTS5 search, file-hash drift detection, owner-lock authority enforcement (`W020_OWNER_REQUIRED` parity), and `SAVEPOINT` speculative overlay diffing.
+- [ ] **Agent & CLI surface (`mirage memory` + MCP tools):** Minimal, focused commands for recording facts/links, querying a compact subgraph (*"what data models, decisions, promises, open questions, and files touch X?"*), inspecting valid-time/as-of history, checking code drift, and staging/diffing speculative overlays.
+- [ ] **Empirical cold-agent rewrite experiment:** Seed a real polyglot app's App Memory, hide the original code from a fresh agent, test whether it can rebuild/evolve the app while keeping user promises, and publish candid findings (which buckets carried weight, which were noise, what broke) in `docs/research/phase8-app-memory-experiment.md`.
+
+### Phase 9 — Human Browser Dashboard (`mirage ui`)
+*Give humans a calm, editorial, iPhone-responsive web interface to steer an application through plain-English questions and concrete examples without reading code diffs or CLI JSON.*
+- [ ] **Local HTTP UI (`mirage ui <dir>`):** Reads live from `.mirage/index.sqlite` WAL concurrently alongside CLI/MCP agents with zero external runtime dependencies.
+- [ ] **Four focused views (zero chrome):** Overview & Open Questions (plain-English decision cards with one-click Decide / Approve / Undo), Data Model & Relationships (interactive entity/capability map + drift indicators), Decisions & Promises (timeline of approved rationale, rejected alternatives, and runnable promise checks), and Proposal Review (side-by-side behavioral diff of an agent's speculative change).
+
+### Phase 10 — Polyglot Copy-and-Compare & AI-First, Code-Later
+*Bring Mirage's safe copy-compare loop and "AI first, fast code later" workflow to ordinary polyglot apps.*
+- [ ] **Side-by-side copy & compare for ordinary apps:** Replay recorded real requests against the current service and an agent's rewrite side-by-side (HTTP/CLI, any language) and surface only user-visible differences in `mirage ui` before switching over.
+- [ ] **AI-first, code-later experiment (`Crystallization`):** Run a messy task through a bounded LLM on Day 1, store real input/output examples in App Memory, synthesize fast deterministic code verified against those examples, and swap it in through `mirage ui`—documenting real cost/accuracy tradeoffs honestly.
 
 ---
 
