@@ -44,7 +44,7 @@ fn root_help() -> &'static str {
         "  rewind         Restore previous committed snapshot, code, and schema\n",
         "  admit-scar     Admit a permanent Sector 2 Scar JSON\n\n",
         "Obligations, Diffing & Cross-Stack Impact:\n",
-        "  obligate       Manage Scoped Obligations (add|list|status|verify|migrate|lock-owner)\n",
+        "  obligate       Manage Scoped Obligations (add|list|status|verify|migrate|lock-owner|review|approve)\n",
         "  diff-histories Find minimal visible disagreement (WAL, BFS, or --alt-a/--alt-b)\n",
         "  impact         Run Z3 + obligations + watched-file hashes + consumer probes\n",
         "  why-not        Z3 MaxSMT counterfactual explaining why an input was rejected\n",
@@ -52,7 +52,7 @@ fn root_help() -> &'static str {
         "  clone          Clone world directory (optionally --scrub-pii)\n\n",
         "Runtime & MCP:\n",
         "  serve          Start Two-Sector HTTP daemon (POST /api/step, /api/_mirage/*)\n",
-        "  mcp            Start stdio MCP JSON-RPC server (24 tools)\n"
+        "  mcp            Start stdio MCP JSON-RPC server (27 tools)\n"
     )
 }
 
@@ -88,15 +88,26 @@ fn obligate_help(sub: Option<&str>) -> &'static str {
             "Enables (or rotates) SHA-256 hashed owner authorization for Authorized/Superseded obligations.\n",
             "Also accepts MIRAGE_OWNER_TOKEN from the environment.\n"
         ),
+        Some("review") => concat!(
+            "Usage: mirage obligate review <dir> [--slot <box>]\n\n",
+            "Evaluates pending Provisional obligations against the candidate world and prints\n",
+            "a compact owner review packet with live step-by-step causal traces.\n"
+        ),
+        Some("approve") => concat!(
+            "Usage: mirage obligate approve <dir> (--all-provisional | --id <id>...) --rationale \"...\" [--owner-token <tok>]\n\n",
+            "Atomically authorizes pending Provisional obligations with owner rationale and owner token.\n"
+        ),
         _ => concat!(
-            "Usage: mirage obligate <add|list|status|verify|migrate|lock-owner> <dir> ...\n\n",
+            "Usage: mirage obligate <add|list|status|verify|migrate|lock-owner|review|approve> <dir> ...\n\n",
             "Subcommands:\n",
             "  add        Add or update an obligation from --file or --stdin\n",
             "  list       List obligations with optional --status / --slot filters\n",
             "  status     Transition lifecycle status with --rationale\n",
             "  verify     Replay obligations against current candidate slots\n",
             "  migrate    Backfill additive --fill Record.field=json defaults and re-verify\n",
-            "  lock-owner Lock Authorized/Superseded transitions to an owner token hash\n"
+            "  lock-owner Lock Authorized/Superseded transitions to an owner token hash\n",
+            "  review     Inspect pending Provisional obligations with live causal traces\n",
+            "  approve    Atomically authorize Provisional obligations (--all-provisional or --id)\n"
         ),
     }
 }
@@ -133,8 +144,11 @@ fn subcommand_help(cmd: &str, sub: Option<&str>) -> &'static str {
         "check" => "Usage: mirage check <file.mir> [--z3] [--audit-rules] [--allow-holes]\n",
         "eval" => "Usage: mirage eval <file.mir> <brick> <args_json>\n",
         "spec-probe" => concat!(
-            "Usage: mirage spec-probe <spec_a.json> [--union <spec_b.json>]\n\n",
-            "Runs Z3 o1 != o2 ambiguity probing on a Loose-Spec JSON (or merged dual-translator union).\n",
+            "Usage:\n",
+            "  mirage spec-probe <spec_a.json> [--union <spec_b.json>] [--signature <sig.json>]\n",
+            "  mirage spec-probe --emit-signature <dir> <box>\n\n",
+            "Runs Z3 o1 != o2 ambiguity probing on a Loose-Spec JSON (or vocabulary-checked dual-translator union),\n",
+            "or emits a canonical starter signature (inputs, bounds preconditions, enum_legend) from a world slot.\n",
             "Example JSON:\n",
             "  {\"inputs\":[{\"name\":\"base_fee\",\"ty\":\"Int\"},{\"name\":\"is_member\",\"ty\":\"Bool\"}],\n",
             "   \"preconditions\":[{\"op\":\">\",\"args\":[\"base_fee\",0]}],\n",
@@ -159,7 +173,7 @@ fn subcommand_help(cmd: &str, sub: Option<&str>) -> &'static str {
             "Usage: mirage serve <dir> [--host 127.0.0.1] [--port 18901] [--max-budget 100000] [--trace <file>] [--admin-token <tok>]\n"
         }
         "mcp" => {
-            "Usage: mirage mcp\n\nStarts JSON-RPC stdio MCP server exposing 24 Mirage tools.\n"
+            "Usage: mirage mcp\n\nStarts JSON-RPC stdio MCP server exposing 27 Mirage tools.\n"
         }
         _ => root_help(),
     }

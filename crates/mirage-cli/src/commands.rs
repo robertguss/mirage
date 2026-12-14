@@ -17,9 +17,10 @@ use mirage_world::obligation::{
     ObligationReport, ObligationStatus, authorized_obligations_digest, evaluate_obligations,
 };
 use mirage_world::reality::{clone_world, diff_reality_wal, trace_brick_branches};
+use mirage_world::spec_signature::emit_brick_spec_signature;
 use mirage_world::trajectory::{Trajectory, replay_trajectory, scar_needs_stateful_replay};
 use mirage_z3::frame_proof::{FrameProofReport, prove_frame_equivalence_z3};
-use mirage_z3::loose_spec::{merge_loose_specs, probe_loose_spec};
+use mirage_z3::loose_spec::{apply_signature, merge_loose_specs, probe_loose_spec};
 use mirage_z3::rule_audit::audit_brick_rules;
 use mirage_z3::verify::verify_brick_z3;
 use mirage_z3::why_not::analyze_why_not_z3;
@@ -109,13 +110,43 @@ pub fn cmd_eval(src: &str, brick_name: &str, args_json: &str) -> Result<JsonVal,
 }
 
 pub fn cmd_spec_probe(spec_a_raw: &str, spec_b_raw: Option<&str>) -> Result<JsonVal, MirageError> {
-    let spec_a = parse_json(spec_a_raw)?;
+    cmd_spec_probe_with_signature(spec_a_raw, spec_b_raw, None)
+}
+
+pub fn cmd_spec_probe_with_signature(
+    spec_a_raw: &str,
+    spec_b_raw: Option<&str>,
+    sig_raw: Option<&str>,
+) -> Result<JsonVal, MirageError> {
+    let mut spec_a = parse_json(spec_a_raw)?;
+    let sig = sig_raw.map(parse_json).transpose()?;
+    if let Some(s) = &sig {
+        spec_a = apply_signature(&spec_a, s)?;
+    }
     let merged = match spec_b_raw {
-        Some(raw_b) => merge_loose_specs(&spec_a, &parse_json(raw_b)?)?,
+        Some(raw_b) => {
+            let mut spec_b = parse_json(raw_b)?;
+            if let Some(s) = &sig {
+                spec_b = apply_signature(&spec_b, s)?;
+            }
+            merge_loose_specs(&spec_a, &spec_b)?
+        }
         None => spec_a,
     };
     let rep = probe_loose_spec(&merged, 8)?;
     Ok(rep.to_json())
+}
+
+pub fn cmd_spec_probe_signature(dir: &Path, box_id: &str) -> Result<JsonVal, MirageError> {
+    let store = WorldStore::open(dir);
+    let m = store.load_manifest()?;
+    let hash = m
+        .candidate_hashes
+        .get(box_id)
+        .ok_or_else(|| MirageError::new("W007_UNKNOWN_BOX", format!("Unknown box '{box_id}'")))?;
+    let schema = store.load_schema(m.effective_candidate_schema_hash())?;
+    let brick = store.load_brick(hash)?;
+    Ok(emit_brick_spec_signature(box_id, &brick, &schema))
 }
 
 fn register_box_bricks(

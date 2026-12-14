@@ -211,34 +211,79 @@ fn build_header(spec: &JsonVal) -> Result<(String, BTreeSet<String>), MirageErro
     Ok((script, allowed))
 }
 
-fn merge_input_decls(spec_a: &JsonVal, spec_b: &JsonVal) -> Result<Vec<JsonVal>, MirageError> {
-    let mut merged = Vec::new();
-    let mut seen: BTreeMap<String, String> = BTreeMap::new();
-    for (label, spec) in [("spec_a", spec_a), ("spec_b", spec_b)] {
-        let arr = spec
-            .get("inputs")
-            .and_then(JsonVal::as_arr)
-            .ok_or_else(|| MirageError::new("LS003_INPUTS", format!("{label} missing 'inputs'")))?;
-        for item in arr {
-            let name = item
-                .get("name")
-                .and_then(JsonVal::as_str)
-                .ok_or_else(|| MirageError::new("LS003_INPUTS", "Input missing 'name'"))?;
-            let ty = item
-                .get("ty")
-                .and_then(JsonVal::as_str)
-                .ok_or_else(|| MirageError::new("LS003_INPUTS", "Input missing 'ty'"))?;
-            if let Some(prev_ty) = seen.get(name) {
-                if prev_ty != ty {
-                    return Err(MirageError::new(
-                        "LS003_INPUTS",
-                        format!("Conflicting types for input '{name}': '{prev_ty}' vs '{ty}'"),
-                    ));
-                }
-            } else {
-                seen.insert(name.to_string(), ty.to_string());
-                merged.push(item.clone());
+fn collect_input_map(
+    spec: &JsonVal,
+    label: &str,
+) -> Result<(Vec<JsonVal>, BTreeMap<String, String>), MirageError> {
+    let arr = spec
+        .get("inputs")
+        .and_then(JsonVal::as_arr)
+        .ok_or_else(|| MirageError::new("LS003_INPUTS", format!("{label} missing 'inputs'")))?;
+    let mut items = Vec::with_capacity(arr.len());
+    let mut map = BTreeMap::new();
+    for item in arr {
+        let name = item
+            .get("name")
+            .and_then(JsonVal::as_str)
+            .ok_or_else(|| MirageError::new("LS003_INPUTS", "Input missing 'name'"))?;
+        let ty = item
+            .get("ty")
+            .and_then(JsonVal::as_str)
+            .ok_or_else(|| MirageError::new("LS003_INPUTS", "Input missing 'ty'"))?;
+        if let Some(prev) = map.get(name) {
+            if prev != ty {
+                return Err(MirageError::new(
+                    "LS003_INPUTS",
+                    format!("Conflicting types for input '{name}': '{prev}' vs '{ty}'"),
+                ));
             }
+            continue;
+        }
+        map.insert(name.to_string(), ty.to_string());
+        items.push(item.clone());
+    }
+    Ok((items, map))
+}
+
+fn merge_input_decls(spec_a: &JsonVal, spec_b: &JsonVal) -> Result<Vec<JsonVal>, MirageError> {
+    let (items_a, map_a) = collect_input_map(spec_a, "spec_a")?;
+    let (items_b, map_b) = collect_input_map(spec_b, "spec_b")?;
+    for (name, ty_b) in &map_b {
+        if let Some(ty_a) = map_a.get(name)
+            && ty_a != ty_b
+        {
+            return Err(MirageError::new(
+                "LS003_INPUTS",
+                format!("Conflicting types for input '{name}': '{ty_a}' vs '{ty_b}'"),
+            ));
+        }
+    }
+    let only_a: Vec<String> = map_a
+        .keys()
+        .filter(|k| !map_b.contains_key(*k))
+        .cloned()
+        .collect();
+    let only_b: Vec<String> = map_b
+        .keys()
+        .filter(|k| !map_a.contains_key(*k))
+        .cloned()
+        .collect();
+    if !only_a.is_empty() && !only_b.is_empty() {
+        return Err(MirageError::new(
+            "LS005_VOCAB_MISMATCH",
+            format!(
+                "Divergent Loose-Spec input vocabularies cannot be unioned (only_in_a: [{}], only_in_b: [{}]); align both specs to a shared --signature",
+                only_a.join(", "),
+                only_b.join(", ")
+            ),
+        ));
+    }
+    let mut merged = items_a;
+    for item in items_b {
+        if let Some(name) = item.get("name").and_then(JsonVal::as_str)
+            && !map_a.contains_key(name)
+        {
+            merged.push(item);
         }
     }
     Ok(merged)
@@ -256,6 +301,50 @@ fn merge_preconditions(spec_a: &JsonVal, spec_b: &JsonVal) -> Vec<JsonVal> {
         }
     }
     out
+}
+
+pub fn apply_signature(spec: &JsonVal, signature: &JsonVal) -> Result<JsonVal, MirageError> {
+    let (mut merged_inputs, sig_map) = collect_input_map(signature, "signature")?;
+    let (spec_items, spec_map) = collect_input_map(spec, "spec")?;
+    let mut shared = 0usize;
+    for (name, ty_spec) in &spec_map {
+        if let Some(ty_sig) = sig_map.get(name) {
+            if ty_sig != ty_spec {
+                return Err(MirageError::new(
+                    "LS005_VOCAB_MISMATCH",
+                    format!(
+                        "Input '{name}' conflicts with signature type '{ty_sig}' (got '{ty_spec}')"
+                    ),
+                ));
+            }
+            shared += 1;
+        }
+    }
+    if !sig_map.is_empty() && !spec_map.is_empty() && shared == 0 {
+        return Err(MirageError::new(
+            "LS005_VOCAB_MISMATCH",
+            "Loose-Spec shares zero declared inputs with the provided --signature",
+        ));
+    }
+    for item in spec_items {
+        if let Some(name) = item.get("name").and_then(JsonVal::as_str)
+            && !sig_map.contains_key(name)
+        {
+            merged_inputs.push(item);
+        }
+    }
+    let rules = spec
+        .get("rules")
+        .cloned()
+        .ok_or_else(|| MirageError::new("LS002_RULES", "Loose-Spec JSON requires 'rules' array"))?;
+    Ok(JsonVal::obj(vec![
+        ("inputs", JsonVal::Arr(merged_inputs)),
+        (
+            "preconditions",
+            JsonVal::Arr(merge_preconditions(signature, spec)),
+        ),
+        ("rules", rules),
+    ]))
 }
 
 pub fn merge_loose_specs(spec_a: &JsonVal, spec_b: &JsonVal) -> Result<JsonVal, MirageError> {

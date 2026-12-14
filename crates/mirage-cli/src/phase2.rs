@@ -8,7 +8,9 @@ use mirage_world::history_diff::{
     ExploreSpec, SlotOverride, diff_histories_explore_with_overrides, diff_histories_wal,
 };
 use mirage_world::impact::{ImpactManifest, Z3CheckOutcome, evaluate_impact_manifest};
-use mirage_world::obligation::{ObligationRecord, ObligationStatus, evaluate_obligations};
+use mirage_world::obligation::{
+    ObligationRecord, ObligationStatus, evaluate_obligations, review_provisional_obligations,
+};
 use mirage_world::obligation_migrate::FieldFill;
 use mirage_z3::verify::verify_brick_z3;
 use std::collections::BTreeMap;
@@ -108,6 +110,53 @@ pub fn cmd_world_obligate_lock_owner(
                 .map(JsonVal::Str)
                 .unwrap_or(JsonVal::Null),
         ),
+    ]))
+}
+
+pub fn cmd_world_obligate_review(
+    dir: &Path,
+    slot_filter: Option<&str>,
+) -> Result<JsonVal, MirageError> {
+    let store = WorldStore::open(dir);
+    let m = store.load_manifest()?;
+    let schema = store.load_schema(m.effective_candidate_schema_hash())?;
+    let all_bricks = store.load_bricks_map(&m.candidate_hashes)?;
+    let mut slot_bricks = BTreeMap::new();
+    for (slot_id, hash) in &m.candidate_hashes {
+        slot_bricks.insert(slot_id.clone(), store.load_brick(hash)?);
+    }
+    let records = store.load_obligations()?;
+    Ok(review_provisional_obligations(
+        &records,
+        slot_filter,
+        m.owner_token_hash.is_some(),
+        &slot_bricks,
+        &all_bricks,
+        &schema,
+    ))
+}
+
+pub fn cmd_world_obligate_approve(
+    dir: &Path,
+    ids: Option<&[String]>,
+    rationale: &str,
+    owner_token: Option<&str>,
+) -> Result<JsonVal, MirageError> {
+    let store = WorldStore::open(dir);
+    let (approved_ids, remaining_provisional, authorized_count) =
+        store.approve_provisional_obligations(ids, rationale, owner_token)?;
+    Ok(JsonVal::obj(vec![
+        ("ok", JsonVal::Bool(true)),
+        ("approved_count", JsonVal::Int(approved_ids.len() as i64)),
+        (
+            "approved_ids",
+            JsonVal::Arr(approved_ids.into_iter().map(JsonVal::Str).collect()),
+        ),
+        (
+            "remaining_provisional_count",
+            JsonVal::Int(remaining_provisional as i64),
+        ),
+        ("authorized_count", JsonVal::Int(authorized_count as i64)),
     ]))
 }
 

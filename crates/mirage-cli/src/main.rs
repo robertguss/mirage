@@ -1,15 +1,16 @@
 use mirage_cli::commands::{
-    cmd_check, cmd_diff_oracle, cmd_eval, cmd_spec_probe, cmd_world_admit_scar, cmd_world_clone,
-    cmd_world_commit, cmd_world_diff_reality, cmd_world_fuzz, cmd_world_init, cmd_world_rewind,
-    cmd_world_rollback, cmd_world_scope, cmd_world_status, cmd_world_swap, cmd_world_why_not,
-    read_text_file,
+    cmd_check, cmd_diff_oracle, cmd_eval, cmd_spec_probe_signature, cmd_spec_probe_with_signature,
+    cmd_world_admit_scar, cmd_world_clone, cmd_world_commit, cmd_world_diff_reality,
+    cmd_world_fuzz, cmd_world_init, cmd_world_rewind, cmd_world_rollback, cmd_world_scope,
+    cmd_world_status, cmd_world_swap, cmd_world_why_not, read_text_file,
 };
 use mirage_cli::help::try_handle_help;
 use mirage_cli::mcp::run_mcp_stdio;
 use mirage_cli::phase2::{
     cmd_world_diff_histories_with_alts, cmd_world_impact, cmd_world_obligate_add_with_auth,
-    cmd_world_obligate_list, cmd_world_obligate_lock_owner, cmd_world_obligate_migrate,
-    cmd_world_obligate_status_with_auth, cmd_world_obligate_verify, cmd_world_schema,
+    cmd_world_obligate_approve, cmd_world_obligate_list, cmd_world_obligate_lock_owner,
+    cmd_world_obligate_migrate, cmd_world_obligate_review, cmd_world_obligate_status_with_auth,
+    cmd_world_obligate_verify, cmd_world_schema,
 };
 use mirage_cli::serve::run_serve_with_auth;
 use mirage_core::error::MirageError;
@@ -235,11 +236,35 @@ fn resolve_owner_token(args: &[String]) -> Option<String> {
         .filter(|t| !t.is_empty())
 }
 
+fn dispatch_obligate_approve(
+    dir: &Path,
+    args: &[String],
+    owner_token: Option<&str>,
+) -> Result<JsonVal, MirageError> {
+    let all_provisional = args.iter().any(|a| a == "--all-provisional");
+    let ids = flag_vals(args, "--id")?;
+    if all_provisional && !ids.is_empty() {
+        return Err(MirageError::new(
+            "CLI001_USAGE",
+            "Use either --all-provisional or --id <id>, not both",
+        ));
+    }
+    if !all_provisional && ids.is_empty() {
+        return Err(MirageError::new(
+            "CLI001_USAGE",
+            "mirage obligate approve <dir> (--all-provisional | --id <id>...) --rationale \"...\" [--owner-token <tok>]",
+        ));
+    }
+    let rationale = flag_val(args, "--rationale").unwrap_or("");
+    let target_ids = (!all_provisional).then_some(ids.as_slice());
+    cmd_world_obligate_approve(dir, target_ids, rationale, owner_token)
+}
+
 fn dispatch_obligate(args: &[String]) -> Result<JsonVal, MirageError> {
     let sub = args.get(1).map(String::as_str).ok_or_else(|| {
         MirageError::new(
             "CLI001_USAGE",
-            "Usage: mirage obligate <add|list|status|verify|migrate|lock-owner> <dir> ...",
+            "Usage: mirage obligate <add|list|status|verify|migrate|lock-owner|review|approve> <dir> ...",
         )
     })?;
     let dir = args.get(2).ok_or_else(|| {
@@ -264,14 +289,12 @@ fn dispatch_obligate(args: &[String]) -> Result<JsonVal, MirageError> {
             let st = args
                 .get(4)
                 .ok_or_else(|| MirageError::new("CLI001_USAGE", "Missing target status"))?;
-            let rationale = flag_val(args, "--rationale").unwrap_or("");
-            let sup = flag_val(args, "--superseded-by");
             cmd_world_obligate_status_with_auth(
                 Path::new(dir),
                 id,
                 st,
-                rationale,
-                sup,
+                flag_val(args, "--rationale").unwrap_or(""),
+                flag_val(args, "--superseded-by"),
                 owner_token.as_deref(),
             )
         }
@@ -280,11 +303,11 @@ fn dispatch_obligate(args: &[String]) -> Result<JsonVal, MirageError> {
             flag_val(args, "--slot"),
             flag_val(args, "--tag"),
         ),
-        "migrate" => {
-            let fills = flag_vals(args, "--fill")?;
-            let dry_run = args.iter().any(|a| a == "--dry-run");
-            cmd_world_obligate_migrate(Path::new(dir), &fills, dry_run)
-        }
+        "migrate" => cmd_world_obligate_migrate(
+            Path::new(dir),
+            &flag_vals(args, "--fill")?,
+            args.iter().any(|a| a == "--dry-run"),
+        ),
         "lock-owner" => {
             let new_tok = owner_token.ok_or_else(|| {
                 MirageError::new(
@@ -292,14 +315,52 @@ fn dispatch_obligate(args: &[String]) -> Result<JsonVal, MirageError> {
                     "Need --owner-token <tok> or MIRAGE_OWNER_TOKEN",
                 )
             })?;
-            let cur_tok = flag_val(args, "--current-token");
-            cmd_world_obligate_lock_owner(Path::new(dir), &new_tok, cur_tok)
+            cmd_world_obligate_lock_owner(
+                Path::new(dir),
+                &new_tok,
+                flag_val(args, "--current-token"),
+            )
         }
+        "review" => cmd_world_obligate_review(Path::new(dir), flag_val(args, "--slot")),
+        "approve" => dispatch_obligate_approve(Path::new(dir), args, owner_token.as_deref()),
         _ => Err(MirageError::new(
             "CLI001_USAGE",
             format!("Unknown obligate subcommand '{sub}'"),
         )),
     }
+}
+
+fn dispatch_spec_probe(args: &[String]) -> Result<JsonVal, MirageError> {
+    if args.get(1).map(String::as_str) == Some("--emit-signature") {
+        let dir = args.get(2).ok_or_else(|| {
+            MirageError::new(
+                "CLI001_USAGE",
+                "mirage spec-probe --emit-signature <dir> <box>",
+            )
+        })?;
+        let box_id = args.get(3).ok_or_else(|| {
+            MirageError::new(
+                "CLI001_USAGE",
+                "mirage spec-probe --emit-signature <dir> <box>",
+            )
+        })?;
+        return cmd_spec_probe_signature(Path::new(dir), box_id);
+    }
+    let fa = args.get(1).ok_or_else(|| {
+        MirageError::new(
+            "CLI001_USAGE",
+            "mirage spec-probe <spec_a.json> [--union <spec_b.json>] [--signature <sig.json>]",
+        )
+    })?;
+    let sb = match flag_val(args, "--union") {
+        Some(fb) => Some(read_text_file(fb)?),
+        None => None,
+    };
+    let sig = match flag_val(args, "--signature") {
+        Some(fs) => Some(read_text_file(fs)?),
+        None => None,
+    };
+    cmd_spec_probe_with_signature(&read_text_file(fa)?, sb.as_deref(), sig.as_deref())
 }
 
 fn dispatch(args: &[String]) -> Result<JsonVal, MirageError> {
@@ -334,20 +395,7 @@ fn dispatch(args: &[String]) -> Result<JsonVal, MirageError> {
                 .ok_or_else(|| MirageError::new("CLI001_USAGE", "Missing JSON args array"))?;
             cmd_eval(&read_text_file(file)?, brick, ajson)
         }
-        "spec-probe" => {
-            let fa = args.get(1).ok_or_else(|| {
-                MirageError::new(
-                    "CLI001_USAGE",
-                    "mirage spec-probe <spec_a.json> [--union <spec_b.json>]",
-                )
-            })?;
-            let union_idx = args.iter().position(|a| a == "--union");
-            let sb = match union_idx.and_then(|i| args.get(i + 1)) {
-                Some(fb) => Some(read_text_file(fb)?),
-                None => None,
-            };
-            cmd_spec_probe(&read_text_file(fa)?, sb.as_deref())
-        }
+        "spec-probe" => dispatch_spec_probe(args),
         "diff-oracle" => cmd_diff_oracle(&read_stdin()?),
         "obligate" => dispatch_obligate(args),
         "init" | "status" | "schema" | "scope" | "swap" | "fuzz" | "commit" | "rollback"

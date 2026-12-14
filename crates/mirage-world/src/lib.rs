@@ -8,5 +8,6 @@ pub mod obligation;
 pub mod obligation_migrate;
 pub mod organism;
 pub mod reality;
+pub mod spec_signature;
 pub mod trace;
 pub mod trajectory;

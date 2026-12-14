@@ -90,6 +90,54 @@ fn requires_owner_status(status: ObligationStatus) -> bool {
     )
 }
 
+fn select_provisional_targets(
+    records: &[ObligationRecord],
+    ids: Option<&[String]>,
+) -> Result<Vec<usize>, MirageError> {
+    let mut targets = Vec::new();
+    match ids {
+        None => {
+            for (idx, rec) in records.iter().enumerate() {
+                if rec.status == ObligationStatus::Provisional {
+                    targets.push(idx);
+                }
+            }
+            if targets.is_empty() {
+                return Err(MirageError::new(
+                    "W016_OBLIGATION",
+                    "No provisional obligations pending approval",
+                ));
+            }
+        }
+        Some(requested) => {
+            if requested.is_empty() {
+                return Err(MirageError::new(
+                    "W016_OBLIGATION",
+                    "Specify at least one obligation id or use --all-provisional",
+                ));
+            }
+            for id in requested {
+                let pos = records.iter().position(|r| r.id == *id).ok_or_else(|| {
+                    MirageError::new("W016_OBLIGATION", format!("Unknown obligation '{id}'"))
+                })?;
+                if records[pos].status != ObligationStatus::Provisional {
+                    return Err(MirageError::new(
+                        "W016_OBLIGATION",
+                        format!(
+                            "Obligation '{id}' is '{}', expected 'provisional'",
+                            records[pos].status.as_str()
+                        ),
+                    ));
+                }
+                if !targets.contains(&pos) {
+                    targets.push(pos);
+                }
+            }
+        }
+    }
+    Ok(targets)
+}
+
 fn restore_checkpoint<H: Clone, S>(
     version: &mut i64,
     active: &mut H,
@@ -673,6 +721,44 @@ impl WorldStore {
         let updated = records[pos].clone();
         self.persist_obligations_locked(&records, "OBLIGATION_STATUS", prev_digest)?;
         Ok(updated)
+    }
+
+    pub fn approve_provisional_obligations(
+        &self,
+        ids: Option<&[String]>,
+        rationale: &str,
+        owner_token: Option<&str>,
+    ) -> Result<(Vec<String>, usize, usize), MirageError> {
+        if rationale.trim().is_empty() {
+            return Err(MirageError::new(
+                "W016_OBLIGATION",
+                "Approving provisional obligations requires non-empty rationale",
+            ));
+        }
+        let _guard = self.lock()?;
+        let m = self.load_manifest()?;
+        require_owner_auth(m.owner_token_hash.as_deref(), owner_token)?;
+        let mut records = self.read_obligations_raw()?;
+        let prev_digest = authorized_obligations_digest(&records);
+        let targets = select_provisional_targets(&records, ids)?;
+        let now = now_unix_ms();
+        let mut approved_ids = Vec::with_capacity(targets.len());
+        for pos in targets {
+            records[pos].status = ObligationStatus::Authorized;
+            records[pos].rationale = rationale.to_string();
+            records[pos].updated_ms = now;
+            approved_ids.push(records[pos].id.clone());
+        }
+        self.persist_obligations_locked(&records, "APPROVE_OBLIGATIONS", prev_digest)?;
+        let remaining_provisional = records
+            .iter()
+            .filter(|r| r.status == ObligationStatus::Provisional)
+            .count();
+        let authorized_count = records
+            .iter()
+            .filter(|r| r.status == ObligationStatus::Authorized)
+            .count();
+        Ok((approved_ids, remaining_provisional, authorized_count))
     }
 
     pub fn migrate_obligations(

@@ -1,13 +1,15 @@
 use mirage_cli::commands::{
-    cmd_spec_probe, cmd_world_admit_scar, cmd_world_clone, cmd_world_commit, cmd_world_fuzz,
-    cmd_world_init, cmd_world_rewind, cmd_world_status, cmd_world_swap,
+    cmd_spec_probe, cmd_spec_probe_signature, cmd_spec_probe_with_signature, cmd_world_admit_scar,
+    cmd_world_clone, cmd_world_commit, cmd_world_fuzz, cmd_world_init, cmd_world_rewind,
+    cmd_world_status, cmd_world_swap,
 };
 use mirage_cli::mcp::handle_mcp_request;
 use mirage_cli::phase2::{
     cmd_world_diff_histories, cmd_world_diff_histories_with_alts, cmd_world_impact,
-    cmd_world_obligate_add, cmd_world_obligate_add_with_auth, cmd_world_obligate_list,
-    cmd_world_obligate_lock_owner, cmd_world_obligate_migrate, cmd_world_obligate_status,
-    cmd_world_obligate_status_with_auth, cmd_world_obligate_verify, cmd_world_schema,
+    cmd_world_obligate_add, cmd_world_obligate_add_with_auth, cmd_world_obligate_approve,
+    cmd_world_obligate_list, cmd_world_obligate_lock_owner, cmd_world_obligate_migrate,
+    cmd_world_obligate_review, cmd_world_obligate_status, cmd_world_obligate_status_with_auth,
+    cmd_world_obligate_verify, cmd_world_schema,
 };
 use mirage_core::json::{JsonVal, parse_json};
 use mirage_world::organism::{CallRequest, OrganismRuntime, StateInput};
@@ -1984,6 +1986,262 @@ fn owner_lock_blocks_agent_self_authorization_and_gates_impact_until_owner_appro
     );
     assert_eq!(
         green.get("ship_ready").and_then(JsonVal::as_bool),
+        Some(true)
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn spec_probe_signature_emission_and_divergent_vocab_guard() {
+    let dir = temp_world_dir("spec_sig");
+    let schema_src = r#"
+enum Phase { New, Waiting, Ready }
+record Ticket { phase: Phase, priority: Int[1..=10], paused: Bool, note: Str }
+"#;
+    let brick_src = r#"
+brick step(ticket: Ticket, seq: Int) -> Int
+requires seq >= 0
+ensures result >= 0
+{
+    seq
+}
+"#;
+    cmd_world_init(
+        &dir,
+        schema_src,
+        &[("Desk.step".to_string(), brick_src.to_string())],
+    )
+    .unwrap();
+
+    let sig = cmd_spec_probe_signature(&dir, "Desk.step").unwrap();
+    assert_eq!(sig.get("ok").and_then(JsonVal::as_bool), Some(true));
+    let inputs = sig.get("inputs").and_then(JsonVal::as_arr).unwrap();
+    let names: Vec<&str> = inputs
+        .iter()
+        .filter_map(|i| i.get("name").and_then(JsonVal::as_str))
+        .collect();
+    assert_eq!(
+        names,
+        vec!["ticket_phase", "ticket_priority", "ticket_paused", "seq"]
+    );
+    assert_eq!(
+        sig.get("enum_legend")
+            .and_then(|l| l.get("ticket_phase"))
+            .and_then(|p| p.get("Ready"))
+            .and_then(JsonVal::as_i64),
+        Some(2)
+    );
+    assert_eq!(
+        sig.get("omitted_fields")
+            .and_then(JsonVal::as_arr)
+            .map(<[JsonVal]>::len),
+        Some(1)
+    );
+
+    let mcp_sig = mcp_call(
+        "mirage_spec_probe_signature",
+        JsonVal::obj(vec![
+            ("world_dir", JsonVal::Str(dir.to_string_lossy().to_string())),
+            ("box", JsonVal::Str("Desk.step".to_string())),
+        ]),
+    );
+    assert_eq!(mcp_sig.get("ok").and_then(JsonVal::as_bool), Some(true));
+
+    let c4_a = r#"{
+        "inputs": [{"name": "is_ready", "ty": "Bool"}, {"name": "recall_count", "ty": "Int"}],
+        "rules": [{"when": "is_ready", "allowed_outputs": [409]},
+                  {"when": {"op": "not", "args": ["is_ready"]}, "allowed_outputs": [200]}]
+    }"#;
+    let c4_b = r#"{
+        "inputs": [{"name": "phase", "ty": "Int"}, {"name": "action", "ty": "Int"}, {"name": "recall_count", "ty": "Int"}],
+        "rules": [{"when": {"op": "=", "args": ["action", 3]}, "allowed_outputs": [200]},
+                  {"when": {"op": "!=", "args": ["action", 3]}, "allowed_outputs": [409]}]
+    }"#;
+    let div_err = cmd_spec_probe(c4_a, Some(c4_b)).unwrap_err();
+    assert_eq!(div_err.code, "LS005_VOCAB_MISMATCH");
+    assert!(div_err.message.contains("only_in_a"));
+    assert!(div_err.message.contains("only_in_b"));
+
+    let sig_json = sig.to_compact_string();
+    let aligned_a = r#"{
+        "inputs": [{"name": "ticket_phase", "ty": "Int"}, {"name": "ticket_paused", "ty": "Bool"}],
+        "rules": [
+            {"when": {"op": "and", "args": [{"op": "=", "args": ["ticket_phase", 2]}, "ticket_paused"]}, "allowed_outputs": [0]},
+            {"when": {"op": "not", "args": [{"op": "and", "args": [{"op": "=", "args": ["ticket_phase", 2]}, "ticket_paused"]}]}, "allowed_outputs": [1]}
+        ]
+    }"#;
+    let aligned_b = r#"{
+        "inputs": [{"name": "ticket_phase", "ty": "Int"}, {"name": "ticket_paused", "ty": "Bool"}, {"name": "was_recalled", "ty": "Bool"}],
+        "rules": [
+            {"when": {"op": "and", "args": [{"op": "=", "args": ["ticket_phase", 2]}, "ticket_paused", "was_recalled"]}, "allowed_outputs": [1]},
+            {"when": {"op": "not", "args": [{"op": "and", "args": [{"op": "=", "args": ["ticket_phase", 2]}, "ticket_paused", "was_recalled"]}]}, "allowed_outputs": [0]}
+        ]
+    }"#;
+    let probed =
+        cmd_spec_probe_with_signature(aligned_a, Some(aligned_b), Some(&sig_json)).unwrap();
+    assert_eq!(
+        probed.get("unambiguous").and_then(JsonVal::as_bool),
+        Some(false)
+    );
+
+    let unrelated = r#"{
+        "inputs": [{"name": "totally_other", "ty": "Int"}],
+        "rules": [{"when": true, "allowed_outputs": [1]}]
+    }"#;
+    let un_err = cmd_spec_probe_with_signature(unrelated, None, Some(&sig_json)).unwrap_err();
+    assert_eq!(un_err.code, "LS005_VOCAB_MISMATCH");
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn obligate_review_and_batch_approve_workflow() {
+    let dir = temp_world_dir("review_approve");
+    cmd_world_init(
+        &dir,
+        CAFE_SCHEMA,
+        &[("Coffee.prepare".to_string(), CAFE_PAUSED_BRICK.to_string())],
+    )
+    .unwrap();
+    let secret = "phase6-owner-key";
+    cmd_world_obligate_lock_owner(&dir, secret, None).unwrap();
+
+    let ob1 = r#"{
+        "id": "ob_p1",
+        "title": "Place moves New to Waiting",
+        "status": "provisional",
+        "rationale": "Draft 1",
+        "scope": {"slots": ["Coffee.prepare"]},
+        "kind": "capability",
+        "trajectory": {"steps": [{"box": "Coffee.prepare", "args": ["New", "Place", 1]}]},
+        "expected_assertion": {"step": 0, "json_path_eq": {"path": "phase", "value": "Waiting"}}
+    }"#;
+    let ob2 = r#"{
+        "id": "ob_p2",
+        "title": "Prepare moves Waiting to Ready",
+        "status": "provisional",
+        "rationale": "Draft 2",
+        "scope": {"slots": ["Coffee.prepare"]},
+        "kind": "capability",
+        "trajectory": {"steps": [{"box": "Coffee.prepare", "args": ["Waiting", "Prepare", 2]}]},
+        "expected_assertion": {"step": 0, "json_path_eq": {"path": "phase", "value": "Ready"}}
+    }"#;
+    cmd_world_obligate_add_with_auth(&dir, ob1, None).unwrap();
+    cmd_world_obligate_add_with_auth(&dir, ob2, None).unwrap();
+
+    let rev = cmd_world_obligate_review(&dir, None).unwrap();
+    assert_eq!(
+        rev.get("owner_locked").and_then(JsonVal::as_bool),
+        Some(true)
+    );
+    assert_eq!(rev.get("pending_count").and_then(JsonVal::as_i64), Some(2));
+    let items = rev.get("items").and_then(JsonVal::as_arr).unwrap();
+    assert_eq!(items.len(), 2);
+    assert_eq!(
+        items[0].get("candidate_passed").and_then(JsonVal::as_bool),
+        Some(true)
+    );
+    assert!(
+        items[0]
+            .get("detail")
+            .and_then(|d| d.get("causal_trace"))
+            .and_then(JsonVal::as_arr)
+            .is_some_and(|t| t.len() == 1)
+    );
+
+    let mcp_rev = mcp_call(
+        "mirage_obligate_review",
+        JsonVal::obj(vec![(
+            "world_dir",
+            JsonVal::Str(dir.to_string_lossy().to_string()),
+        )]),
+    );
+    assert_eq!(
+        mcp_rev.get("pending_count").and_then(JsonVal::as_i64),
+        Some(2)
+    );
+
+    let no_tok = cmd_world_obligate_approve(&dir, None, "Approved", None).unwrap_err();
+    assert_eq!(no_tok.code, "W020_OWNER_REQUIRED");
+
+    let atomic_err = cmd_world_obligate_approve(
+        &dir,
+        Some(&["ob_p1".to_string(), "ob_missing".to_string()]),
+        "Approved",
+        Some(secret),
+    )
+    .unwrap_err();
+    assert_eq!(atomic_err.code, "W016_OBLIGATION");
+    assert_eq!(
+        cmd_world_obligate_review(&dir, None)
+            .unwrap()
+            .get("pending_count")
+            .and_then(JsonVal::as_i64),
+        Some(2)
+    );
+
+    let partial = cmd_world_obligate_approve(
+        &dir,
+        Some(&["ob_p1".to_string()]),
+        "Owner approved first",
+        Some(secret),
+    )
+    .unwrap();
+    assert_eq!(
+        partial.get("approved_count").and_then(JsonVal::as_i64),
+        Some(1)
+    );
+    assert_eq!(
+        partial
+            .get("remaining_provisional_count")
+            .and_then(JsonVal::as_i64),
+        Some(1)
+    );
+
+    let manifest = JsonVal::obj(vec![
+        ("capability", JsonVal::Str("coffee.flow".to_string())),
+        ("slot", JsonVal::Str("Coffee.prepare".to_string())),
+        ("proposal", JsonVal::Str("Review approve gate".to_string())),
+        ("watched_files", JsonVal::Arr(vec![])),
+        ("consumers", JsonVal::Arr(vec![])),
+    ]);
+    fs::write(dir.join(".mirage/impact.json"), manifest.to_pretty_string()).unwrap();
+    assert_eq!(
+        cmd_world_impact(&dir, None, false, true)
+            .unwrap()
+            .get("ship_ready")
+            .and_then(JsonVal::as_bool),
+        Some(false)
+    );
+
+    let rest = mcp_call(
+        "mirage_obligate_approve",
+        JsonVal::obj(vec![
+            ("world_dir", JsonVal::Str(dir.to_string_lossy().to_string())),
+            ("all_provisional", JsonVal::Bool(true)),
+            ("rationale", JsonVal::Str("Owner approved rest".to_string())),
+            ("owner_token", JsonVal::Str(secret.to_string())),
+        ]),
+    );
+    assert_eq!(
+        rest.get("approved_count").and_then(JsonVal::as_i64),
+        Some(1)
+    );
+    assert_eq!(
+        rest.get("remaining_provisional_count")
+            .and_then(JsonVal::as_i64),
+        Some(0)
+    );
+    assert_eq!(
+        rest.get("authorized_count").and_then(JsonVal::as_i64),
+        Some(2)
+    );
+    assert_eq!(
+        cmd_world_impact(&dir, None, false, true)
+            .unwrap()
+            .get("ship_ready")
+            .and_then(JsonVal::as_bool),
         Some(true)
     );
 

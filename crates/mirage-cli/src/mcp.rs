@@ -1,12 +1,14 @@
 use crate::commands::{
-    cmd_check, cmd_eval, cmd_spec_probe, cmd_world_admit_scar, cmd_world_clone, cmd_world_commit,
-    cmd_world_diff_reality, cmd_world_fuzz, cmd_world_init, cmd_world_rewind, cmd_world_rollback,
-    cmd_world_scope, cmd_world_status, cmd_world_swap, cmd_world_why_not,
+    cmd_check, cmd_eval, cmd_spec_probe_signature, cmd_spec_probe_with_signature,
+    cmd_world_admit_scar, cmd_world_clone, cmd_world_commit, cmd_world_diff_reality,
+    cmd_world_fuzz, cmd_world_init, cmd_world_rewind, cmd_world_rollback, cmd_world_scope,
+    cmd_world_status, cmd_world_swap, cmd_world_why_not,
 };
 use crate::phase2::{
     cmd_world_diff_histories_with_alts, cmd_world_impact, cmd_world_obligate_add_with_auth,
-    cmd_world_obligate_list, cmd_world_obligate_lock_owner, cmd_world_obligate_migrate,
-    cmd_world_obligate_status_with_auth, cmd_world_obligate_verify, cmd_world_schema,
+    cmd_world_obligate_approve, cmd_world_obligate_list, cmd_world_obligate_lock_owner,
+    cmd_world_obligate_migrate, cmd_world_obligate_review, cmd_world_obligate_status_with_auth,
+    cmd_world_obligate_verify, cmd_world_schema,
 };
 use mirage_core::error::MirageError;
 use mirage_core::json::{JsonVal, parse_json};
@@ -94,7 +96,7 @@ fn core_tool_defs() -> Vec<JsonVal> {
     let mut defs = core_check_and_eval_defs();
     defs.push(tool_def(
         "mirage_spec_probe",
-        "Probe Loose-Spec JSON (or dual-translator union) via Z3 o1!=o2",
+        "Probe Loose-Spec JSON (or vocabulary-checked dual-translator union) via Z3 o1!=o2",
         schema_obj(
             vec![
                 ("spec_a", prop("string", "Primary Loose-Spec JSON string")),
@@ -102,8 +104,26 @@ fn core_tool_defs() -> Vec<JsonVal> {
                     "spec_b",
                     prop("string", "Optional second Loose-Spec JSON string to union"),
                 ),
+                (
+                    "signature_json",
+                    prop(
+                        "string",
+                        "Optional canonical signature JSON emitted by mirage_spec_probe_signature",
+                    ),
+                ),
             ],
             &["spec_a"],
+        ),
+    ));
+    defs.push(tool_def(
+        "mirage_spec_probe_signature",
+        "Emit canonical Loose-Spec inputs, bounds preconditions, and enum_legend for a world slot",
+        schema_obj(
+            vec![
+                ("world_dir", prop("string", "World directory path")),
+                ("box", prop("string", "Target slot/box identifier")),
+            ],
+            &["world_dir", "box"],
         ),
     ));
     defs.push(tool_def(
@@ -310,27 +330,7 @@ fn obligation_tool_defs() -> Vec<JsonVal> {
                 &["world_dir"],
             ),
         ),
-        tool_def(
-            "mirage_obligate_status",
-            "Transition an obligation status (observed|provisional|authorized|superseded) with owner rationale",
-            schema_obj(
-                vec![
-                    ("world_dir", prop("string", "World directory path")),
-                    ("id", prop("string", "Obligation identifier")),
-                    ("status", prop("string", "Target lifecycle status")),
-                    ("rationale", prop("string", "Owner decision rationale")),
-                    (
-                        "superseded_by",
-                        prop("string", "Optional replacement obligation id"),
-                    ),
-                    (
-                        "owner_token",
-                        prop("string", "Optional owner token when world is owner-locked"),
-                    ),
-                ],
-                &["world_dir", "id", "status", "rationale"],
-            ),
-        ),
+        obligate_status_tool_def(),
         tool_def(
             "mirage_obligate_verify",
             "Evaluate Scoped Obligations against candidate slots using stateful causal replay",
@@ -345,7 +345,89 @@ fn obligation_tool_defs() -> Vec<JsonVal> {
         ),
         obligate_migrate_tool_def(),
         obligate_lock_owner_tool_def(),
+        obligate_review_tool_def(),
+        obligate_approve_tool_def(),
     ]
+}
+
+fn obligate_status_tool_def() -> JsonVal {
+    tool_def(
+        "mirage_obligate_status",
+        "Transition an obligation status (observed|provisional|authorized|superseded) with owner rationale",
+        schema_obj(
+            vec![
+                ("world_dir", prop("string", "World directory path")),
+                ("id", prop("string", "Obligation identifier")),
+                ("status", prop("string", "Target lifecycle status")),
+                ("rationale", prop("string", "Owner decision rationale")),
+                (
+                    "superseded_by",
+                    prop("string", "Optional replacement obligation id"),
+                ),
+                (
+                    "owner_token",
+                    prop("string", "Optional owner token when world is owner-locked"),
+                ),
+            ],
+            &["world_dir", "id", "status", "rationale"],
+        ),
+    )
+}
+
+fn obligate_review_tool_def() -> JsonVal {
+    tool_def(
+        "mirage_obligate_review",
+        "Evaluate pending Provisional obligations against candidate slots and return compact owner review traces",
+        schema_obj(
+            vec![
+                ("world_dir", prop("string", "World directory path")),
+                ("slot", prop("string", "Optional slot filter")),
+            ],
+            &["world_dir"],
+        ),
+    )
+}
+
+fn obligate_approve_tool_def() -> JsonVal {
+    tool_def(
+        "mirage_obligate_approve",
+        "Atomically authorize pending Provisional obligations with owner rationale and owner token",
+        schema_obj(
+            vec![
+                ("world_dir", prop("string", "World directory path")),
+                (
+                    "all_provisional",
+                    prop(
+                        "boolean",
+                        "Approve all currently Provisional obligations (default false)",
+                    ),
+                ),
+                (
+                    "ids",
+                    JsonVal::obj(vec![
+                        ("type", JsonVal::Str("array".to_string())),
+                        (
+                            "description",
+                            JsonVal::Str(
+                                "Explicit list of Provisional obligation IDs to authorize"
+                                    .to_string(),
+                            ),
+                        ),
+                        (
+                            "items",
+                            JsonVal::obj(vec![("type", JsonVal::Str("string".to_string()))]),
+                        ),
+                    ]),
+                ),
+                ("rationale", prop("string", "Owner approval rationale")),
+                (
+                    "owner_token",
+                    prop("string", "Owner token when world is owner-locked"),
+                ),
+            ],
+            &["world_dir", "rationale"],
+        ),
+    )
 }
 
 fn obligate_lock_owner_tool_def() -> JsonVal {
@@ -628,8 +710,53 @@ fn dispatch_obligate_tool(name: &str, args: &JsonVal) -> Option<Result<JsonVal, 
                 args.get("current_token").and_then(JsonVal::as_str),
             )
         })()),
+        "mirage_obligate_review" => Some((|| {
+            cmd_world_obligate_review(dir()?, args.get("slot").and_then(JsonVal::as_str))
+        })()),
+        "mirage_obligate_approve" => Some(dispatch_obligate_approve_mcp(args)),
         _ => None,
     }
+}
+
+fn dispatch_obligate_approve_mcp(args: &JsonVal) -> Result<JsonVal, MirageError> {
+    let dir = Path::new(arg_str(args, "world_dir")?);
+    let rationale = arg_str(args, "rationale")?;
+    let all_provisional = arg_bool(args, "all_provisional", false);
+    let owner_token = args.get("owner_token").and_then(JsonVal::as_str);
+    let parsed_ids = match args.get("ids") {
+        Some(JsonVal::Arr(arr)) => Some(
+            arr.iter()
+                .map(|v| {
+                    v.as_str().map(String::from).ok_or_else(|| {
+                        MirageError::new("MCP001_ARGS", "'ids' elements must be strings")
+                    })
+                })
+                .collect::<Result<Vec<_>, _>>()?,
+        ),
+        Some(JsonVal::Null) | None => None,
+        _ => {
+            return Err(MirageError::new(
+                "MCP001_ARGS",
+                "'ids' must be an array of strings",
+            ));
+        }
+    };
+    if all_provisional && parsed_ids.as_ref().is_some_and(|v| !v.is_empty()) {
+        return Err(MirageError::new(
+            "MCP001_ARGS",
+            "Specify either 'all_provisional: true' or 'ids', not both",
+        ));
+    }
+    if !all_provisional && parsed_ids.is_none() {
+        return Err(MirageError::new(
+            "MCP001_ARGS",
+            "Specify 'all_provisional: true' or non-empty 'ids'",
+        ));
+    }
+    let ids_slice = (!all_provisional)
+        .then_some(parsed_ids.as_deref())
+        .flatten();
+    cmd_world_obligate_approve(dir, ids_slice, rationale, owner_token)
 }
 
 fn dispatch_phase2_tool(name: &str, args: &JsonVal) -> Option<Result<JsonVal, MirageError>> {
@@ -717,10 +844,12 @@ fn dispatch_tool(name: &str, args: &JsonVal) -> Result<JsonVal, MirageError> {
             arg_str(args, "brick")?,
             arg_str(args, "args_json")?,
         ),
-        "mirage_spec_probe" => cmd_spec_probe(
+        "mirage_spec_probe" => cmd_spec_probe_with_signature(
             arg_str(args, "spec_a")?,
             args.get("spec_b").and_then(|v| v.as_str()),
+            args.get("signature_json").and_then(|v| v.as_str()),
         ),
+        "mirage_spec_probe_signature" => cmd_spec_probe_signature(dir()?, arg_str(args, "box")?),
         "mirage_world_init" => cmd_world_init(
             dir()?,
             arg_str(args, "schema_src")?,

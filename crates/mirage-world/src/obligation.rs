@@ -722,3 +722,48 @@ pub fn evaluate_obligations(
         results,
     }
 }
+
+pub fn review_provisional_obligations(
+    records: &[ObligationRecord],
+    slot_filter: Option<&str>,
+    owner_locked: bool,
+    slot_bricks: &BTreeMap<String, CanonicalBrick>,
+    all_bricks: &BTreeMap<String, CanonicalBrick>,
+    schema: &Schema,
+) -> JsonVal {
+    let mut pending_ids = Vec::new();
+    let mut items = Vec::new();
+    for rec in records {
+        if rec.status != ObligationStatus::Provisional {
+            continue;
+        }
+        if !rec.scope.matches_filter(slot_filter, None) {
+            continue;
+        }
+        let check = evaluate_one_obligation(rec, slot_bricks, all_bricks, schema);
+        pending_ids.push(rec.id.clone());
+        items.push(JsonVal::obj(vec![
+            ("id", JsonVal::Str(rec.id.clone())),
+            ("title", JsonVal::Str(rec.title.clone())),
+            ("kind", JsonVal::Str(rec.kind.kind_str().to_string())),
+            ("rationale", JsonVal::Str(rec.rationale.clone())),
+            ("scope", rec.scope.to_json()),
+            ("candidate_passed", JsonVal::Bool(check.passed)),
+            (
+                "reason",
+                check.reason.map(JsonVal::Str).unwrap_or(JsonVal::Null),
+            ),
+            ("detail", check.detail),
+        ]));
+    }
+    JsonVal::obj(vec![
+        ("ok", JsonVal::Bool(true)),
+        ("owner_locked", JsonVal::Bool(owner_locked)),
+        ("pending_count", JsonVal::Int(pending_ids.len() as i64)),
+        (
+            "pending_ids",
+            JsonVal::Arr(pending_ids.into_iter().map(JsonVal::Str).collect()),
+        ),
+        ("items", JsonVal::Arr(items)),
+    ])
+}
