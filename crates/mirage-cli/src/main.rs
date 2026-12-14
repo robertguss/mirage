@@ -6,6 +6,10 @@ use mirage_cli::commands::{
 };
 use mirage_cli::help::try_handle_help;
 use mirage_cli::mcp::run_mcp_stdio;
+use mirage_cli::memory::{
+    cmd_memory_context, cmd_memory_drift, cmd_memory_init, cmd_memory_lock_owner, cmd_memory_put,
+    cmd_memory_resolve, cmd_memory_speculate, cmd_memory_status,
+};
 use mirage_cli::phase2::{
     cmd_world_diff_histories_with_alts, cmd_world_impact, cmd_world_obligate_add_with_auth,
     cmd_world_obligate_approve, cmd_world_obligate_list, cmd_world_obligate_lock_owner,
@@ -16,6 +20,7 @@ use mirage_cli::serve::run_serve_with_auth;
 use mirage_cli::templates::cmd_world_init_template;
 use mirage_core::error::MirageError;
 use mirage_core::json::JsonVal;
+use mirage_memory::query::ContextOptions;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -365,6 +370,70 @@ fn dispatch_obligate(args: &[String]) -> Result<JsonVal, MirageError> {
     }
 }
 
+fn dispatch_memory(args: &[String]) -> Result<JsonVal, MirageError> {
+    let sub = args.get(1).map(String::as_str).ok_or_else(|| {
+        MirageError::new(
+            "CLI001_USAGE",
+            "mirage memory <init|status|put|resolve|context|drift|speculate|lock-owner> <dir> ...",
+        )
+    })?;
+    let dir = args.get(2).ok_or_else(|| {
+        MirageError::new("CLI001_USAGE", format!("mirage memory {sub} <dir> ..."))
+    })?;
+    let owner_token = flag_val(args, "--owner-token")
+        .map(String::from)
+        .or_else(|| std::env::var("MIRAGE_OWNER_TOKEN").ok());
+    match sub {
+        "init" => cmd_memory_init(Path::new(dir)),
+        "status" => cmd_memory_status(Path::new(dir)),
+        "put" => cmd_memory_put(
+            Path::new(dir),
+            &read_source_arg(args)?,
+            owner_token.as_deref(),
+        ),
+        "drift" => cmd_memory_drift(Path::new(dir)),
+        "speculate" => cmd_memory_speculate(Path::new(dir), &read_source_arg(args)?),
+        "lock-owner" => {
+            let new_tok = owner_token.ok_or_else(|| {
+                MirageError::new(
+                    "CLI001_USAGE",
+                    "Need --owner-token <tok> or MIRAGE_OWNER_TOKEN",
+                )
+            })?;
+            cmd_memory_lock_owner(Path::new(dir), &new_tok, flag_val(args, "--current-token"))
+        }
+        "resolve" => {
+            let qid = args
+                .get(3)
+                .ok_or_else(|| MirageError::new("CLI001_USAGE", "Missing question id"))?;
+            cmd_memory_resolve(
+                Path::new(dir),
+                qid,
+                flag_val(args, "--decision-id"),
+                flag_val(args, "--choice").unwrap_or(""),
+                flag_val(args, "--rationale").unwrap_or(""),
+                owner_token.as_deref(),
+            )
+        }
+        "context" => {
+            let opts = ContextOptions {
+                focus: flag_val(args, "--focus").map(String::from),
+                depth: flag_val(args, "--depth")
+                    .and_then(|s| s.parse::<usize>().ok())
+                    .unwrap_or(2),
+                as_of: flag_val(args, "--as-of").and_then(|s| s.parse::<i64>().ok()),
+                valid_at: flag_val(args, "--valid-at").and_then(|s| s.parse::<i64>().ok()),
+                include_superseded: args.iter().any(|a| a == "--include-superseded"),
+            };
+            cmd_memory_context(Path::new(dir), &opts)
+        }
+        _ => Err(MirageError::new(
+            "CLI001_USAGE",
+            format!("Unknown memory subcommand '{sub}'"),
+        )),
+    }
+}
+
 fn dispatch_spec_probe(args: &[String]) -> Result<JsonVal, MirageError> {
     if args.get(1).map(String::as_str) == Some("--emit-signature") {
         let dir = args.get(2).ok_or_else(|| {
@@ -433,6 +502,7 @@ fn dispatch(args: &[String]) -> Result<JsonVal, MirageError> {
         "spec-probe" => dispatch_spec_probe(args),
         "diff-oracle" => cmd_diff_oracle(&read_stdin()?),
         "obligate" => dispatch_obligate(args),
+        "memory" => dispatch_memory(args),
         "init" => dispatch_init(args),
         "status" | "schema" | "scope" | "swap" | "fuzz" | "commit" | "rollback" | "rewind"
         | "admit-scar" | "why-not" | "diff-reality" | "diff-histories" | "impact" | "clone" => {

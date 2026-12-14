@@ -47,7 +47,8 @@ fn root_help() -> &'static str {
         "  rollback       Discard staged candidate code, schema, and draft scars\n",
         "  rewind         Restore previous committed snapshot, code, and schema\n",
         "  admit-scar     Admit a permanent Sector 2 Scar JSON\n\n",
-        "Obligations, Diffing & Cross-Stack Impact:\n",
+        "Obligations, Memory, Diffing & Cross-Stack Impact:\n",
+        "  memory         Manage Living App Memory (init|status|put|resolve|context|drift|speculate|lock-owner)\n",
         "  obligate       Manage Scoped Obligations (add|list|status|verify|migrate|lock-owner|review|approve)\n",
         "  diff-histories Find minimal visible disagreement (WAL, BFS, or --alt-a/--alt-b)\n",
         "  impact         Run Z3 + obligations + watched-file hashes + consumer probes\n",
@@ -56,7 +57,7 @@ fn root_help() -> &'static str {
         "  clone          Clone world directory (optionally --scrub-pii)\n\n",
         "Runtime & MCP:\n",
         "  serve          Start Two-Sector HTTP daemon (POST /api/step, /api/_mirage/*)\n",
-        "  mcp            Start stdio MCP JSON-RPC server (27 tools)\n"
+        "  mcp            Start stdio MCP JSON-RPC server (31 tools)\n"
     )
 }
 
@@ -141,6 +142,9 @@ fn subcommand_help(cmd: &str, sub: Option<&str>) -> &'static str {
     if cmd == "obligate" {
         return obligate_help(sub);
     }
+    if cmd == "memory" {
+        return memory_help();
+    }
     if let Some(txt) = analysis_help(cmd) {
         return txt;
     }
@@ -183,8 +187,23 @@ fn subcommand_help(cmd: &str, sub: Option<&str>) -> &'static str {
             "Usage: mirage serve <dir> [--host 127.0.0.1] [--port 18901] [--max-budget 100000] [--trace <file>] [--admin-token <tok>]\n"
         }
         "mcp" => {
-            "Usage: mirage mcp\n\nStarts JSON-RPC stdio MCP server exposing 27 Mirage tools.\n"
+            "Usage: mirage mcp\n\nStarts JSON-RPC stdio MCP server exposing 31 Mirage tools.\n"
         }
         _ => root_help(),
     }
+}
+
+fn memory_help() -> &'static str {
+    concat!(
+        "Usage: mirage memory <init|status|put|resolve|context|drift|speculate|lock-owner> <dir> ...\n\n",
+        "Subcommands:\n",
+        "  init        Create .mirage/facts.jsonl + disposable SQLite WAL index on any repo\n",
+        "  status      Show active 6-bucket node counts, edges, open questions, and drift count\n",
+        "  put         Append FactEvent(s) (--file or --stdin) to .mirage/facts.jsonl\n",
+        "  resolve     Resolve an open question into an authorized decision (--choice --rationale)\n",
+        "  context     Query compact graph context (--focus <id|query> [--depth N] [--as-of tx])\n",
+        "  drift       Check SHA-256 staleness of impl_link files and list affected nodes\n",
+        "  speculate   Run a read-only SAVEPOINT blast-radius diff (--file or --stdin)\n",
+        "  lock-owner  Enable owner-token protection for standalone App Memory repos\n"
+    )
 }

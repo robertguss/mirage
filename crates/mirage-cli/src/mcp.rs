@@ -4,6 +4,7 @@ use crate::commands::{
     cmd_world_fuzz, cmd_world_init, cmd_world_rewind, cmd_world_rollback, cmd_world_scope,
     cmd_world_status, cmd_world_swap, cmd_world_why_not,
 };
+use crate::memory::{dispatch_memory_tool, memory_tool_defs};
 use crate::phase2::{
     cmd_world_diff_histories_with_alts, cmd_world_impact, cmd_world_obligate_add_with_auth,
     cmd_world_obligate_approve, cmd_world_obligate_list, cmd_world_obligate_lock_owner,
@@ -608,6 +609,7 @@ fn tool_defs() -> JsonVal {
     defs.extend(obligation_tool_defs());
     defs.extend(phase2_analysis_tool_defs());
     defs.push(schema_tool_def());
+    defs.extend(memory_tool_defs());
     JsonVal::Arr(defs)
 }
 
@@ -837,6 +839,9 @@ fn dispatch_tool(name: &str, args: &JsonVal) -> Result<JsonVal, MirageError> {
         return res;
     }
     if let Some(res) = dispatch_phase2_tool(name, args) {
+        return res;
+    }
+    if let Some(res) = dispatch_memory_tool(name, args) {
         return res;
     }
     let dir = || arg_str(args, "world_dir").map(Path::new);
