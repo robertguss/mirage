@@ -126,10 +126,10 @@ Use this translation table whenever moving between conceptual docs and live Rust
 - **Technical Mechanics:** Adapted from Harvard *Djinnlang*'s unambiguity formula: queries Z3 for `∃ inputs, o1, o2: spec(inputs, o1) ∧ spec(inputs, o2) ∧ o1 != o2`. Whenever `SAT`, emits concrete witness questions (`inputs`, `output_a` vs. `output_b`) for human/product sign-off.
 - **Status:** Locked Core (`Ring 0`, Spikes 02, 06, 08).
 
-### Dual-Translator Union (`--union`)
-- **Plain English:** Having two fast, cheap AI models independently translate a messy English brief into Loose-Spec JSON and merging their candidate interpretations so neither model's silent assumptions slip past Z3.
-- **Technical Mechanics:** Merges input declarations and preconditions across two independent translations (rejecting conflicting input types with `LS003_INPUTS`) and takes the pairwise conjunction of `when` guards and union of `allowed_outputs` before running `o1 != o2`. Phase 5 showed strong pre-coding catches (`C2`, `C3`) alongside two clear limits when translators use free-form variable names: correlated hidden-variable misses (`C1`) and unshared-vocabulary false alarms (`C4`).
-- **Status:** Implemented (`0.1.0`, Spike 08 + Phase 5 multi-input merge).
+### Dual-Translator Union (`--union` & `--signature`)
+- **Plain English:** Having two fast, cheap AI models independently translate a messy English brief into Loose-Spec JSON from a shared compiler-emitted starter signature and merging their interpretations so neither model's silent assumptions slip past Z3.
+- **Technical Mechanics:** `mirage spec-probe --emit-signature <dir> <box>` flattens candidate schema records, `Int[lo..=hi]` bounds, and enum legends into a canonical starter signature (`--signature <sig.json>`). During `--union`, `merge_loose_specs` allows exact matches and one-sided refinements ($I_A \subseteq I_B$ or $I_B \subseteq I_A$) while rejecting mutually divergent vocabularies with `LS005_VOCAB_MISMATCH` before running `o1 != o2`.
+- **Status:** Implemented (`0.1.0`, Spike 08 + Phases 5–6).
 
 ### Anti-Gaming Rule Audit (`mirage check --audit-rules`)
 - **Plain English:** Mutation testing for specifications—automatically testing whether an AI wrote a lazy, vacuous `ensures true` contract just to appease the compiler.
@@ -195,10 +195,10 @@ These primitives promote the Day-3 findings (`spikes/reservation-promises/`, `sp
 - **Technical Mechanics:** Implemented in `crates/mirage-world/src/impact.rs`, executing local Z3 proofs, Scoped Obligations, watched-file SHA-256 staleness verification (`--record-hashes`), and zero-dep stdlib HTTP + bounded local command consumer probes from `.mirage/impact.json` (or `--manifest`).
 - **Status:** Implemented (`0.1.0`, Phase 2).
 
-### Owner-Locked Authority Boundary (`mirage obligate lock-owner`)
-- **Plain English:** An opt-in lock separating coding agents from the human owner: agents can propose new behavioral obligations as `Provisional` drafts and migrate existing ones, but cannot rubber-stamp them as `Authorized` or declare `ship_ready: true` until the owner signs off.
-- **Technical Mechanics:** Stores a domain-separated SHA-256 hash (`owner_token_hash`, `None` by default for zero ambient friction) in `.mirage/world.json`. When locked, `mirage obligate add|status` rejects unauthenticated `Authorized`/`Superseded` transitions with `W020_OWNER_REQUIRED` (verified in constant time via `--owner-token` / `MIRAGE_OWNER_TOKEN`), and `mirage impact` enforces `pending_owner_approval: true` -> `ship_ready: false` whenever `provisional_count > 0`.
-- **Status:** Implemented (`0.1.0`, Phase 5).
+### Owner-Locked Authority Boundary (`mirage obligate lock-owner`, `review`, `approve`)
+- **Plain English:** An opt-in lock separating coding agents from the human owner: agents can propose new behavioral obligations as `Provisional` drafts and migrate existing ones, while owners inspect live causal traces via `mirage obligate review` and authorize batches atomically via `mirage obligate approve`.
+- **Technical Mechanics:** Stores a domain-separated SHA-256 hash (`owner_token_hash`, `None` by default for zero ambient friction) in `.mirage/world.json`. When locked, `mirage obligate add|status|approve` rejects unauthenticated `Authorized`/`Superseded` transitions with `W020_OWNER_REQUIRED` (verified in constant time via `--owner-token` / `MIRAGE_OWNER_TOKEN`), and `mirage impact` enforces `pending_owner_approval: true` -> `ship_ready: false` whenever `provisional_count > 0`.
+- **Status:** Implemented (`0.1.0`, Phases 5–6).
 
 ### Candidate Schema Evolution (`mirage schema`)
 - **Plain English:** Staging an updated enum/record schema alongside candidate Pure Fns so a running application can evolve types without wiping its existing obligations, scars, or WAL history.
