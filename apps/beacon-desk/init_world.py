@@ -2,7 +2,6 @@ import json
 import os
 import shutil
 import subprocess
-import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -104,7 +103,8 @@ def initial_impact_manifest() -> dict:
                 "audience": "staff",
                 "probe": {
                     "kind": "command",
-                    "argv": [sys.executable, "scripts/probe_consumers.py", "staff_desk_flow"],
+                    "argv": ["python3", "scripts/probe_consumers.py", "staff_desk_flow"],
+                    "timeout_ms": 15000,
                 },
                 "expect": {"json_path_eq": {"path": "ok", "value": True}},
             }
