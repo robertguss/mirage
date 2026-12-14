@@ -13,6 +13,7 @@ use mirage_cli::phase2::{
     cmd_world_obligate_verify, cmd_world_schema,
 };
 use mirage_cli::serve::run_serve_with_auth;
+use mirage_cli::templates::cmd_world_init_template;
 use mirage_core::error::MirageError;
 use mirage_core::json::JsonVal;
 use std::io::{self, Read};
@@ -66,24 +67,58 @@ fn dispatch_fuzz(dir: &Path, args: &[String]) -> Result<JsonVal, MirageError> {
     cmd_world_fuzz(dir, seeds, box_filter)
 }
 
+fn dispatch_init(args: &[String]) -> Result<JsonVal, MirageError> {
+    let mut template: Option<String> = None;
+    let mut positional: Vec<String> = Vec::new();
+    let mut idx = 1;
+    while idx < args.len() {
+        let a = &args[idx];
+        if let Some(val) = a.strip_prefix("--template=") {
+            template = Some(val.to_string());
+        } else if a == "--template" {
+            let val = args.get(idx + 1).ok_or_else(|| {
+                MirageError::new("CLI001_USAGE", "Missing template name after --template")
+            })?;
+            template = Some(val.clone());
+            idx += 1;
+        } else {
+            positional.push(a.clone());
+        }
+        idx += 1;
+    }
+    if let Some(tmpl) = template {
+        let dir = positional.first().ok_or_else(|| {
+            MirageError::new(
+                "CLI001_USAGE",
+                "mirage init --template <policy|triage> <dir>",
+            )
+        })?;
+        return cmd_world_init_template(Path::new(dir), &tmpl);
+    }
+    let dir = positional.first().ok_or_else(|| {
+        MirageError::new(
+            "CLI001_USAGE",
+            "mirage init <dir> <schema.mir> <box=file.mir> [...] | --template <policy|triage> <dir>",
+        )
+    })?;
+    let sf = positional
+        .get(1)
+        .ok_or_else(|| MirageError::new("CLI001_USAGE", "Missing schema file"))?;
+    let mut boxes = Vec::new();
+    for spec in positional.iter().skip(2) {
+        let (bname, bpath) = spec
+            .split_once('=')
+            .ok_or_else(|| MirageError::new("CLI001_USAGE", "Box arg must be name=file"))?;
+        boxes.push((bname.to_string(), read_text_file(bpath)?));
+    }
+    cmd_world_init(Path::new(dir), &read_text_file(sf)?, &boxes)
+}
+
 fn dispatch_world(cmd: &str, args: &[String]) -> Result<JsonVal, MirageError> {
     let dir = args
         .get(1)
         .ok_or_else(|| MirageError::new("CLI001_USAGE", format!("mirage {cmd} <dir> ...")))?;
     match cmd {
-        "init" => {
-            let sf = args
-                .get(2)
-                .ok_or_else(|| MirageError::new("CLI001_USAGE", "Missing schema file"))?;
-            let mut boxes = Vec::new();
-            for spec in args.iter().skip(3) {
-                let (bname, bpath) = spec
-                    .split_once('=')
-                    .ok_or_else(|| MirageError::new("CLI001_USAGE", "Box arg must be name=file"))?;
-                boxes.push((bname.to_string(), read_text_file(bpath)?));
-            }
-            cmd_world_init(Path::new(dir), &read_text_file(sf)?, &boxes)
-        }
         "status" => cmd_world_status(Path::new(dir)),
         "schema" => cmd_world_schema(Path::new(dir), &read_source_arg(args)?),
         "scope" => {
@@ -398,9 +433,11 @@ fn dispatch(args: &[String]) -> Result<JsonVal, MirageError> {
         "spec-probe" => dispatch_spec_probe(args),
         "diff-oracle" => cmd_diff_oracle(&read_stdin()?),
         "obligate" => dispatch_obligate(args),
-        "init" | "status" | "schema" | "scope" | "swap" | "fuzz" | "commit" | "rollback"
-        | "rewind" | "admit-scar" | "why-not" | "diff-reality" | "diff-histories" | "impact"
-        | "clone" => dispatch_world(cmd, args),
+        "init" => dispatch_init(args),
+        "status" | "schema" | "scope" | "swap" | "fuzz" | "commit" | "rollback" | "rewind"
+        | "admit-scar" | "why-not" | "diff-reality" | "diff-histories" | "impact" | "clone" => {
+            dispatch_world(cmd, args)
+        }
         _ => Err(MirageError::new(
             "CLI001_USAGE",
             format!("Unknown subcommand '{cmd}'"),

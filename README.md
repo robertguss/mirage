@@ -12,13 +12,26 @@ PostgreSQL or SQLite can own your rows. Existing HTTP servers and frontend views
 
 Mirage is a single zero-dependency Rust binary (`mirage`) that invokes `z3` on `PATH` for formal contract checks (`--z3`, `--audit-rules`, `spec-probe`, `why-not`).
 
-**Build from source (macOS Apple Silicon & Linux):**
+**Homebrew (macOS Apple Silicon & `x86_64` Linux, installs `z3` automatically):**
+```sh
+brew install robertguss/tap/mirage
+mirage --version
+```
+
+**Or build from source:**
 ```sh
 cargo build --release --bin mirage --locked
 ./target/release/mirage --version
 ```
 
-**Inspect and verify an example world (requires `z3` on `PATH`):**
+**Scaffold a verified world in one command (`policy` or `triage`):**
+```sh
+mirage init --template triage my-desk
+mirage impact my-desk
+mirage spec-probe --emit-signature my-desk Triage.decide
+```
+
+**Or inspect an existing dogfood world in this repo:**
 ```sh
 mirage status apps/beacon-desk
 mirage impact apps/beacon-desk

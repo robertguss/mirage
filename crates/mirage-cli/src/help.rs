@@ -37,7 +37,7 @@ fn root_help() -> &'static str {
         "  eval           Evaluate a brick deterministically on JSON args\n",
         "  spec-probe     Probe Loose-Spec JSON via Z3 o1 != o2 ambiguity check\n\n",
         "World & Schema Evolution:\n",
-        "  init           Initialize .mirage/ world from schema and box=file pairs\n",
+        "  init           Initialize .mirage/ world (from schema+boxes or --template policy|triage)\n",
         "  status         Show world version, hashes, scars, and obligation counts\n",
         "  scope          Emit minimal transitive schema/signatures for one box\n",
         "  schema         Stage candidate schema evolution without wiping obligations\n",
@@ -159,7 +159,13 @@ fn subcommand_help(cmd: &str, sub: Option<&str>) -> &'static str {
             "   \"rules\":[{\"when\":\"is_member\",\"allowed_outputs\":[0,\"base_fee\"]},\n",
             "            {\"when\":{\"op\":\"not\",\"args\":[\"is_member\"]},\"allowed_outputs\":[\"base_fee\"]}]}\n"
         ),
-        "init" => "Usage: mirage init <dir> <schema.mir> <box=file.mir> [...]\n",
+        "init" => concat!(
+            "Usage:\n",
+            "  mirage init --template <policy|triage> <dir>\n",
+            "  mirage init <dir> <schema.mir> <box=file.mir> [...]\n\n",
+            "Templates scaffold mirage/schema.mir, mirage/<slot>.mir, AGENTS.md, starter Authorized\n",
+            "obligations, and .mirage/impact.json with recorded watched-file hashes.\n"
+        ),
         "status" => "Usage: mirage status <dir>\n",
         "scope" => "Usage: mirage scope <dir> <box>\n",
         "schema" => {

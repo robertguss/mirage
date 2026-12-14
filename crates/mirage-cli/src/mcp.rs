@@ -10,6 +10,7 @@ use crate::phase2::{
     cmd_world_obligate_migrate, cmd_world_obligate_review, cmd_world_obligate_status_with_auth,
     cmd_world_obligate_verify, cmd_world_schema,
 };
+use crate::templates::cmd_world_init_template;
 use mirage_core::error::MirageError;
 use mirage_core::json::{JsonVal, parse_json};
 use std::io::{self, BufRead, Write};
@@ -128,12 +129,19 @@ fn core_tool_defs() -> Vec<JsonVal> {
     ));
     defs.push(tool_def(
         "mirage_world_init",
-        "Initialize a canonical binary IrExpr Mirage World with schema and box/cell definitions",
+        "Initialize a canonical binary IrExpr Mirage World from schema+boxes or a built-in template (policy|triage)",
         schema_obj(
             vec![
                 (
                     "world_dir",
                     prop("string", "Directory path to initialize .mirage/ in"),
+                ),
+                (
+                    "template",
+                    prop(
+                        "string",
+                        "Optional starter template ('policy' or 'triage'); omits schema_src and boxes",
+                    ),
                 ),
                 (
                     "schema_src",
@@ -144,7 +152,7 @@ fn core_tool_defs() -> Vec<JsonVal> {
                     prop("object", "Map of box or Cell name to Mirage brick source"),
                 ),
             ],
-            &["world_dir", "schema_src", "boxes"],
+            &["world_dir"],
         ),
     ));
     defs
@@ -850,11 +858,17 @@ fn dispatch_tool(name: &str, args: &JsonVal) -> Result<JsonVal, MirageError> {
             args.get("signature_json").and_then(|v| v.as_str()),
         ),
         "mirage_spec_probe_signature" => cmd_spec_probe_signature(dir()?, arg_str(args, "box")?),
-        "mirage_world_init" => cmd_world_init(
-            dir()?,
-            arg_str(args, "schema_src")?,
-            &extract_boxes_arg(args)?,
-        ),
+        "mirage_world_init" => {
+            if let Some(tmpl) = args.get("template").and_then(|v| v.as_str()) {
+                cmd_world_init_template(dir()?, tmpl)
+            } else {
+                cmd_world_init(
+                    dir()?,
+                    arg_str(args, "schema_src")?,
+                    &extract_boxes_arg(args)?,
+                )
+            }
+        }
         "mirage_world_status" => cmd_world_status(dir()?),
         "mirage_world_scope" => cmd_world_scope(dir()?, arg_str(args, "box")?),
         "mirage_world_swap" => cmd_world_swap(

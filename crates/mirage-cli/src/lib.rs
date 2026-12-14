@@ -4,3 +4,4 @@ pub mod http;
 pub mod mcp;
 pub mod phase2;
 pub mod serve;
+pub mod templates;

@@ -2255,3 +2255,91 @@ fn obligate_review_and_batch_approve_workflow() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn init_templates_scaffold_verified_worlds_end_to_end() {
+    let bin = env!("CARGO_BIN_EXE_mirage");
+    for (tmpl, expected_slot, slot_file) in [
+        ("policy", "Policy.step", "policy.mir"),
+        ("triage", "Triage.decide", "triage.mir"),
+    ] {
+        let dir = temp_world_dir(&format!("tmpl_{tmpl}"));
+        let init_out = std::process::Command::new(bin)
+            .args(["init", "--template", tmpl, dir.to_str().unwrap()])
+            .output()
+            .unwrap();
+        assert!(
+            init_out.status.success(),
+            "init --template {tmpl} failed: {}",
+            String::from_utf8_lossy(&init_out.stdout)
+        );
+        let init_json = parse_json(&String::from_utf8_lossy(&init_out.stdout)).unwrap();
+        assert_eq!(init_json.get("ok"), Some(&JsonVal::Bool(true)));
+        assert_eq!(
+            init_json.get("slot").and_then(JsonVal::as_str),
+            Some(expected_slot)
+        );
+        assert!(dir.join("mirage/schema.mir").exists());
+        assert!(dir.join("mirage").join(slot_file).exists());
+        assert!(dir.join("AGENTS.md").exists());
+
+        let impact = cmd_world_impact(&dir, None, false, true).unwrap();
+        assert_eq!(
+            impact.get("ship_ready"),
+            Some(&JsonVal::Bool(true)),
+            "template {tmpl} impact not ship_ready: {}",
+            impact.to_pretty_string()
+        );
+        assert_eq!(impact.get("z3_ok"), Some(&JsonVal::Bool(true)));
+        assert_eq!(
+            impact
+                .get("stale_files")
+                .and_then(JsonVal::as_arr)
+                .map(<[JsonVal]>::len),
+            Some(0)
+        );
+
+        let combined = format!(
+            "{}\n{}",
+            fs::read_to_string(dir.join("mirage/schema.mir")).unwrap(),
+            fs::read_to_string(dir.join("mirage").join(slot_file)).unwrap()
+        );
+        let audited = mirage_cli::commands::cmd_check(&combined, true, true, false).unwrap();
+        assert_eq!(audited.get("ok"), Some(&JsonVal::Bool(true)));
+
+        let sig = mirage_cli::commands::cmd_spec_probe_signature(&dir, expected_slot).unwrap();
+        assert_eq!(sig.get("ok"), Some(&JsonVal::Bool(true)));
+
+        let dup = std::process::Command::new(bin)
+            .args(["init", &format!("--template={tmpl}"), dir.to_str().unwrap()])
+            .output()
+            .unwrap();
+        assert!(!dup.status.success());
+        let dup_json = parse_json(&String::from_utf8_lossy(&dup.stdout)).unwrap();
+        assert_eq!(
+            dup_json.get("code").and_then(JsonVal::as_str),
+            Some("IO010_EXISTS")
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    let mcp_dir = temp_world_dir("tmpl_mcp_triage");
+    let mcp_res = mcp_call(
+        "mirage_world_init",
+        JsonVal::obj(vec![
+            (
+                "world_dir",
+                JsonVal::Str(mcp_dir.to_string_lossy().to_string()),
+            ),
+            ("template", JsonVal::Str("triage".to_string())),
+        ]),
+    );
+    assert_eq!(mcp_res.get("ok"), Some(&JsonVal::Bool(true)));
+    assert_eq!(
+        cmd_world_impact(&mcp_dir, None, false, true)
+            .unwrap()
+            .get("ship_ready"),
+        Some(&JsonVal::Bool(true))
+    );
+    let _ = fs::remove_dir_all(&mcp_dir);
+}
