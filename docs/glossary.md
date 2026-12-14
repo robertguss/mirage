@@ -128,8 +128,8 @@ Use this translation table whenever moving between conceptual docs and live Rust
 
 ### Dual-Translator Union (`--union`)
 - **Plain English:** Having two fast, cheap AI models independently translate a messy English brief into Loose-Spec JSON and merging their candidate interpretations so neither model's silent assumptions slip past Z3.
-- **Technical Mechanics:** Takes the pairwise conjunction of `when` guards and union of `allowed_outputs` across two independent translations before running `o1 != o2`, lifting compact-model ambiguity recall to `100%` (`6/6`) in Spike 08.
-- **Status:** Locked Core (`Ring 0`, Spike 08).
+- **Technical Mechanics:** Merges input declarations and preconditions across two independent translations (rejecting conflicting input types with `LS003_INPUTS`) and takes the pairwise conjunction of `when` guards and union of `allowed_outputs` before running `o1 != o2`. Phase 5 showed strong pre-coding catches (`C2`, `C3`) alongside two clear limits when translators use free-form variable names: correlated hidden-variable misses (`C1`) and unshared-vocabulary false alarms (`C4`).
+- **Status:** Implemented (`0.1.0`, Spike 08 + Phase 5 multi-input merge).
 
 ### Anti-Gaming Rule Audit (`mirage check --audit-rules`)
 - **Plain English:** Mutation testing for specifications—automatically testing whether an AI wrote a lazy, vacuous `ensures true` contract just to appease the compiler.
@@ -194,6 +194,11 @@ These primitives promote the Day-3 findings (`spikes/reservation-promises/`, `sp
 - **Plain English:** Running declarative probes against external views, databases, or services that depend on a Mirage decision rule alongside local Z3 and obligation checks—catching cases where a rule passes every local proof while breaking downstream user experience.
 - **Technical Mechanics:** Implemented in `crates/mirage-world/src/impact.rs`, executing local Z3 proofs, Scoped Obligations, watched-file SHA-256 staleness verification (`--record-hashes`), and zero-dep stdlib HTTP + bounded local command consumer probes from `.mirage/impact.json` (or `--manifest`).
 - **Status:** Implemented (`0.1.0`, Phase 2).
+
+### Owner-Locked Authority Boundary (`mirage obligate lock-owner`)
+- **Plain English:** An opt-in lock separating coding agents from the human owner: agents can propose new behavioral obligations as `Provisional` drafts and migrate existing ones, but cannot rubber-stamp them as `Authorized` or declare `ship_ready: true` until the owner signs off.
+- **Technical Mechanics:** Stores a domain-separated SHA-256 hash (`owner_token_hash`, `None` by default for zero ambient friction) in `.mirage/world.json`. When locked, `mirage obligate add|status` rejects unauthenticated `Authorized`/`Superseded` transitions with `W020_OWNER_REQUIRED` (verified in constant time via `--owner-token` / `MIRAGE_OWNER_TOKEN`), and `mirage impact` enforces `pending_owner_approval: true` -> `ship_ready: false` whenever `provisional_count > 0`.
+- **Status:** Implemented (`0.1.0`, Phase 5).
 
 ### Candidate Schema Evolution (`mirage schema`)
 - **Plain English:** Staging an updated enum/record schema alongside candidate Pure Fns so a running application can evolve types without wiping its existing obligations, scars, or WAL history.

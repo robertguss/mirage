@@ -1,6 +1,6 @@
 # Mirage Roadmap (Single Source of Truth)
 
-> **Updated:** 2026-12-13 · **Version Bar:** `0.1.0` (early experimental research prototype — pre-1.0)
+> **Updated:** 2026-12-14 · **Version Bar:** `0.1.0` (early experimental research prototype — pre-1.0)
 > **Locked Direction:** **Direction A — Executable Obligation & Decision Kernel for Polyglot Applications**
 > **Execution Rule:** This document locks the macro roadmap (`Phase 0` – `Phase 3`). **Each phase receives its own deep-dive `/plan` before implementation.**
 
@@ -72,6 +72,12 @@ Each phase below is locked at the macro level and will be broken into a dedicate
 - [x] **Schema-typed obligation migration (`mirage obligate migrate`):** Added [`crates/mirage-world/src/obligation_migrate.rs`](../crates/mirage-world/src/obligation_migrate.rs), `WorldStore::migrate_obligations`, CLI `mirage obligate migrate <dir> --fill Record.field=json [--dry-run]`, and 23rd MCP tool `mirage_obligate_migrate` — strictly validating fills against the candidate schema, never overwriting existing fields or weakening assertions, and immediately re-verifying all obligations.
 - [x] **CLI `--help` & two-candidate `diff-histories`:** Added [`crates/mirage-cli/src/help.rs`](../crates/mirage-cli/src/help.rs) (`--help`, `-h`, `help`, subcommand help) and in-memory `--alt-a`/`--alt-b` (`alt_a_source`/`alt_b_source` on MCP) in [`history_diff.rs`](../crates/mirage-world/src/history_diff.rs).
 - [x] **De-saturated 10-session `flash` A/B trial:** Published candid findings in [`docs/research/phase4-flash-ab-report.md`](research/phase4-flash-ab-report.md) & [`phase4_flash_ab_summary.json`](../apps/daybreak-coffee-eval/results/phase4_flash_ab_summary.json): `--help` eliminated `CLI001_USAGE` errors (`0`), `migrate` cut `C4`'s relative time ratio (`2.07× -> 1.61×`) and shrunk `obligations.json` by `-58%`, while uncoached `flash` still missed `C1` identically on both arms — proving that **enforced dual-translator `spec-probe --union` and separating agent `Provisional` drafts from human `Authorized` sign-off** are the true next leverage points (keeping [`docs/archive/horizon.md`](archive/horizon.md) frozen).
+
+### Phase 5 — Owner-Locked Authority Boundary & `flash` Outcome Separation
+*Enforce structural separation between agent-authored `Provisional` drafts and owner-signed `Authorized` obligations, fix multi-input `spec-probe --union` merging, and run a make-or-break `flash` outcome-separation trial.*
+- [x] **Multi-input `mirage spec-probe --union` merge (`crates/mirage-z3/src/loose_spec.rs`):** Merged distinct input declarations and preconditions across `spec_a` and `spec_b` (rejecting conflicting input types with `LS003_INPUTS`).
+- [x] **Opt-in Owner/Agent Authority Boundary (`mirage-world`, `mirage-cli`, MCP tool #24):** Added `WorldManifest.owner_token_hash` (domain-separated SHA-256, constant-time check, `None` by default for zero ambient friction), `mirage obligate lock-owner` + `mirage_obligate_lock_owner` (24th MCP tool), `W020_OWNER_REQUIRED` enforcement blocking agent self-authorization, and a hard `pending_owner_approval: true -> ship_ready: false` gate on `mirage impact`.
+- [x] **Make-or-break `flash` separation trial:** Published candid results in [`docs/research/phase5-separation-report.md`](research/phase5-separation-report.md) & [`phase5_flash_separation_summary.json`](../apps/daybreak-coffee-eval/results/phase5_flash_separation_summary.json): achieved Mirage's first clean outcome separation on `flash` (**`5/5` oracle suites passing** vs. Phase 4's `3/5` Plain/Mirage tie) after `owner-lock` caught `P5M1`'s silent back-of-the-line recall guess before commit while imposing `0` owner interruptions on `C3` and `C5`, and documented `spec-probe --union`'s exact empirical boundaries (`C2`/`C3` true positives, `C1` hidden-variable miss, `C4` vocabulary-mismatch false alarm). Keeps [`docs/archive/horizon.md`](archive/horizon.md) frozen.
 
 ---
 
