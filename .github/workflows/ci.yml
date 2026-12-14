@@ -34,10 +34,11 @@ jobs:
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Workspace tests
         run: cargo test --workspace --locked
-      - name: Build mirage binary and run Daybreak Coffee baseline tests
+      - name: Build mirage binary and run Daybreak Coffee and Beacon Desk baseline tests
         run: |
           cargo build --bin mirage --locked
           python3 -m unittest discover -s apps/daybreak-coffee-eval -p "test_*.py" -v
+          python3 -m unittest discover -s apps/beacon-desk-eval -p "test_*.py" -v
       - name: Check mirage-host compatibility
         run: cargo check --manifest-path spikes/09-antifragile-organism/mirage-host/Cargo.toml --locked
 
@@ -68,7 +69,9 @@ jobs:
               root / "docs/research/phase3-daybreak-report.md",
               root / "docs/research/phase4-flash-ab-report.md",
               root / "docs/research/phase5-separation-report.md",
+              root / "docs/research/phase7-security-separation-report.md",
               root / "apps/daybreak-coffee/README.md",
+              root / "apps/beacon-desk/README.md",
           ]
           link_re = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
           broken = []

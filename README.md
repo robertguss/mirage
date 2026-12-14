@@ -37,6 +37,7 @@ PostgreSQL or SQLite can own your rows. Existing HTTP servers and frontend views
 5. **Phase 4 — DX Hardening & De-Saturated `flash` A/B Trial (Complete):** Added `mirage obligate migrate`, CLI `--help`, and in-memory two-candidate `mirage diff-histories --alt-a/--alt-b`, then ran a 10-session uncoached `flash` A/B trial ([`docs/research/phase4-flash-ab-report.md`](docs/research/phase4-flash-ab-report.md)).
 6. **Phase 5 — Owner-Locked Authority Boundary & `flash` Outcome Separation (Complete):** Added multi-input `spec-probe --union` merge, opt-in `mirage obligate lock-owner` (`W020_OWNER_REQUIRED` + `pending_owner_approval` hard ship gate + 24th MCP tool), and achieved Mirage's first clean `flash` outcome separation (**`5/5` vs. `3/5`** Plain Python) in [`docs/research/phase5-separation-report.md`](docs/research/phase5-separation-report.md).
 7. **Phase 6 — Owner-Review Ergonomics & Signature-Bound `spec-probe --union` (Complete):** Added compiler-emitted `spec-probe --emit-signature`/`--signature` + `LS005_VOCAB_MISMATCH` divergent-vocabulary guard, live causal-trace `mirage obligate review`, and atomic batch `mirage obligate approve` (27 MCP tools).
+8. **Phase 7 — Security, Privacy & Budget `flash` Trial (`Beacon Desk`, Complete):** Built [`apps/beacon-desk/`](apps/beacon-desk/) + [`apps/beacon-desk-eval/`](apps/beacon-desk-eval/) exercising CaMeL, `Pii<T>`, linear `Budget`, and Phase 6 tooling; published candid 8-session A/B + 4-mutation False-Green ablation (`4/4` blocked by Mirage vs. `4/4` `13/13` False Greens on Plain) in [`docs/research/phase7-security-separation-report.md`](docs/research/phase7-security-separation-report.md).
 
 ---
 
@@ -77,7 +78,7 @@ PostgreSQL or SQLite can own your rows. Existing HTTP servers and frontend views
 | [`docs/style.md`](docs/style.md) | Mirage TigerStyle engineering laws (70-line function cap, zero code comments) |
 | [`docs/archive/horizon.md`](docs/archive/horizon.md) | Frozen horizon (Waves 3–6, RL, `Path C`, Rails study) parked until Phase 3 |
 | [`docs/README.md`](docs/README.md) | Full categorized documentation, audit, and research index |
-| [`apps/`](apps/daybreak-coffee/README.md) | Phase 3 dogfood web app (`apps/daybreak-coffee/`) and A/B evaluation harness (`apps/daybreak-coffee-eval/`) |
+| [`apps/`](apps/daybreak-coffee/README.md) | Dogfood web apps ([`daybreak-coffee`](apps/daybreak-coffee/README.md), [`beacon-desk`](apps/beacon-desk/README.md)) and A/B evaluation harnesses |
 | [`crates/`](crates/) | Zero-dependency 6-crate Rust workspace (`mirage-core`, `mirage-ir`, `mirage-lang`, `mirage-z3`, `mirage-world`, `mirage-cli`) |
 | [`specs/`](specs/) | Lean 4 `MirageCore` proofs + differential oracle and TLA+ `OrganismLifecycle` model |
 | [`spikes/`](spikes/) | Empirical harnesses, verbatim JSONL telemetry, grades, and experiment reports |
