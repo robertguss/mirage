@@ -1,7 +1,9 @@
 use crate::verify::verify_brick_z3;
 use mirage_core::error::MirageError;
 use mirage_core::json::JsonVal;
-use mirage_ir::ir::{BinOp, CanonicalBrick, IrExpr, IrKind, MatchArmIr, MatchPatIr, UnOp};
+use mirage_ir::ir::{
+    BinOp, BuiltinOp, CanonicalBrick, IrExpr, IrKind, MatchArmIr, MatchPatIr, UnOp,
+};
 use mirage_ir::types::{Schema, Ty};
 use std::collections::BTreeMap;
 
@@ -114,6 +116,7 @@ fn mutate_expr_for_ty(
             }
         }
         Ty::Record(rname) => mutate_record_fields(expr, rname, schema, prefix, &mut out),
+        Ty::Trusted(inner_ty) => mutate_trusted(expr, inner_ty, schema, prefix, &mut out),
         Ty::Option(inner_ty) => mutate_option(expr, inner_ty, schema, prefix, &mut out),
         Ty::Result(ok_ty, err_ty) => {
             mutate_result_ok(expr, ok_ty, err_ty, schema, prefix, &mut out)
@@ -182,6 +185,34 @@ fn mutate_record_fields(
             );
             out.push((mname, wrapped));
         }
+    }
+}
+
+fn mutate_trusted(
+    expr: &IrExpr,
+    inner_ty: &Ty,
+    schema: &Schema,
+    prefix: &str,
+    out: &mut Vec<(String, IrExpr)>,
+) {
+    let trusted_ty = Ty::Trusted(Box::new(inner_ty.clone()));
+    let unwrapped = IrExpr::synth(
+        inner_ty.clone(),
+        IrKind::Builtin {
+            op: BuiltinOp::UnwrapTrusted,
+            args: vec![expr.clone()],
+        },
+    );
+    let sub_muts = mutate_expr_for_ty(&unwrapped, inner_ty, schema, prefix);
+    for (mname, mval) in sub_muts {
+        let rewrapped = IrExpr::synth(
+            trusted_ty.clone(),
+            IrKind::Builtin {
+                op: BuiltinOp::TrustLiteral,
+                args: vec![mval],
+            },
+        );
+        out.push((mname, rewrapped));
     }
 }
 

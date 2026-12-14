@@ -1981,73 +1981,79 @@ impl<'a> BrickChecker<'a> {
         }
     }
 
-    fn check_untrusted_len_alnum(
+    fn check_untrusted_len(
+        &mut self,
+        args: &[ExprAst],
+        span: Span,
+    ) -> Result<CheckOutcome, MirageError> {
+        check_arity(args, 1, span)?;
+        let sub = self.check_expr(&args[0], None)?;
+        let Ty::Untrusted(inner) = &sub.ir.ty else {
+            return Err(Self::err(
+                "T001_TYPE_MISMATCH",
+                "untrusted_len requires Untrusted<Str|Bytes>",
+                span,
+            ));
+        };
+        if !matches!(**inner, Ty::Str | Ty::Bytes) {
+            return Err(Self::err(
+                "T001_TYPE_MISMATCH",
+                "untrusted_len requires Untrusted<Str> or Untrusted<Bytes>",
+                span,
+            ));
+        }
+        Ok(CheckOutcome {
+            ir: IrExpr::new(
+                Ty::Int,
+                IrKind::Builtin {
+                    op: BuiltinOp::UntrustedLen,
+                    args: vec![sub.ir],
+                },
+                span,
+            ),
+            untrusted_taint: true,
+            pii_taint: sub.pii_taint,
+            did_spend: sub.did_spend,
+            used_privileged_sink: sub.used_privileged_sink,
+        })
+    }
+
+    fn check_alnum_bi(
         &mut self,
         op: BuiltinOp,
         args: &[ExprAst],
         span: Span,
     ) -> Result<CheckOutcome, MirageError> {
         check_arity(args, 1, span)?;
-        match op {
-            BuiltinOp::UntrustedLen => {
-                let sub = self.check_expr(&args[0], None)?;
-                let Ty::Untrusted(inner) = &sub.ir.ty else {
-                    return Err(Self::err(
-                        "T001_TYPE_MISMATCH",
-                        "untrusted_len requires Untrusted<Str|Bytes>",
-                        span,
-                    ));
-                };
-                if !matches!(**inner, Ty::Str | Ty::Bytes) {
-                    return Err(Self::err(
-                        "T001_TYPE_MISMATCH",
-                        "untrusted_len requires Untrusted<Str> or Untrusted<Bytes>",
-                        span,
-                    ));
-                }
-                Ok(CheckOutcome {
-                    ir: IrExpr::new(
-                        Ty::Int,
-                        IrKind::Builtin {
-                            op,
-                            args: vec![sub.ir],
-                        },
-                        span,
-                    ),
-                    untrusted_taint: true,
-                    pii_taint: sub.pii_taint,
-                    did_spend: sub.did_spend,
-                    used_privileged_sink: sub.used_privileged_sink,
-                })
-            }
-            BuiltinOp::SanitizeAlnum => {
-                let want = Ty::Untrusted(Box::new(Ty::Str));
-                let sub = self.check_expr(&args[0], Some(&want))?;
-                self.check_assignable(&sub.ir.ty, &want, args[0].span)?;
-                if sub.pii_taint {
-                    return Err(Self::err(
-                        "S003_PII_LEAK",
-                        "sanitize_alnum rejects Pii-tainted input",
-                        span,
-                    ));
-                }
-                Ok(CheckOutcome {
-                    ir: IrExpr::new(
-                        Ty::Trusted(Box::new(Ty::Str)),
-                        IrKind::Builtin {
-                            op,
-                            args: vec![sub.ir],
-                        },
-                        span,
-                    ),
-                    untrusted_taint: false,
-                    pii_taint: false,
-                    did_spend: sub.did_spend,
-                    used_privileged_sink: sub.used_privileged_sink,
-                })
-            }
-            _ => unreachable!(),
+        let want = Ty::Untrusted(Box::new(Ty::Str));
+        let sub = self.check_expr(&args[0], Some(&want))?;
+        self.check_assignable(&sub.ir.ty, &want, args[0].span)?;
+        if sub.pii_taint {
+            return Err(Self::err(
+                "S003_PII_LEAK",
+                format!("{} rejects Pii-tainted input", op.name()),
+                span,
+            ));
         }
+        let ret_ty = if matches!(op, BuiltinOp::ValidateAlnum) {
+            Ty::Option(Box::new(Ty::Trusted(Box::new(Ty::Str))))
+        } else {
+            Ty::Trusted(Box::new(Ty::Str))
+        };
+        Ok(CheckOutcome {
+            ir: IrExpr::new(
+                ret_ty,
+                IrKind::Builtin {
+                    op,
+                    args: vec![sub.ir],
+                },
+                span,
+            ),
+            untrusted_taint: false,
+            pii_taint: false,
+            did_spend: sub.did_spend,
+            used_privileged_sink: sub.used_privileged_sink,
+        })
     }
 
     fn check_camel_bi(
@@ -2110,16 +2116,20 @@ impl<'a> BrickChecker<'a> {
                 );
                 Ok(CheckOutcome::from_sub(ir, &sub))
             }
-            BuiltinOp::UntrustedLen | BuiltinOp::SanitizeAlnum => {
-                self.check_untrusted_len_alnum(op, args, span)
+            BuiltinOp::UntrustedLen => self.check_untrusted_len(args, span),
+            BuiltinOp::SanitizeAlnum | BuiltinOp::ValidateAlnum => {
+                self.check_alnum_bi(op, args, span)
             }
-            BuiltinOp::SanitizeIntRange => self.check_sanitize_int_range(args, span),
+            BuiltinOp::SanitizeIntRange | BuiltinOp::ValidateIntRange => {
+                self.check_sanitize_int_range(op, args, span)
+            }
             _ => unreachable!(),
         }
     }
 
     fn check_sanitize_int_range(
         &mut self,
+        op: BuiltinOp,
         args: &[ExprAst],
         span: Span,
     ) -> Result<CheckOutcome, MirageError> {
@@ -2133,22 +2143,27 @@ impl<'a> BrickChecker<'a> {
         if lo.untrusted_taint || hi.untrusted_taint {
             return Err(Self::err(
                 "S001_UNTRUSTED_CONTROL",
-                "sanitize_int_range bounds cannot be Untrusted-tainted",
+                format!("{} bounds cannot be Untrusted-tainted", op.name()),
                 span,
             ));
         }
         if sub.pii_taint || lo.pii_taint || hi.pii_taint {
             return Err(Self::err(
                 "S003_PII_LEAK",
-                "sanitize_int_range rejects Pii-tainted input or bounds",
+                format!("{} rejects Pii-tainted input or bounds", op.name()),
                 span,
             ));
         }
+        let ret_ty = if matches!(op, BuiltinOp::ValidateIntRange) {
+            Ty::Option(Box::new(Ty::Trusted(Box::new(Ty::Int))))
+        } else {
+            Ty::Trusted(Box::new(Ty::Int))
+        };
         Ok(CheckOutcome {
             ir: IrExpr::new(
-                Ty::Trusted(Box::new(Ty::Int)),
+                ret_ty,
                 IrKind::Builtin {
-                    op: BuiltinOp::SanitizeIntRange,
+                    op,
                     args: vec![sub.ir, lo.ir, hi.ir],
                 },
                 span,
@@ -2283,6 +2298,8 @@ fn lookup_builtin(name: &str) -> Option<BuiltinOp> {
         "untrusted_len" => Some(BuiltinOp::UntrustedLen),
         "sanitize_alnum" => Some(BuiltinOp::SanitizeAlnum),
         "sanitize_int_range" => Some(BuiltinOp::SanitizeIntRange),
+        "validate_alnum" => Some(BuiltinOp::ValidateAlnum),
+        "validate_int_range" => Some(BuiltinOp::ValidateIntRange),
         "redact_pii" => Some(BuiltinOp::RedactPii),
         "pii_wrap" => Some(BuiltinOp::PiiWrap),
         "pii_len" => Some(BuiltinOp::PiiLen),

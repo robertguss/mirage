@@ -770,6 +770,25 @@ def checkExprAux (s : Schema) : Nat → CheckState → Expr → Option Ty → Ex
           let oc ← go ob.state c (some el); checkAssignable s oc.ty el
           .ok (CheckOut.fromThree (.builtin op [oa.ir, ob.ir, oc.ir]) el oa ob oc)
         | _ => .error .T001_TYPE_MISMATCH
+      | .validateAlnum, [a] => do
+        let sub ← go st a (some (.untrusted .str))
+        checkAssignable s sub.ty (.untrusted .str)
+        if sub.piiTaint then .error .S003_PII_LEAK
+        else .ok { ir := .builtin op [sub.ir], ty := .option (.trusted .str),
+                   untrustedTaint := false, piiTaint := false,
+                   didSpend := sub.didSpend, usedPrivSink := sub.usedPrivSink, state := sub.state }
+      | .validateIntRange, [a, loE, hiE] => do
+        let sub ← go st a (some (.untrusted .int))
+        checkAssignable s sub.ty (.untrusted .int)
+        let lo ← go sub.state loE (some .int); checkAssignable s lo.ty .int
+        let hi ← go lo.state hiE (some .int); checkAssignable s hi.ty .int
+        if lo.untrustedTaint || hi.untrustedTaint then .error .S001_UNTRUSTED_CONTROL
+        else if sub.piiTaint || lo.piiTaint || hi.piiTaint then .error .S003_PII_LEAK
+        else .ok { ir := .builtin op [sub.ir, lo.ir, hi.ir], ty := .option (.trusted .int),
+                   untrustedTaint := false, piiTaint := false,
+                   didSpend := sub.didSpend || lo.didSpend || hi.didSpend,
+                   usedPrivSink := sub.usedPrivSink || lo.usedPrivSink || hi.usedPrivSink,
+                   state := hi.state }
       | _, _ => .error .T011_ARITY
 
 def checkExpr (s : Schema) (st : CheckState) (e : Expr) (expected : Option Ty) : Except ErrCode CheckOut :=

@@ -546,7 +546,7 @@ fn decoded_call_cases() {
     assert_eq!(
         outcomes,
         BTreeMap::from([
-            ("value", 1098),
+            ("value", 1131),
             ("E001_RUNTIME_TYPE", 9),
             ("E003_OVERFLOW", 41),
             ("E004_FIELD", 4),
@@ -554,7 +554,7 @@ fn decoded_call_cases() {
             ("E006_DIV_ZERO", 98),
             ("E007_MATCH_FAIL", 2),
             ("E008_FUEL_EXCEEDED", 16),
-            ("E009_BOUNDS", 86),
+            ("E009_BOUNDS", 100),
             ("E010_BUDGET_EXHAUSTED", 13),
             ("E012_REQUIRES_FAILED", 7),
             ("E013_ENSURES_FAILED", 4),

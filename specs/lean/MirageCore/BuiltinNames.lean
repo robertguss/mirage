@@ -36,6 +36,8 @@ def builtinNames : List (String × BuiltinOp) := [
   ("untrusted_len", .untrustedLen),
   ("sanitize_alnum", .sanitizeAlnum),
   ("sanitize_int_range", .sanitizeIntRange),
+  ("validate_alnum", .validateAlnum),
+  ("validate_int_range", .validateIntRange),
   ("redact_pii", .redactPii),
   ("pii_wrap", .piiWrap),
   ("pii_len", .piiLen),

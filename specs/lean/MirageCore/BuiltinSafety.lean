@@ -264,6 +264,42 @@ theorem builtin_safe {s : Schema} {n : Nat} (ih : Sound s (checkExprAux s n))
       | cases found : xs.lookup k.text with
         | none => exact vc
         | some v => exact lookup_typed ht found
-  case h_40 => contradiction
+  case h_40 =>
+    subcheck h ih a ha ta
+    assign h ta
+    split at h <;> try contradiction
+    oneArg h ha ta va
+    cases va
+    cases ‹ValHasTy _ _ .str›
+    simp only [bind, Except.bind, evalBuiltin, Val.asStr]
+    split
+    · exact ValHasTy.optionSome (ValHasTy.trusted .str)
+    · exact ValHasTy.optionNone
+  case h_41 =>
+    subcheck h ih a ha ta
+    assign h ta
+    subcheck h ih b hb tb
+    assign h tb
+    subcheck h ih c hc tc
+    assign h tc
+    repeat' first | contradiction | split at h
+    rw [hb, ha] at hc tc
+    rw [ha] at tb
+    startEval h hc f env he
+    simp only [CheckOut.fromThree, evalIr, evalArgsAux]
+    runSub ta f he va
+    runSub tb f he vb
+    runSub tc f he vc
+    cases va
+    cases vb
+    cases vc
+    cases ‹ValHasTy _ _ .int›
+    simp only [bind, Except.bind, evalBuiltin, Val.asInt]
+    split
+    · exact True.intro
+    · split
+      · exact ValHasTy.optionSome (ValHasTy.trusted .int)
+      · exact ValHasTy.optionNone
+  case h_42 => contradiction
 
 end MirageCore

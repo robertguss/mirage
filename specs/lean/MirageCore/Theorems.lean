@@ -68,6 +68,19 @@ theorem camel_sanitize_int_range_rejects_untrusted_bounds (s : Schema) (fuel : N
   simp only [checkExprAux, bind, Except.bind, hU, hUty, hLo, hLoty, hHi, hHity]
   rcases hUnt with h | h <;> simp [h]
 
+theorem camel_validate_int_range_rejects_untrusted_bounds (s : Schema) (fuel : Nat) (st : CheckState)
+    (uE loE hiE : Expr) (exp : Option Ty) (ou olo ohi : CheckOut)
+    (hU : checkExprAux s fuel st uE (some (.untrusted .int)) = .ok ou)
+    (hUty : checkAssignable s ou.ty (.untrusted .int) = .ok ())
+    (hLo : checkExprAux s fuel ou.state loE (some .int) = .ok olo)
+    (hLoty : checkAssignable s olo.ty .int = .ok ())
+    (hHi : checkExprAux s fuel olo.state hiE (some .int) = .ok ohi)
+    (hHity : checkAssignable s ohi.ty .int = .ok ())
+    (hUnt : olo.untrustedTaint = true ∨ ohi.untrustedTaint = true) :
+    checkExprAux s (fuel + 1) st (.builtin .validateIntRange [uE, loE, hiE]) exp = .error .S001_UNTRUSTED_CONTROL := by
+  simp only [checkExprAux, bind, Except.bind, hU, hUty, hLo, hLoty, hHi, hHity]
+  rcases hUnt with h | h <;> simp [h]
+
 theorem pii_direct_eq_rejected (s : Schema) (fuel : Nat) (st : CheckState)
     (l r : Expr) (exp : Option Ty) (ol or_ : CheckOut)
     (hL : checkExprAux s fuel st l none = .ok ol)

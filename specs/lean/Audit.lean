@@ -7,6 +7,7 @@ import Lean
 #check MirageCore.camel_trust_literal_rejects_untrusted
 #check MirageCore.camel_budget_spend_rejects_untrusted
 #check MirageCore.camel_sanitize_int_range_rejects_untrusted_bounds
+#check MirageCore.camel_validate_int_range_rejects_untrusted_bounds
 #check MirageCore.pii_direct_eq_rejected
 #check MirageCore.camel_for_control_isolation
 #check MirageCore.budget_no_use_after_move

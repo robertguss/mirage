@@ -59,6 +59,12 @@ brick entry(s: Str, t: Str) -> Text {
             "Str",
             "unwrap_trusted(sanitize_alnum(s))",
         ),
+        (
+            "validate-alnum",
+            "Untrusted<Str>",
+            "Option<Trusted<Str>>",
+            "validate_alnum(s)",
+        ),
         ("private-size", "Pii<Str>", "Pii<Int>", "pii_len(s)"),
         ("redact", "Pii<Str>", "Str", "redact_pii(s)"),
         ("trust", "Str", "Str", "unwrap_trusted(trust_literal(s))"),
@@ -96,9 +102,15 @@ brick entry(x: Int, lo: Int, hi: Int) -> Bounds {
 brick entry(x: Untrusted<Int>, lo: Int, hi: Int) -> Trusted<Int> { sanitize_int_range(x, lo, hi) }
 "#,
     );
+    let validate = compile(
+        r#"
+brick entry(x: Untrusted<Int>, lo: Int, hi: Int) -> Option<Trusted<Int>> { validate_int_range(x, lo, hi) }
+"#,
+    );
     vec![
         cases("bounds", &bounds, inputs.clone()),
-        cases("sanitize", &sanitize, inputs),
+        cases("sanitize", &sanitize, inputs.clone()),
+        cases("validate-range", &validate, inputs),
     ]
 }
 
@@ -192,8 +204,8 @@ fn check_runs(group: &JsonVal) {
             }
             "pii-equality" => (5, None),
             "clean" | "trust" => (3, None),
-            "private-size" | "untrusted-size" | "redact" => (2, None),
-            "bounds" | "sanitize" => {
+            "private-size" | "untrusted-size" | "redact" | "validate-alnum" => (2, None),
+            "bounds" | "sanitize" | "validate-range" => {
                 let reversed = args[1].as_i64().unwrap() > args[2].as_i64().unwrap();
                 (
                     if name == "bounds" { 11 } else { 4 },

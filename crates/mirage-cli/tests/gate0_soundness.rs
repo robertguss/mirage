@@ -710,3 +710,86 @@ spend_limit 3
         z3.failed_desc
     );
 }
+
+#[test]
+fn test_validate_sanitizers_and_trusted_scalar_rule_audit() {
+    let src = r#"
+brick validate_payout(raw_amt: Untrusted<Int>, raw_code: Untrusted<Str>, b: Budget) -> Trusted<Int>
+    requires budget_remaining(b) >= 10000
+    requires budget_remaining(b) <= 1000000
+    spend_limit 10000
+    ensures unwrap_trusted(result) >= 0
+    ensures unwrap_trusted(result) <= 10000
+{
+    match validate_alnum(raw_code) {
+        Some(code) => {
+            if (str_len(unwrap_trusted(code)) <= 24) {
+                match validate_int_range(raw_amt, 1, 10000) {
+                    Some(amt) => {
+                        let spent = budget_spend(b, unwrap_trusted(amt));
+                        let _rem = budget_close(spent);
+                        amt
+                    },
+                    None => {
+                        let _rem = budget_close(b);
+                        trust_literal(0)
+                    }
+                }
+            } else {
+                let _rem = budget_close(b);
+                trust_literal(0)
+            }
+        },
+        None => {
+            let _rem = budget_close(b);
+            trust_literal(0)
+        }
+    }
+}
+
+brick trusted_fee(is_exp: Bool) -> Trusted<Int>
+    ensures unwrap_trusted(result) == 0 || unwrap_trusted(result) == 1500
+    ensures !is_exp || unwrap_trusted(result) == 1500
+    ensures is_exp || unwrap_trusted(result) == 0
+{
+    if (is_exp) { trust_literal(1500) } else { trust_literal(0) }
+}
+"#;
+    let rep =
+        cmd_check(src, true, true, false).expect("z3 + rule_audit on validate + Trusted<Int>");
+    assert_eq!(rep.get("ok"), Some(&JsonVal::Bool(true)));
+
+    let ok_eval = cmd_eval(src, "validate_payout", r#"[4500, "FALL_26", 50000]"#).unwrap();
+    assert_eq!(ok_eval.get("result"), Some(&JsonVal::Int(4500)));
+
+    let bad_code = cmd_eval(src, "validate_payout", r#"[4500, "VIP; DROP", 50000]"#).unwrap();
+    assert_eq!(bad_code.get("result"), Some(&JsonVal::Int(0)));
+
+    let bad_amt = cmd_eval(src, "validate_payout", r#"[15000, "FALL_26", 50000]"#).unwrap();
+    assert_eq!(bad_amt.get("result"), Some(&JsonVal::Int(0)));
+
+    let weak_trusted = r#"
+brick weak_fee(is_exp: Bool) -> Trusted<Int>
+    ensures true
+{
+    if (is_exp) { trust_literal(1500) } else { trust_literal(0) }
+}
+"#;
+    let err = cmd_check(weak_trusted, true, true, false).unwrap_err();
+    assert_eq!(err.code, "R001_WEAK_SPEC");
+
+    let bad_b = "brick f(u: Untrusted<Int>, s: Untrusted<Str>) -> Option<Trusted<Int>> { validate_int_range(u, 0, untrusted_len(s)) }";
+    assert_eq!(
+        check_source(bad_b, None, None, &CheckOptions::default())
+            .unwrap_err()
+            .code,
+        "S001_UNTRUSTED_CONTROL"
+    );
+    let bad_pii = "brick f(s: Pii<Str>) -> Option<Trusted<Str>> { validate_alnum(s) }";
+    assert_eq!(
+        check_source(bad_pii, None, None, &CheckOptions::default())
+            .unwrap_err()
+            .code,
+        "S003_PII_LEAK"
+    );
+}

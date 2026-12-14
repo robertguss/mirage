@@ -87,7 +87,7 @@ Use this translation table whenever moving between conceptual docs and live Rust
 
 ### CaMeL Integrity (`Trusted<T>` vs. `Untrusted<T>`)
 - **Plain English:** A type-system firewall that prevents untrusted external inputs or LLM outputs from hijacking privileged control flow, commands, or budgets (compile-time prompt-injection defense, inspired by Google DeepMind's *CaMeL*).
-- **Technical Mechanics:** External and probabilistic inputs enter as `Untrusted<T>`. Passing `Untrusted<T>`—or branching on an untrusted condition to control—a `Trusted<T>` output, privileged action, or `budget_spend` fails compilation with `S001_UNTRUSTED_CONTROL` unless explicitly validated through a deterministic sanitizer/endorser (`sanitize_alnum`, `sanitize_int_range`).
+- **Technical Mechanics:** External and probabilistic inputs enter as `Untrusted<T>`. Passing `Untrusted<T>`—or branching on an untrusted condition to control—a `Trusted<T>` output, privileged action, or `budget_spend` fails compilation with `S001_UNTRUSTED_CONTROL` unless explicitly validated through a deterministic sanitizer/endorser (`sanitize_alnum`, `sanitize_int_range`, `validate_alnum`, `validate_int_range`).
 - **Status:** Locked Core (`Ring 0`, Spike 04).
 
 ### PII Non-Interference (`Pii<T>`)

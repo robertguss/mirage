@@ -34,7 +34,8 @@ def ExprAllowed (m : SecMode) : Expr → Prop
   | .recordSpread _ base ovs => ExprAllowed m base ∧ FieldsAllowed m ovs
   | .builtin op args =>
     (match m, op with
-     | .camel, .sanitizeAlnum | .camel, .sanitizeIntRange => False
+     | .camel, .sanitizeAlnum | .camel, .sanitizeIntRange
+     | .camel, .validateAlnum | .camel, .validateIntRange => False
      | _, _ => True) ∧ ListAllowed m args
 
 def ListAllowed (m : SecMode) : List Expr → Prop

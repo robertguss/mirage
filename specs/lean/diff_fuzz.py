@@ -372,9 +372,20 @@ def build_corpus(seed: int = 20261211) -> list[tuple[str, dict[str, Any]]]:
             body = E_BI("sanitize_int_range", E_VAR("un"), E_INT(0), E_BI("untrusted_len", E_VAR("us")))
             cases.append(make_case(f"camel_atk_san_bound_{i}", [("un", T_UNTRUSTED(T_INT)), ("us", T_UNTRUSTED(T_STR))], T_TRUSTED(T_INT), body, [V_INT(n_in), V_STR(s_in)]))
         else:
-            # Attack: Untrusted controls budget_spend cost -> S001
             body = E_BI("budget_close", E_BI("budget_spend", E_VAR("b"), E_BI("untrusted_len", E_VAR("u"))))
             cases.append(make_case(f"camel_atk_spend_{i}", [("b", T_BUD), ("u", T_UNTRUSTED(T_STR))], T_INT, body, [V_BUD(100), V_STR(s_in)]))
+        if i % 4 == 0:
+            body = E_BI("validate_int_range", E_VAR("un"), E_INT(0), E_BI("untrusted_len", E_VAR("us")))
+            cases.append(make_case(f"camel_atk_val_bound_{i}", [("un", T_UNTRUSTED(T_INT)), ("us", T_UNTRUSTED(T_STR))], T_OPT(T_TRUSTED(T_INT)), body, [V_INT(n_in), V_STR(s_in)]))
+        elif i % 4 == 1:
+            body = E_BI("validate_alnum", E_VAR("u"))
+            cases.append(make_case(f"camel_ok_val_alnum_{i}", [("u", T_UNTRUSTED(T_STR))], T_OPT(T_TRUSTED(T_STR)), body, [V_STR(s_in)]))
+        elif i % 4 == 2:
+            body = E_BI("validate_int_range", E_VAR("u"), E_INT(0), E_INT(100))
+            cases.append(make_case(f"camel_ok_val_range_{i}", [("u", T_UNTRUSTED(T_INT))], T_OPT(T_TRUSTED(T_INT)), body, [V_INT(n_in)]))
+        else:
+            body = E_BI("validate_alnum", E_VAR("p"))
+            cases.append(make_case(f"pii_atk_val_alnum_{i}", [("p", T_PII(T_STR))], T_OPT(T_TRUSTED(T_STR)), body, [V_STR(s_in)]))
 
     for i in range(50):
         email = f"user{i}@example.com"
@@ -507,6 +518,35 @@ def contract_cases():
             yield case, {"ok": True, "value": max(lo, min(x, hi))}, [
                 (f"ensures result >= {lo} && result <= {hi}", None),
             ]
+        vbody = {
+            "kind": "match",
+            "scrutinee": E_BI("validate_int_range", E_VAR("u"), E_INT(lo), E_INT(hi)),
+            "arms": [
+                {"pat": {"kind": "some", "binder": "t"}, "body": E_BI("unwrap_trusted", E_VAR("t"))},
+                {"pat": {"kind": "none"}, "body": E_INT(-1)},
+            ],
+        }
+        vcase = make_case(f"val_range_{x}_{lo}_{hi}", [("u", T_UNTRUSTED(T_INT))], T_INT, vbody, [V_INT(x)])
+        if lo > hi:
+            yield vcase, {"ok": False, "stage": "eval", "code": "E009_BOUNDS"}, [("", "Z023_CLAMP_RANGE")]
+        else:
+            expected_val = x if lo <= x <= hi else -1
+            yield vcase, {"ok": True, "value": expected_val}, [
+                (f"ensures result == -1 || (result >= {lo} && result <= {hi})", None),
+            ]
+
+    for idx, s_val in enumerate(["", "abc_123", "bad;drop", "ok_9", "a b"]):
+        abody = {
+            "kind": "match",
+            "scrutinee": E_BI("validate_alnum", E_VAR("u")),
+            "arms": [
+                {"pat": {"kind": "some", "binder": "t"}, "body": E_BI("unwrap_trusted", E_VAR("t"))},
+                {"pat": {"kind": "none"}, "body": E_STR("REJECTED")},
+            ],
+        }
+        acase = make_case(f"val_alnum_{idx}", [("u", T_UNTRUSTED(T_STR))], T_STR, abody, [V_STR(s_val)])
+        is_ok = all(c.isascii() and (c.isalnum() or c == "_") for c in s_val)
+        yield acase, {"ok": True, "value": s_val if is_ok else "REJECTED"}, []
 
     for a, b in [
         (7, 3), (-7, 3), (7, -3), (-7, -3), (1, -2), (-1, 2),

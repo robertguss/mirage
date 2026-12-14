@@ -113,7 +113,7 @@ Every checked Brick compiles into `CanonicalBrick` whose hash payload:
 | --- | --- | --- |
 | `P001`–`P004` | Parse / Bounds | Token/depth/AST cap exceeded or syntax error with exact byte span (`line`, `col`) |
 | `T001`–`T012` | Type / Exhaustiveness | Exact type matching, no implicit coercions, exhaustive `match` on `Enum` and `Result`, acyclic brick DAG, record field completeness |
-| `S001_UNTRUSTED_CONTROL` | CaMeL Integrity | `Untrusted<T>` MUST NOT enter `Trusted<T>` positions, `if` conditions controlling privileged sinks, or capability/action dispatch without passing through an explicit sanitizer (`sanitize_alnum`, `sanitize_int_range`) |
+| `S001_UNTRUSTED_CONTROL` | CaMeL Integrity | `Untrusted<T>` MUST NOT enter `Trusted<T>` positions, `if` conditions controlling privileged sinks, or capability/action dispatch without passing through an explicit sanitizer (`sanitize_alnum`, `sanitize_int_range`, `validate_alnum`, `validate_int_range`) |
 | `S002_CAPABILITY_VIOLATION` | Purity / Isolation | Pure Bricks have zero ambient I/O; only declared pure builtins and pure DAG callees may be invoked |
 | `S003_PII_LEAK` | Confidentiality | `Pii<T>` MUST NOT flow into non-`Pii` return fields, log payloads, or outbound records without explicit `redact_pii(p)` |
 | `L001_BUDGET_USE_AFTER_MOVE` | Linear Resource | A `Budget` binding can be consumed by `budget_spend(b, cost)` at most once |
@@ -129,7 +129,7 @@ Every checked Brick compiles into `CanonicalBrick` whose hash payload:
 1. **Modular-Contract Z3 (`mirage check --z3`):**
    - Translates scalar/boolean/record/enum/bounded-loop IR into SMT-LIB2 and invokes `z3 -in -smt2` with explicit per-query timeout (`2_000 ms`).
    - **Never inlines callees:** replaces `Call(callee, args)` with an uninterpreted result constrained by `callee.requires(args)` (checked as assertion!) and `callee.ensures(args, res)` (assumed as axiom!).
-   - Checks: `i64` overflow/underflow (`Z001`), division/modulo by zero (`Z002`), negative/excessive loop bounds (`Z003`), `Bytes`/`List` index bounds (`Z004`), `budget_spend` non-negative & within `spend_limit` (`Z010`), brick `ensures` postconditions (`Z020`), migration conservation predicates (`Z021`), callee preconditions (`Z022`), schema record field range bounds `Int[LO..=HI]` (`Z023_FIELD_RANGE`, automatically assumed on `declare_ty`/`map_get` loads and validated at `Value::from_json` with `E011_FIELD_RANGE` + VOPR generation), and `lo <= hi` for both `int_clamp` and `sanitize_int_range` (`Z023_CLAMP_RANGE`). Reversed bounds raise `E009_BOUNDS` during evaluation.
+   - Checks: `i64` overflow/underflow (`Z001`), division/modulo by zero (`Z002`), negative/excessive loop bounds (`Z003`), `Bytes`/`List` index bounds (`Z004`), `budget_spend` non-negative & within `spend_limit` (`Z010`), brick `ensures` postconditions (`Z020`), migration conservation predicates (`Z021`), callee preconditions (`Z022`), schema record field range bounds `Int[LO..=HI]` (`Z023_FIELD_RANGE`, automatically assumed on `declare_ty`/`map_get` loads and validated at `Value::from_json` with `E011_FIELD_RANGE` + VOPR generation), and `lo <= hi` for `int_clamp`, `sanitize_int_range`, and `validate_int_range` (`Z023_CLAMP_RANGE`). Reversed bounds raise `E009_BOUNDS` during evaluation.
    - For strings, `str_len`, `pii_len` and `untrusted_len` count UTF-8 bytes. For example, `str_len("é")` returns 2. The verifier encodes each byte as one SMT character and constrains symbolic strings to valid UTF-8.
    - Returns exact concrete counterexample inputs (`sat` model) AND non-hashed source spans (`failed_span: {line, col}`, `"at line L:C"` in `failed_desc`) on failure without altering canonical `merkle_hash`; `unknown`/`timeout` emits `Z009_SOLVER_TIMEOUT` and NEVER shrinks bindings into holes.
 2. **Loose-Spec JSON → Z3 Ambiguity Prober (`mirage spec-probe`):**
@@ -140,7 +140,7 @@ Every checked Brick compiles into `CanonicalBrick` whose hash payload:
    - Returns up to eight distinguishing questions `(inputs, output_a, output_b)` through the CLI and MCP. The count describes the returned sample. Z3 chooses the witnesses and does not minimize them.
 3. **Rule auditor (`mirage check --audit-rules`)**
    - Counts a mutant as killed only after a failed verification obligation. An undecided solver query propagates an error.
-   - Mutates candidate Bricks with planted vacuous/no-op/boundary-breaking mutants (`M_NOOP`, `M_DROP_CHECK`, `M_OFF_BY_ONE`, `M_LEAK_CONSERVATION`) and rejects weak/tautological specs with `R001_WEAK_SPEC`.
+   - Mutates candidate Bricks with planted vacuous/no-op/boundary-breaking mutants (`M_NOOP`, `M_DROP_CHECK`, `M_OFF_BY_ONE`, `M_LEAK_CONSERVATION`) across scalar, `Enum`, `Record`, `Option`, `Result`, and unwrapped `Trusted<T>` return types, rejecting weak/tautological specs with `R001_WEAK_SPEC`.
 
 ---
 

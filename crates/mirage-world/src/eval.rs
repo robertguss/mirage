@@ -931,6 +931,28 @@ fn eval_security_builtin(op: BuiltinOp, mut vals: Vec<Value>) -> Result<Value, M
                 .collect();
             Ok(Value::Str(clean))
         }
+        BuiltinOp::ValidateAlnum => {
+            let s = vals[0].as_str()?;
+            if s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+                Ok(Value::OptionSome(Box::new(Value::Str(s.to_string()))))
+            } else {
+                Ok(Value::OptionNone)
+            }
+        }
+        BuiltinOp::ValidateIntRange => {
+            let (x, lo, hi) = (vals[0].as_i64()?, vals[1].as_i64()?, vals[2].as_i64()?);
+            if lo > hi {
+                return Err(MirageError::new(
+                    "E009_BOUNDS",
+                    format!("validate_int_range invalid range [{lo}..={hi}]"),
+                ));
+            }
+            if x >= lo && x <= hi {
+                Ok(Value::OptionSome(Box::new(Value::Int(x))))
+            } else {
+                Ok(Value::OptionNone)
+            }
+        }
         BuiltinOp::RedactPii => Ok(Value::Str("[REDACTED]".to_string())),
         BuiltinOp::PiiWrap => Ok(vals.remove(0)),
         BuiltinOp::PiiLen => match &vals[0] {

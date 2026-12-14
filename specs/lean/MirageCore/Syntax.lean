@@ -81,6 +81,7 @@ inductive BuiltinOp where
   | optionIsSome | optionUnwrapOr
   | listEmpty | listLen | listGet | listGetOpt | listPush | listContains
   | trustLiteral | unwrapTrusted | untrustedLen | sanitizeAlnum | sanitizeIntRange
+  | validateAlnum | validateIntRange
   | redactPii | piiWrap | piiLen | piiEq
   | budgetRemaining | budgetSpend | budgetClose
   deriving Repr, BEq, DecidableEq

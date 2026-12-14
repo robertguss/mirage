@@ -133,6 +133,15 @@ def evalBuiltin (op : BuiltinOp) (vals : List Val) : Except ErrCode Val :=
     let iv ← v.asInt; let ilo ← lo.asInt; let ihi ← hi.asInt
     if ilo > ihi then .error .E009_BOUNDS
     else .ok (.int (if iv < ilo then ilo else if iv > ihi then ihi else iv))
+  | .validateAlnum, [v] => do
+    let s ← v.asStr
+    if s.toList.all isAsciiAlnumOrUnderscore then .ok (.optionSome (.str s))
+    else .ok .optionNone
+  | .validateIntRange, [v, lo, hi] => do
+    let iv ← v.asInt; let ilo ← lo.asInt; let ihi ← hi.asInt
+    if ilo > ihi then .error .E009_BOUNDS
+    else if ilo ≤ iv && iv ≤ ihi then .ok (.optionSome (.int iv))
+    else .ok .optionNone
   | .redactPii, [_] => .ok (.str "[REDACTED]")
   | .piiEq, [a, b] => .ok (.bool (a == b))
   | .budgetRemaining, [v] | .budgetClose, [v] => do

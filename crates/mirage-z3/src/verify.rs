@@ -775,6 +775,8 @@ impl<'a> SmtCtx<'a> {
             BuiltinOp::SanitizeIntRange | BuiltinOp::IntClamp => {
                 self.encode_clamp(op, args, span, pc)
             }
+            BuiltinOp::ValidateIntRange => self.encode_validate_int_range(args, span, pc),
+            BuiltinOp::ValidateAlnum => self.encode_validate_alnum(args, pc),
             BuiltinOp::IntMin => self.encode_min_max(true, args, pc),
             BuiltinOp::IntMax => self.encode_min_max(false, args, pc),
             _ => {
@@ -934,6 +936,36 @@ impl<'a> SmtCtx<'a> {
             return SmtVal::Atom(format!("(ite (< {u} {l}) {l} (ite (> {u} {h}) {h} {u}))"));
         }
         SmtVal::Opaque
+    }
+
+    fn encode_validate_int_range(&mut self, args: &[IrExpr], span: Span, pc: &str) -> SmtVal {
+        let uv = self.encode(&args[0], pc);
+        let lo = self.encode(&args[1], pc);
+        let hi = self.encode(&args[2], pc);
+        if let (Some(u), Some(l), Some(h)) = (uv.as_atom(), lo.as_atom(), hi.as_atom()) {
+            self.obligations.push(Obligation {
+                code: "Z023_CLAMP_RANGE".to_string(),
+                desc: "validate_int_range requires lo <= hi".to_string(),
+                path_cond: pc.to_string(),
+                goal: format!("(<= {l} {h})"),
+                span,
+            });
+            return SmtVal::Opt {
+                is_some: format!("(and (<= {l} {u}) (<= {u} {h}))"),
+                val: Box::new(SmtVal::Atom(u.to_string())),
+            };
+        }
+        SmtVal::Opaque
+    }
+
+    fn encode_validate_alnum(&mut self, args: &[IrExpr], pc: &str) -> SmtVal {
+        let uv = self.encode(&args[0], pc);
+        let is_some = self.fresh_name("val_alnum_ok");
+        self.decls.push(format!("(declare-const {is_some} Bool)"));
+        SmtVal::Opt {
+            is_some,
+            val: Box::new(uv),
+        }
     }
 
     fn encode_modular_call(

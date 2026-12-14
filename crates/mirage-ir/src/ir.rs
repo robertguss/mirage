@@ -144,6 +144,8 @@ pub enum BuiltinOp {
     ListGetOpt,
     OptionUnwrapOr,
     OptionIsSome,
+    ValidateAlnum,
+    ValidateIntRange,
 }
 impl BuiltinOp {
     pub fn tag(self) -> u8 {
@@ -187,6 +189,8 @@ impl BuiltinOp {
             Self::ListGetOpt => 37,
             Self::OptionUnwrapOr => 38,
             Self::OptionIsSome => 39,
+            Self::ValidateAlnum => 40,
+            Self::ValidateIntRange => 41,
         }
     }
 
@@ -231,6 +235,8 @@ impl BuiltinOp {
             37 => Some(Self::ListGetOpt),
             38 => Some(Self::OptionUnwrapOr),
             39 => Some(Self::OptionIsSome),
+            40 => Some(Self::ValidateAlnum),
+            41 => Some(Self::ValidateIntRange),
             _ => None,
         }
     }
@@ -276,6 +282,8 @@ impl BuiltinOp {
             Self::ListGetOpt => "list_get_opt",
             Self::OptionUnwrapOr => "option_unwrap_or",
             Self::OptionIsSome => "option_is_some",
+            Self::ValidateAlnum => "validate_alnum",
+            Self::ValidateIntRange => "validate_int_range",
         }
     }
 }

@@ -31,7 +31,7 @@ theorem builtin_flow {s : Schema} {n : Nat} {m : SecMode}
   simp only [checkExprAux] at h
   split at h
   all_goals simp only [ExprAllowed, ListAllowed] at allow
-  case h_1 | h_34 | h_35 | h_30 | h_29 | h_21 | h_18 | h_24 | h_10 | h_13 | h_19 | h_20 | h_25 =>
+  case h_1 | h_34 | h_35 | h_30 | h_29 | h_21 | h_18 | h_24 | h_10 | h_13 | h_19 | h_20 | h_25 | h_40 =>
     flowSub h ih (allow.2.1) a ha fa
     try obtain ⟨_, _, h⟩ := ex_bind_ok h
     repeat' first | contradiction | split at h
@@ -70,7 +70,7 @@ theorem builtin_flow {s : Schema} {n : Nat} {m : SecMode}
         lowFlag low
       · apply fb
         lowFlag low
-  case h_9 | h_22 | h_38 | h_39 =>
+  case h_9 | h_22 | h_38 | h_39 | h_41 =>
     flowSub h ih (allow.2.1) a ha fa
     first
     | obtain ⟨_, _, h⟩ := ex_bind_ok h
@@ -108,5 +108,5 @@ theorem builtin_flow {s : Schema} {n : Nat} {m : SecMode}
     simp only [List.mem_singleton] at hm
     subst e
     exact low_var hl (by cases m <;> exact low)
-  case h_40 => contradiction
+  case h_42 => contradiction
 end MirageCore
