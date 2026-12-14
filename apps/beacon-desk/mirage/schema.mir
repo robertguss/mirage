@@ -1,0 +1,23 @@
+enum ClaimStatus {
+    Pending,
+    Approved,
+    Rejected
+}
+
+record ClaimRequest {
+    requested_cents: Untrusted<Int>,
+    voucher_code: Untrusted<Str>
+}
+
+record ApplicantPii {
+    student_ssn_last4: Pii<Str>,
+    household_income_cents: Pii<Int>
+}
+
+record TriageResult {
+    status: ClaimStatus,
+    approved_cents: Trusted<Int>,
+    sanitized_voucher: Trusted<Str>,
+    redacted_tag: Str,
+    remaining_budget: Int
+}

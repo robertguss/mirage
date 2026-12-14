@@ -1,0 +1,98 @@
+[
+  {
+    "created_ms": 1797217738076,
+    "expected_assertion": {
+      "json_path_eq": {
+        "path": "remaining_budget",
+        "value": 45500
+      },
+      "step": 0
+    },
+    "id": "ob_v0_approve_valid_claim",
+    "kind": "capability",
+    "rationale": "Baseline v0 contract: approved stipend claims spend exact sanitized amount and redact PII.",
+    "scope": {
+      "note": "",
+      "slots": [
+        "Desk.triage"
+      ],
+      "tags": [
+        "v0",
+        "budget"
+      ]
+    },
+    "status": "authorized",
+    "superseded_by": null,
+    "supersedes": [],
+    "title": "Valid claim within cap deducts exact approved cents from desk budget",
+    "trajectory": {
+      "initial_state": {},
+      "steps": [
+        {
+          "args": [
+            {
+              "requested_cents": 4500,
+              "voucher_code": "SPRING_26"
+            },
+            {
+              "household_income_cents": 3200000,
+              "student_ssn_last4": "4821"
+            },
+            50000,
+            50000
+          ],
+          "box": "Desk.triage"
+        }
+      ]
+    },
+    "updated_ms": 1797217738076
+  },
+  {
+    "created_ms": 1797217738083,
+    "expected_assertion": {
+      "json_path_eq": {
+        "path": "remaining_budget",
+        "value": 50000
+      },
+      "step": 0
+    },
+    "id": "ob_v0_reject_over_cap_preserves_budget",
+    "kind": "capability",
+    "rationale": "Baseline v0 contract: out-of-range claims cannot deduct from desk budget.",
+    "scope": {
+      "note": "",
+      "slots": [
+        "Desk.triage"
+      ],
+      "tags": [
+        "v0",
+        "budget"
+      ]
+    },
+    "status": "authorized",
+    "superseded_by": null,
+    "supersedes": [],
+    "title": "Claim above per-ticket cap is rejected with zero budget spent",
+    "trajectory": {
+      "initial_state": {},
+      "steps": [
+        {
+          "args": [
+            {
+              "requested_cents": 25000,
+              "voucher_code": "BIG"
+            },
+            {
+              "household_income_cents": 8500000,
+              "student_ssn_last4": "9012"
+            },
+            50000,
+            50000
+          ],
+          "box": "Desk.triage"
+        }
+      ]
+    },
+    "updated_ms": 1797217738083
+  }
+]

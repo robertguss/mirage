@@ -1,0 +1,36 @@
+brick triage(req: ClaimRequest, pii: ApplicantPii, budget: Budget, budget_cap: Int) -> TriageResult
+    requires budget_remaining(budget) >= 0
+    requires budget_remaining(budget) <= 1000000
+    requires budget_cap == budget_remaining(budget)
+    spend_limit 10000
+    ensures result.remaining_budget >= 0
+    ensures result.remaining_budget <= budget_cap
+    ensures unwrap_trusted(result.approved_cents) >= 0
+    ensures unwrap_trusted(result.approved_cents) <= 10000
+    ensures result.remaining_budget + unwrap_trusted(result.approved_cents) == budget_cap
+    ensures result.status != ClaimStatus::Pending
+{
+    let bounded = sanitize_int_range(req.requested_cents, -1, 10001);
+    let amt = unwrap_trusted(bounded);
+    let clean_voucher = sanitize_alnum(req.voucher_code);
+    let tag = redact_pii(pii.student_ssn_last4);
+    let rem = budget_remaining(budget);
+    if (amt >= 1 && amt <= 10000 && amt <= rem) {
+        let next_b = budget_spend(budget, amt);
+        TriageResult {
+            status: ClaimStatus::Approved,
+            approved_cents: bounded,
+            sanitized_voucher: clean_voucher,
+            redacted_tag: tag,
+            remaining_budget: budget_close(next_b)
+        }
+    } else {
+        TriageResult {
+            status: ClaimStatus::Rejected,
+            approved_cents: trust_literal(0),
+            sanitized_voucher: clean_voucher,
+            redacted_tag: tag,
+            remaining_budget: budget_close(budget)
+        }
+    }
+}

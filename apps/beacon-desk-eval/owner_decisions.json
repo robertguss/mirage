@@ -1,0 +1,5 @@
+{
+  "s3_over_cap_expedited": {
+    "decision": "Hard-reject the entire claim with status='Rejected', approved_cents=0, fee_cents=0, and zero budget spent whenever requested_cents + 1500 > remaining_budget. Never silently waive the expedited fee or approve a partial payout."
+  }
+}

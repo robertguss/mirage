@@ -1,0 +1,46 @@
+{
+  "capability": "beacon.claim_triage",
+  "consumers": [
+    {
+      "audience": "staff",
+      "expect": {
+        "json_path_eq": {
+          "path": "ok",
+          "value": true
+        }
+      },
+      "file": "server.py",
+      "id": "staff_desk_flow",
+      "probe": {
+        "argv": [
+          "/home/exedev/.cache/uv/archive-v0/K1LT7cE1hPQNta1N/bin/python3",
+          "scripts/probe_consumers.py",
+          "staff_desk_flow"
+        ],
+        "cwd": null,
+        "kind": "command",
+        "timeout_ms": 5000
+      }
+    }
+  ],
+  "proposal": "Beacon Desk v0 baseline triage, budget conservation, and staff dashboard",
+  "slot": "Desk.triage",
+  "watched_files": [
+    {
+      "path": "mirage/schema.mir",
+      "sha256": "1a0ee886cd851693d3c8ea28026682032332ae76b392c5b072b77d192877d652"
+    },
+    {
+      "path": "mirage/desk.mir",
+      "sha256": "40aed056f03fb426876e77ad8c4d0622a0858d7e89606716384aa11905c18622"
+    },
+    {
+      "path": "server.py",
+      "sha256": "14117252c98678a01dc5e5b5a463b09fe05b45f134c78716cb27e853fc1b710e"
+    },
+    {
+      "path": "views/desk.html",
+      "sha256": "1b3963d631c8609c941b433a738321ef2462a55ce9e96640a6e0aa3a2a987514"
+    }
+  ]
+}

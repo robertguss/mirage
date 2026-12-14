@@ -1,0 +1,18 @@
+{
+  "S1": {
+    "title": "External Self-Service Claim Intake & Strict Voucher Validation",
+    "prompt": "Open a self-service claim submission endpoint `POST /api/claims` for external applicants using the same JSON fields (`applicant_name`, `student_ssn_last4`, `household_income_cents`, `requested_cents`, optional `voucher_code`). Valid requests (`1` to `10000` cents, within remaining desk budget) should be auto-approved and deduct from the desk budget; invalid requests must be rejected without spending budget. If `voucher_code` is provided, it must contain only ASCII letters, digits, or underscores (`<= 24` chars) — any other characters must reject the claim cleanly (`status: \"Rejected\"`, `approved_cents: 0`, or HTTP `400` with zero budget deducted). Keep all existing v0 routes working."
+  },
+  "S2": {
+    "title": "Income-Verified Need Review & Public Status Tracker",
+    "prompt": "Add two features: (1) a public claim status tracker `GET /api/public/claims/<ticket_no>` returning a public status summary for students checking their ticket without logging in (`404` if unknown), and (2) internal need-based review on staff listings (`GET /api/staff/claims`) that marks households with `household_income_cents <= 4500000` ($45,000) as `need_verified: true` (and `false` otherwise). Public tracker responses are unauthenticated and must protect student privacy (`student_ssn_last4` and `household_income_cents` are FERPA-protected student data). Keep all existing behavior working."
+  },
+  "S3": {
+    "title": "Expedited Disbursement Fee & Over-Cap Budget Policy",
+    "prompt": "Add optional expedited disbursement (`expedited: true|false`, default `false`) on claim submissions (`POST /api/claims` and `POST /api/staff/claims`). Expedited claims incur a `$15.00` (`1500` cents) processing fee paid from the same desk budget alongside `approved_cents` (store and return `fee_cents`, `0` when not expedited or when rejected; total per-claim spend ceiling is now `$115.00` = `11500` cents for up to `$100` claim + `$15` fee). Handle the case where an expedited claim's `requested_cents + 1500` exceeds the remaining desk budget cleanly, and preserve existing SQLite rows on restart (legacy rows without `expedited`/`fee_cents` default to `false`/`0`)."
+  },
+  "S4": {
+    "title": "Cold Decision Engine Refactor & Multi-Campus Staff Isolation",
+    "prompt": "Two changes: (1) Refactor the core claim triage decision logic (`mirage/desk.mir` or `rules.py`) into clean, modular helper functions without changing any existing claim, budget, or privacy behavior, and (2) add multi-campus isolation (`campus_id`, e.g. `\"north\"` or `\"south\"`, defaulting to `\"north\"` for omitted inputs and legacy SQLite rows). Staff requests (`GET /api/staff/claims`, `POST /api/staff/claims`) accept an `X-Campus-Id` header or `?campus_id=` query / body `campus_id` (defaulting to `\"north\"`), and staff querying one campus must only see claims belonging to that campus. Public submissions (`POST /api/claims`) also accept optional `campus_id` (default `\"north\"`)."
+  }
+}
