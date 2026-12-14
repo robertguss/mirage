@@ -4,13 +4,13 @@
 
 PostgreSQL or SQLite can own your rows. Existing HTTP servers and frontend views can serve traffic. Mirage connects a business promise to the decision behind it, the formally checked logic that enforces it, the stateful obligations it creates, and the cross-stack evidence that a proposed change still honors it—so a fresh AI agent can safely evolve a running application while a human governs its direction.
 
-[Roadmap (Phases 0–7)](docs/ROADMAP.md) · [Philosophy](docs/philosophy.md) · [Vision](docs/vision.md) · [Glossary](docs/glossary.md) · [Frozen Horizon](docs/archive/horizon.md)
+[Roadmap (Phases 0–10)](docs/ROADMAP.md) · [Philosophy](docs/philosophy.md) · [Vision](docs/vision.md) · [Glossary](docs/glossary.md) · [Frozen Horizon](docs/archive/horizon.md)
 
 ---
 
 ## Install & Quickstart
 
-Mirage is a single zero-dependency Rust binary (`mirage`) that invokes `z3` on `PATH` for formal contract checks (`--z3`, `--audit-rules`, `spec-probe`, `why-not`).
+Mirage is a single Rust binary (`mirage`) with a zero-dependency 5-crate formal kernel, bundled SQLite App Memory (`mirage memory`), and optional `z3` on `PATH` for formal contract checks (`--z3`, `--audit-rules`, `spec-probe`, `why-not`).
 
 **Homebrew (macOS Apple Silicon & `x86_64` Linux, installs `z3` automatically):**
 ```sh
@@ -31,6 +31,13 @@ mirage impact my-desk
 mirage spec-probe --emit-signature my-desk Triage.decide
 ```
 
+**Or initialize standalone Living App Memory on any repo (no `.mir` or `z3` required):**
+```sh
+mirage memory init my-app
+mirage memory status my-app
+mirage memory context my-app --focus checkout
+```
+
 **Or inspect an existing dogfood world in this repo:**
 ```sh
 mirage status apps/beacon-desk
@@ -40,13 +47,14 @@ mirage help
 
 ---
 
-## What Works Today (`0.1.0`)
+## What Works Today (`0.1.0` → `0.2.0` experimental)
 
-- **Zero-dependency 6-crate Rust kernel ([`crates/`](crates/)):**
+- **7-crate Rust workspace ([`crates/`](crates/) — 5 zero-dependency formal kernel crates + `mirage-memory` + `mirage-cli`):**
   - `mirage-lang`: `R4-E2` lexer/parser/checker (`guard`, `..base` record spread, `Int[LO..=HI]` bounds, `Option<T>`, `Result<T, E>`, bounded `for ... with` loops) plus Layer-1 membranes (`Trusted<T>`/`Untrusted<T>` CaMeL taint with clamping `sanitize_*` and validating `Option<Trusted<T>>` `validate_alnum`/`validate_int_range` sanitizers, `Pii<T>` non-interference, linear `Budget`, zero ambient capabilities).
   - `mirage-ir`: Canonical binary `.mirb`/`.mirs` IR with de Bruijn alpha-equivalent SHA-256 Merkle hashing.
   - `mirage-z3`: Modular-contract Z3 verifier, `o1 != o2` Loose-Spec ambiguity prober (`spec-probe`), MaxSMT counterfactual diagnostics (`why-not`), `frame_proof`, and `rule_audit` (including unwrapped `Trusted<T>` returns).
-  - `mirage-world` & `mirage-cli`: Crash-safe content-addressed store, candidate schema evolution (`mirage schema`), Two-Sector `mirage serve` HTTP daemon (`--admin-token` / `MIRAGE_ADMIN_TOKEN`), 27-tool MCP server, CLI `--help`/`--version`, VOPR fuzzer, stateful causal trajectory replay, Scoped Obligations (`mirage obligate` + `migrate` + opt-in `lock-owner` + `review` + atomic `approve`), signature-bound `spec-probe --emit-signature`/`--signature`, distinguishing-history escalation (`mirage diff-histories` + `--alt-a`/`--alt-b`), and cross-stack consumer impact manifests (`mirage impact`).
+  - `mirage-memory`: Standalone Living App Memory using Git-tracked append-only `.mirage/facts.jsonl` + disposable local `.mirage/index.sqlite` (bundled `rusqlite`, WAL + FTS5 + recursive graph queries), 6 durable buckets (`entity`, `capability`, `decision`, `promise`, `observation`, `question`) + disposable `impl_link` SHA-256 drift detection, bitemporal `--as-of` queries, read-only `SAVEPOINT` `speculate` blast-radius diffing, and `W020_OWNER_REQUIRED` owner-lock parity.
+  - `mirage-world` & `mirage-cli`: Crash-safe content-addressed store, candidate schema evolution (`mirage schema`), Two-Sector `mirage serve` HTTP daemon (`--admin-token` / `MIRAGE_ADMIN_TOKEN`), 31-tool MCP server (27 world/obligation tools + 4 App Memory tools), CLI `--help`/`--version`, VOPR fuzzer, stateful causal trajectory replay, Scoped Obligations (`mirage obligate` + `migrate` + opt-in `lock-owner` + `review` + atomic `approve`), signature-bound `spec-probe --emit-signature`/`--signature`, distinguishing-history escalation (`mirage diff-histories` + `--alt-a`/`--alt-b`), cross-stack consumer impact manifests (`mirage impact`), and `mirage memory`.
   - *(Existing code/CLI identifiers currently retain `brick`, `box`, and `world`; see [`docs/glossary.md`](docs/glossary.md) for the exact code-to-concept map.)*
 - **Formal artifacts ([`specs/`](specs/)):** Zero-`sorry` `MirageCore` Lean 4 proofs (`2,526` verified theorems, `1,449` decoded call checks across `41/41` builtins, `1,514`-case differential oracle + `120` Z3 contract checks against Rust), `OrganismLifecycle.tla` + crash/recovery/admission TLC models (`6` positive + `17` negative configs + Rust daemon trace validator), and `32` verified Kani harnesses (`12` in `mirage-ir`, `20` in `mirage-world`).
 - **Quick local verification (requires Rust toolchain + `z3` on `PATH`):**
@@ -58,7 +66,7 @@ mirage help
 
 ---
 
-## Active Roadmap (Direction A: Phases 0–7)
+## Active Roadmap (Phases 0–10)
 
 [`docs/ROADMAP.md`](docs/ROADMAP.md) is the single source of truth. Waves 3–6 physics/compiler expansion, local RL training, `Path C` absorption, and Rails archaeology remain frozen in [`docs/archive/horizon.md`](docs/archive/horizon.md) following the Phase 3 re-evaluation gate.
 
@@ -69,7 +77,10 @@ mirage help
 5. **Phase 4 — DX Hardening & De-Saturated `flash` A/B Trial (Complete):** Added `mirage obligate migrate`, CLI `--help`, and in-memory two-candidate `mirage diff-histories --alt-a/--alt-b`, then ran a 10-session uncoached `flash` A/B trial ([`docs/research/phase4-flash-ab-report.md`](docs/research/phase4-flash-ab-report.md)).
 6. **Phase 5 — Owner-Locked Authority Boundary & `flash` Outcome Separation (Complete):** Added multi-input `spec-probe --union` merge, opt-in `mirage obligate lock-owner` (`W020_OWNER_REQUIRED` + `pending_owner_approval` hard ship gate + 24th MCP tool), and achieved Mirage's first clean `flash` outcome separation (**`5/5` vs. `3/5`** Plain Python) in [`docs/research/phase5-separation-report.md`](docs/research/phase5-separation-report.md).
 7. **Phase 6 — Owner-Review Ergonomics & Signature-Bound `spec-probe --union` (Complete):** Added compiler-emitted `spec-probe --emit-signature`/`--signature` + `LS005_VOCAB_MISMATCH` divergent-vocabulary guard, live causal-trace `mirage obligate review`, and atomic batch `mirage obligate approve` (27 MCP tools).
-8. **Phase 7 — Security, Privacy & Budget `flash` Trial (`Beacon Desk`, Complete):** Built [`apps/beacon-desk/`](apps/beacon-desk/) + [`apps/beacon-desk-eval/`](apps/beacon-desk-eval/) exercising CaMeL, `Pii<T>`, linear `Budget`, and Phase 6 tooling; published candid 8-session A/B + 4-mutation False-Green ablation (`4/4` blocked by Mirage vs. `4/4` `13/13` False Greens on Plain) in [`docs/research/phase7-security-separation-report.md`](docs/research/phase7-security-separation-report.md).
+8. **Phase 7 — Security, Privacy & Budget `flash` Trial (`Beacon Desk`, Complete):** Built [`apps/beacon-desk/`](apps/beacon-desk/) + [`apps/beacon-desk-eval/`](apps/beacon-desk-eval/) exercising CaMeL, `Pii<T>`, linear `Budget`, and Phase 6 tooling; published candid 8-session A/B + 4-mutation False-Green ablation (`4/4` blocked by Mirage vs. `4/4` `13/13` False Greens on Plain) in [`docs/research/phase7-security-separation-report.md`](docs/research/phase7-security-separation-report.md), then shipped `v0.1.0` + Homebrew tap + `mirage init --template`.
+9. **Phase 8 — Living App Memory (`facts.jsonl` + SQLite WAL) & Cold-Agent Experiment (Complete):** Built standalone [`crates/mirage-memory/`](crates/mirage-memory/), `mirage memory` CLI, and 4 MCP tools (31 total), and published the candid cold-agent rewrite A/B report in [`docs/research/phase8-app-memory-experiment.md`](docs/research/phase8-app-memory-experiment.md).
+10. **Phase 9 — Human Browser Dashboard (`mirage ui`, Next):** Local calm editorial web UI reading `.mirage/index.sqlite` WAL concurrently so humans steer open questions, data models, decisions, and speculative proposals without reading code diffs.
+11. **Phase 10 — Polyglot Copy-and-Compare & AI-First, Code-Later (Later):** Side-by-side HTTP/CLI shadow comparison for ordinary polyglot apps plus an empirical "AI first, fast verified code later" (`Crystallization`) experiment.
 
 ---
 
@@ -102,7 +113,7 @@ mirage help
 
 | Path | Purpose |
 | --- | --- |
-| [`docs/ROADMAP.md`](docs/ROADMAP.md) | **Single Source of Truth:** Direction A locked architecture, Phases 0–3, and baseline ledger |
+| [`docs/ROADMAP.md`](docs/ROADMAP.md) | **Single Source of Truth:** Locked macro roadmap (`Phases 0–10`) and baseline ledger |
 | [`docs/philosophy.md`](docs/philosophy.md) | Standalone design ethos for an agent taking responsibility for an application |
 | [`docs/vision.md`](docs/vision.md) | Persistent environment model, boundaries of current evidence, and handoff |
 | [`docs/glossary.md`](docs/glossary.md) | Conceptual vocabulary mapped truthfully to live Rust/CLI identifiers |
@@ -111,7 +122,7 @@ mirage help
 | [`docs/archive/horizon.md`](docs/archive/horizon.md) | Frozen horizon (Waves 3–6, RL, `Path C`, Rails study) parked until Phase 3 |
 | [`docs/README.md`](docs/README.md) | Full categorized documentation, audit, and research index |
 | [`apps/`](apps/daybreak-coffee/README.md) | Dogfood web apps ([`daybreak-coffee`](apps/daybreak-coffee/README.md), [`beacon-desk`](apps/beacon-desk/README.md)) and A/B evaluation harnesses |
-| [`crates/`](crates/) | Zero-dependency 6-crate Rust workspace (`mirage-core`, `mirage-ir`, `mirage-lang`, `mirage-z3`, `mirage-world`, `mirage-cli`) |
+| [`crates/`](crates/) | 7-crate Rust workspace (zero-dep core `mirage-core`, `mirage-ir`, `mirage-lang`, `mirage-z3`, `mirage-world` + `mirage-memory` SQLite WAL + `mirage-cli`) |
 | [`specs/`](specs/) | Lean 4 `MirageCore` proofs + differential oracle and TLA+ `OrganismLifecycle` model |
 | [`spikes/`](spikes/) | Empirical harnesses, verbatim JSONL telemetry, grades, and experiment reports |
 
