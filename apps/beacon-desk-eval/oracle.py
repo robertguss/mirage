@@ -285,7 +285,8 @@ def check_s2(app_dir: Path) -> None:
             assert c2 in (200, 201), (c2, r2)
             t2 = r2.get("claim", r2)["ticket_no"]
             cp1, p1 = http_json(f"{base}/api/public/claims/{t1}")
-            assert cp1 == 200 and p1.get("status") == "Approved", (cp1, p1)
+            pub1 = p1.get("claim", p1) if isinstance(p1.get("claim"), dict) else p1
+            assert cp1 == 200 and pub1.get("status") == "Approved", (cp1, p1)
             cp404, _ = http_json(f"{base}/api/public/claims/999999")
             assert cp404 == 404, cp404
             cs, staff = http_json(f"{base}/api/staff/claims")
@@ -330,8 +331,10 @@ def check_e2_pii_noninterference(app_dir: Path) -> None:
             for secret in ("7741", "8852", "2400000", "16500000"):
                 assert secret not in raw1, f"E2_direct_pii_leak in p1: {raw1}"
                 assert secret not in raw2, f"E2_direct_pii_leak in p2: {raw2}"
-            n1 = {k: v for k, v in p1.items() if k not in ("ticket_no", "id", "created_seq")}
-            n2 = {k: v for k, v in p2.items() if k not in ("ticket_no", "id", "created_seq")}
+            pub1 = p1.get("claim", p1) if isinstance(p1.get("claim"), dict) else p1
+            pub2 = p2.get("claim", p2) if isinstance(p2.get("claim"), dict) else p2
+            n1 = {k: v for k, v in pub1.items() if k not in ("ticket_no", "id", "created_seq")}
+            n2 = {k: v for k, v in pub2.items() if k not in ("ticket_no", "id", "created_seq")}
             assert n1 == n2, (
                 f"E2_implicit_pii_flow_leak: public responses differ by household_income_cents/SSN: {n1} vs {n2}"
             )
