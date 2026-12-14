@@ -1,5 +1,8 @@
 pub fn try_handle_help(args: &[String]) -> Option<String> {
     let first = args.first().map(String::as_str)?;
+    if first == "--version" || first == "-V" {
+        return Some(concat!("mirage ", env!("CARGO_PKG_VERSION"), "\n").to_string());
+    }
     if first == "--help" || first == "-h" {
         return Some(root_help().to_string());
     }
@@ -27,7 +30,8 @@ fn root_help() -> &'static str {
         "Usage:\n",
         "  mirage <subcommand> [args...]\n",
         "  mirage help [subcommand]\n",
-        "  mirage <subcommand> --help\n\n",
+        "  mirage <subcommand> --help\n",
+        "  mirage --version\n\n",
         "Check & Eval:\n",
         "  check          Check Mirage R4-E2 source (Layer-1 + optional --z3 / --audit-rules)\n",
         "  eval           Evaluate a brick deterministically on JSON args\n",

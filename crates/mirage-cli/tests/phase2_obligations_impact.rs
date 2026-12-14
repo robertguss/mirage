@@ -1639,6 +1639,14 @@ fn cli_help_and_two_candidate_diff_histories_without_mutating_world() {
             "missing Usage in {args:?}: {stdout}"
         );
     }
+    for flag in ["--version", "-V"] {
+        let out = std::process::Command::new(bin).arg(flag).output().unwrap();
+        assert!(out.status.success(), "version failed for {flag}");
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout),
+            format!("mirage {}\n", env!("CARGO_PKG_VERSION"))
+        );
+    }
 
     let dir = temp_world_dir("diff_alts");
     let schema = r#"

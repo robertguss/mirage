@@ -1,0 +1,118 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v0.*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Pre-1.0 release tag to build and publish (e.g. v0.1.0)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build (${{ matrix.artifact_target }})
+    if: startsWith(github.ref, 'refs/tags/v0.') || github.event.inputs.tag != ''
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - artifact_target: aarch64-macos
+            rust_target: aarch64-apple-darwin
+            runner: macos-latest
+          - artifact_target: x86_64-linux
+            rust_target: x86_64-unknown-linux-gnu
+            runner: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref_name }}
+      - name: Verify pre-1.0 tag matches Cargo.toml version
+        env:
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          python3 - "$TAG" <<'PY'
+          import pathlib, re, sys
+
+          tag = sys.argv[1]
+          if not re.fullmatch(r"v0\.\d+\.\d+(-[a-z0-9.]+)?", tag):
+              raise SystemExit(f"refusing non-pre-1.0 tag: {tag}")
+          want = tag[1:]
+          cargo = pathlib.Path("Cargo.toml").read_text(encoding="utf-8")
+          m = re.search(r'^version\s*=\s*"([^"]+)"', cargo, re.MULTILINE)
+          if not m or m.group(1) != want:
+              got = m.group(1) if m else "<missing>"
+              raise SystemExit(f"Cargo.toml version={got!r} != tag {want!r}")
+          print(f"VERIFIED {tag} == Cargo.toml {want}")
+          PY
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_target }}
+      - uses: Swatinem/rust-cache@v2
+      - name: Build release binary
+        run: cargo build --release --bin mirage --target ${{ matrix.rust_target }} --locked
+      - name: Smoke test binary
+        env:
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          BIN="target/${{ matrix.rust_target }}/release/mirage"
+          GOT="$("$BIN" --version)"
+          WANT="mirage ${TAG#v}"
+          test "$GOT" = "$WANT"
+          "$BIN" --help | grep -q "Usage:"
+      - name: Package tarball
+        env:
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          STAGE="dist/stage"
+          mkdir -p "$STAGE"
+          cp "target/${{ matrix.rust_target }}/release/mirage" "$STAGE/mirage"
+          chmod +x "$STAGE/mirage"
+          cp README.md LICENSE-MIT LICENSE-APACHE "$STAGE/"
+          tar -C "$STAGE" -czf "dist/mirage-${TAG}-${{ matrix.artifact_target }}.tar.gz" mirage README.md LICENSE-MIT LICENSE-APACHE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: archive-${{ matrix.artifact_target }}
+          path: dist/mirage-*.tar.gz
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release
+    needs: [build]
+    if: startsWith(github.ref, 'refs/tags/v0.') || github.event.inputs.tag != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref_name }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: archive-*
+          path: dist
+          merge-multiple: true
+      - name: Generate SHA256SUMS and publish pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum mirage-"${TAG}"-*.tar.gz | LC_ALL=C sort -k2 > SHA256SUMS
+          sha256sum -c SHA256SUMS
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" mirage-"${TAG}"-*.tar.gz SHA256SUMS --clobber
+          else
+            gh release create "${TAG}" mirage-"${TAG}"-*.tar.gz SHA256SUMS \
+              --prerelease \
+              --title "Mirage ${TAG}" \
+              --generate-notes
+          fi

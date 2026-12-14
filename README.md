@@ -4,21 +4,40 @@
 
 PostgreSQL or SQLite can own your rows. Existing HTTP servers and frontend views can serve traffic. Mirage connects a business promise to the decision behind it, the formally checked logic that enforces it, the stateful obligations it creates, and the cross-stack evidence that a proposed change still honors it—so a fresh AI agent can safely evolve a running application while a human governs its direction.
 
-[Roadmap (Phases 0–3)](docs/ROADMAP.md) · [Philosophy](docs/philosophy.md) · [Vision](docs/vision.md) · [Glossary](docs/glossary.md) · [Frozen Horizon](docs/archive/horizon.md)
+[Roadmap (Phases 0–7)](docs/ROADMAP.md) · [Philosophy](docs/philosophy.md) · [Vision](docs/vision.md) · [Glossary](docs/glossary.md) · [Frozen Horizon](docs/archive/horizon.md)
+
+---
+
+## Install & Quickstart
+
+Mirage is a single zero-dependency Rust binary (`mirage`) that invokes `z3` on `PATH` for formal contract checks (`--z3`, `--audit-rules`, `spec-probe`, `why-not`).
+
+**Build from source (macOS Apple Silicon & Linux):**
+```sh
+cargo build --release --bin mirage --locked
+./target/release/mirage --version
+```
+
+**Inspect and verify an example world (requires `z3` on `PATH`):**
+```sh
+mirage status apps/beacon-desk
+mirage impact apps/beacon-desk
+mirage help
+```
 
 ---
 
 ## What Works Today (`0.1.0`)
 
 - **Zero-dependency 6-crate Rust kernel ([`crates/`](crates/)):**
-  - `mirage-lang`: `R4-E2` lexer/parser/checker (`guard`, `..base` record spread, `Int[LO..=HI]` bounds, `Option<T>`, `Result<T, E>`, bounded `for ... with` loops) plus Layer-1 membranes (`Trusted<T>`/`Untrusted<T>` CaMeL taint, `Pii<T>` non-interference, linear `Budget`, zero ambient capabilities).
+  - `mirage-lang`: `R4-E2` lexer/parser/checker (`guard`, `..base` record spread, `Int[LO..=HI]` bounds, `Option<T>`, `Result<T, E>`, bounded `for ... with` loops) plus Layer-1 membranes (`Trusted<T>`/`Untrusted<T>` CaMeL taint with clamping `sanitize_*` and validating `Option<Trusted<T>>` `validate_alnum`/`validate_int_range` sanitizers, `Pii<T>` non-interference, linear `Budget`, zero ambient capabilities).
   - `mirage-ir`: Canonical binary `.mirb`/`.mirs` IR with de Bruijn alpha-equivalent SHA-256 Merkle hashing.
-  - `mirage-z3`: Modular-contract Z3 verifier, `o1 != o2` Loose-Spec ambiguity prober (`spec-probe`), MaxSMT counterfactual diagnostics (`why-not`), `frame_proof`, and `rule_audit`.
-  - `mirage-world` & `mirage-cli`: Crash-safe content-addressed store, candidate schema evolution (`mirage schema`), Two-Sector `mirage serve` HTTP daemon (`--admin-token` / `MIRAGE_ADMIN_TOKEN`), 27-tool MCP server, CLI `--help`, VOPR fuzzer, stateful causal trajectory replay, Scoped Obligations (`mirage obligate` + `migrate` + opt-in `lock-owner` + `review` + atomic `approve`), signature-bound `spec-probe --emit-signature`/`--signature`, distinguishing-history escalation (`mirage diff-histories` + `--alt-a`/`--alt-b`), and cross-stack consumer impact manifests (`mirage impact`).
+  - `mirage-z3`: Modular-contract Z3 verifier, `o1 != o2` Loose-Spec ambiguity prober (`spec-probe`), MaxSMT counterfactual diagnostics (`why-not`), `frame_proof`, and `rule_audit` (including unwrapped `Trusted<T>` returns).
+  - `mirage-world` & `mirage-cli`: Crash-safe content-addressed store, candidate schema evolution (`mirage schema`), Two-Sector `mirage serve` HTTP daemon (`--admin-token` / `MIRAGE_ADMIN_TOKEN`), 27-tool MCP server, CLI `--help`/`--version`, VOPR fuzzer, stateful causal trajectory replay, Scoped Obligations (`mirage obligate` + `migrate` + opt-in `lock-owner` + `review` + atomic `approve`), signature-bound `spec-probe --emit-signature`/`--signature`, distinguishing-history escalation (`mirage diff-histories` + `--alt-a`/`--alt-b`), and cross-stack consumer impact manifests (`mirage impact`).
   - *(Existing code/CLI identifiers currently retain `brick`, `box`, and `world`; see [`docs/glossary.md`](docs/glossary.md) for the exact code-to-concept map.)*
-- **Formal artifacts ([`specs/`](specs/)):** Zero-`sorry` `MirageCore` Lean 4 proofs (`2,484` verified theorems, `1,402` decoded call checks, `1,454`-case Z3 differential oracle against Rust), `OrganismLifecycle.tla` + crash/recovery/admission TLC models (`6` positive + `17` negative configs + Rust daemon trace validator), and `32` verified Kani harnesses (`12` in `mirage-ir`, `20` in `mirage-world`).
+- **Formal artifacts ([`specs/`](specs/)):** Zero-`sorry` `MirageCore` Lean 4 proofs (`2,526` verified theorems, `1,449` decoded call checks across `41/41` builtins, `1,514`-case differential oracle + `120` Z3 contract checks against Rust), `OrganismLifecycle.tla` + crash/recovery/admission TLC models (`6` positive + `17` negative configs + Rust daemon trace validator), and `32` verified Kani harnesses (`12` in `mirage-ir`, `20` in `mirage-world`).
 - **Quick local verification (requires Rust toolchain + `z3` on `PATH`):**
-  ```bash
+  ```sh
   cargo fmt --all -- --check
   cargo clippy --workspace --all-targets --locked -- -D warnings
   cargo test --workspace --locked
@@ -26,7 +45,7 @@ PostgreSQL or SQLite can own your rows. Existing HTTP servers and frontend views
 
 ---
 
-## Active Roadmap (Direction A: Phases 0–3)
+## Active Roadmap (Direction A: Phases 0–7)
 
 [`docs/ROADMAP.md`](docs/ROADMAP.md) is the single source of truth. Waves 3–6 physics/compiler expansion, local RL training, `Path C` absorption, and Rails archaeology remain frozen in [`docs/archive/horizon.md`](docs/archive/horizon.md) following the Phase 3 re-evaluation gate.
 
