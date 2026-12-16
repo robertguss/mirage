@@ -1,6 +1,6 @@
 # Working on Mirage
 
-Mirage follows the **Unified Living Application Environment** direction (`0.1.0` shipped → `0.2.0` experimental pre-1.0). Start with [`docs/ROADMAP.md`](docs/ROADMAP.md) for the active phase sequence (`Phase 0` – `Phase 10`) and frozen non-goals ([`docs/archive/horizon.md`](docs/archive/horizon.md)).
+Mirage follows the **Unified Living Application Environment** direction (`0.2.0` experimental pre-1.0). Start with [`docs/ROADMAP.md`](docs/ROADMAP.md) for the completed phase sequence (`Phase 0` – `Phase 10`) and frozen non-goals ([`docs/archive/horizon.md`](docs/archive/horizon.md)).
 
 Read [`docs/philosophy.md`](docs/philosophy.md) for the agent's perspective and [`docs/vision.md`](docs/vision.md) for how App Memory and the Rust/Z3/CAS kernel fit alongside ordinary databases, HTTP services, and UIs. Use [`docs/glossary.md`](docs/glossary.md) to translate between conceptual terms (`Pure Fn`, `Cell`, `Organism`, `Channel`) and the current Rust code/CLI surface (`brick`, `box`, `world`, `cable`).
 

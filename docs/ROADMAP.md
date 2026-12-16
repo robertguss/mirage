@@ -1,6 +1,6 @@
 # Mirage Roadmap (Single Source of Truth)
 
-> **Updated:** 2026-12-14 · **Version Bar:** `0.1.0` shipped → **`0.2.0` experimental** (pre-1.0)
+> **Updated:** 2026-12-16 · **Version Bar:** **`0.2.0`** (experimental pre-1.0 · Phases `0`–`10` complete)
 > **Locked Direction:** **Unified Living Application Environment** (re-centering Phases 8–10 on [`docs/philosophy.md`](philosophy.md) + [`docs/vision.md`](vision.md), powered underneath by the verified `v0.1.0` kernel from Phases 0–7)
 > **Execution Rule:** This document locks the macro roadmap (`Phase 0` – `Phase 10`). **Each phase receives its own deep-dive `/plan` before implementation, and every phase is treated as an empirical experiment whose findings refine the model.**
 

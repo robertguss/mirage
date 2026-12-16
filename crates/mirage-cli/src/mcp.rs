@@ -905,6 +905,26 @@ fn dispatch_tool(name: &str, args: &JsonVal) -> Result<JsonVal, MirageError> {
     }
 }
 
+fn initialize_result() -> JsonVal {
+    JsonVal::obj(vec![
+        ("protocolVersion", JsonVal::Str("2025-03-26".to_string())),
+        (
+            "serverInfo",
+            JsonVal::obj(vec![
+                ("name", JsonVal::Str("mirage".to_string())),
+                (
+                    "version",
+                    JsonVal::Str(env!("CARGO_PKG_VERSION").to_string()),
+                ),
+            ]),
+        ),
+        (
+            "capabilities",
+            JsonVal::obj(vec![("tools", JsonVal::obj(vec![]))]),
+        ),
+    ])
+}
+
 pub fn handle_mcp_request(raw_line: &str) -> JsonVal {
     let req = match parse_json(raw_line) {
         Ok(v) => v,
@@ -922,20 +942,7 @@ pub fn handle_mcp_request(raw_line: &str) -> JsonVal {
         return JsonVal::Null;
     }
     let result = match method {
-        "initialize" => JsonVal::obj(vec![
-            ("protocolVersion", JsonVal::Str("2025-03-26".to_string())),
-            (
-                "serverInfo",
-                JsonVal::obj(vec![
-                    ("name", JsonVal::Str("mirage".to_string())),
-                    ("version", JsonVal::Str("0.1.0".to_string())),
-                ]),
-            ),
-            (
-                "capabilities",
-                JsonVal::obj(vec![("tools", JsonVal::obj(vec![]))]),
-            ),
-        ]),
+        "initialize" => initialize_result(),
         "tools/list" => JsonVal::obj(vec![("tools", tool_defs())]),
         "tools/call" => {
             let params = req.get("params").cloned().unwrap_or(JsonVal::Null);

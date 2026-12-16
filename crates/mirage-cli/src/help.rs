@@ -26,7 +26,9 @@ pub fn try_handle_help(args: &[String]) -> Option<String> {
 
 fn root_help() -> &'static str {
     concat!(
-        "Mirage 0.1.0 - Executable Obligation & Decision Kernel\n\n",
+        "Mirage ",
+        env!("CARGO_PKG_VERSION"),
+        " - Unified Living Application Environment\n\n",
         "Usage:\n",
         "  mirage <subcommand> [args...]\n",
         "  mirage help [subcommand]\n",

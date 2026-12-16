@@ -1,8 +1,8 @@
 # Mirage
 
-**Mirage (`0.1.0`, experimental pre-1.0) is an executable obligation and decision kernel for polyglot applications.**
+**Mirage (`0.2.0`, experimental pre-1.0) is a Unified Living Application Environment for polyglot software.**
 
-PostgreSQL or SQLite can own your rows. Existing HTTP servers and frontend views can serve traffic. Mirage connects a business promise to the decision behind it, the formally checked logic that enforces it, the stateful obligations it creates, and the cross-stack evidence that a proposed change still honors it—so a fresh AI agent can safely evolve a running application while a human governs its direction.
+Keep your existing PostgreSQL/SQLite databases, HTTP services, and UIs. Mirage puts **Living App Memory** (`mirage memory`), a calm iPhone-responsive **Browser Dashboard** (`mirage ui`), and **Polyglot Copy-and-Compare** (`mirage compare`) out front so humans steer running apps through plain-English questions and side-by-side diffs — backed on demand by a formally verified Rust/Z3/Lean/CaMeL decision & obligation kernel underneath.
 
 [Roadmap (Phases 0–10)](docs/ROADMAP.md) · [Philosophy](docs/philosophy.md) · [Vision](docs/vision.md) · [Glossary](docs/glossary.md) · [Frozen Horizon](docs/archive/horizon.md)
 
@@ -48,7 +48,7 @@ mirage help
 
 ---
 
-## What Works Today (`0.1.0` → `0.2.0` experimental)
+## What Works Today (`0.2.0` experimental pre-1.0)
 
 - **7-crate Rust workspace ([`crates/`](crates/) — 5 zero-dependency formal kernel crates + `mirage-memory` + `mirage-cli`):**
   - `mirage-lang`: `R4-E2` lexer/parser/checker (`guard`, `..base` record spread, `Int[LO..=HI]` bounds, `Option<T>`, `Result<T, E>`, bounded `for ... with` loops) plus Layer-1 membranes (`Trusted<T>`/`Untrusted<T>` CaMeL taint with clamping `sanitize_*` and validating `Option<Trusted<T>>` `validate_alnum`/`validate_int_range` sanitizers, `Pii<T>` non-interference, linear `Budget`, zero ambient capabilities).
